@@ -1,0 +1,3 @@
+fun platform_request(method: str, url: Url, headers: str, body: list[u8], max_body: i64, timeout_ms: i64): !Response {
+    err Error.UnsupportedPlatform
+}

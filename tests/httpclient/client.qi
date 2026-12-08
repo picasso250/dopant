@@ -1,0 +1,53 @@
+import "../../lib/httpclient"
+import "std/os"
+fun main() {
+    let args = os.args()
+    assert(args.len == 2)
+    let base = args[1]
+    let r = httpclient.request("GET", base + "/get?a=%2F&b=x", {}, [], 1024, 2000) ?? panic("GET failed")
+    assert(r.status == 200)
+    assert(r.headers.contains("X-Test: hello") || r.headers.contains("x-test: hello"))
+    assert(str(view(r.body)) == "/get?a=%2F&b=x")
+    let data = bytes("中文")
+    push(data, u8(0))
+    push(data, u8(255))
+    let post = httpclient.request("POST", base + "/echo", {"Content-Type": "application/octet-stream", "Authorization": "Bearer mock-only"}, data, 1024, 2000) ?? panic("POST failed")
+    assert(post.status == 201)
+    assert(post.body.len == data.len)
+    for i in 0..data.len { assert(post.body[i] == data[i]) }
+    let chunked = httpclient.request("GET", base + "/chunk", {}, [], 9, 2000) ?? panic("chunk failed")
+    assert(str(view(chunked.body)) == "Wikipedia")
+    let red = httpclient.request("GET", base + "/redirect", {}, [], 100, 2000) ?? panic("redirect failed")
+    assert(red.status == 302 && red.headers.contains("/must-not-visit"))
+    let missing = httpclient.request("GET", base + "/missing", {}, [], 100, 2000) ?? panic("404 failed")
+    assert(missing.status == 404 && str(view(missing.body)) == "missing")
+    let head = httpclient.request("HEAD", base + "/get", {}, [], 0, 2000) ?? panic("HEAD failed")
+    assert(head.status == 200 && head.body.len == 0)
+    match httpclient.request("GET", base + "/large", {}, [], 1024, 2000) {
+        ok(_) => panic("size cap")
+        err(e) => assert(e.message() == "HTTP body exceeds limit")
+    }
+    match httpclient.request("GET", base + "/slow", {}, [], 1024, 250) {
+        ok(_) => panic("timeout")
+        err(e) => assert(e.message().contains("12002"), e.message())
+    }
+    for bad in ["file:///etc/passwd", "http://user@localhost/", "http://localhost:65536/", "http://localhost:0/", "http://localhost/x#frag", "http://localhost/x%0", "http://localhost/a b", "http://localhost\\x", "https://-bad.example/"] {
+        match httpclient.request("GET", bad, {}, [], 0, 100) {
+            ok(_) => panic("bad URL accepted")
+            err(e) => assert(e.message() == "invalid HTTP URL")
+        }
+    }
+    match httpclient.request("GET", base, {"X-Test": "ok\r\nInjected: yes"}, [], 0, 100) {
+        ok(_) => panic("header injection")
+        err(e) => assert(e.message() == "invalid HTTP request header")
+    }
+    match httpclient.request("GET", base, {"X-Test": "a", "x-test": "b"}, [], 0, 100) {
+        ok(_) => panic("duplicate header")
+        err(e) => assert(e.message() == "invalid HTTP request header")
+    }
+    match httpclient.request("GET", "http://example.com/", {"Authorization": "Bearer mock-only"}, [], 0, 100) {
+        ok(_) => panic("cleartext authorization")
+        err(e) => assert(e.message() == "authorization requires HTTPS or loopback")
+    }
+    println("HTTPCLIENT_OK")
+}

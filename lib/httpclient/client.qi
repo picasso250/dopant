@@ -1,0 +1,141 @@
+import "std/strings"
+
+pub type Response {
+    status: i64
+    headers: str
+    body: list[u8]
+}
+
+pub enum Error {
+    InvalidUrl
+    InvalidMethod
+    InvalidHeader
+    InvalidLimit
+    InsecureAuthorization
+    BodyTooLarge
+    HeadersTooLarge
+    UnsupportedPlatform
+    InvalidResponse
+    Os { stage: str, code: i64 }
+}
+
+pub fun (e: Error) message(): str {
+    ret match e {
+        Error.InvalidUrl => "invalid HTTP URL"
+        Error.InvalidMethod => "invalid HTTP method or body"
+        Error.InvalidHeader => "invalid HTTP request header"
+        Error.InvalidLimit => "invalid HTTP limits"
+        Error.InsecureAuthorization => "authorization requires HTTPS or loopback"
+        Error.BodyTooLarge => "HTTP body exceeds limit"
+        Error.HeadersTooLarge => "HTTP headers exceed limit"
+        Error.UnsupportedPlatform => "HTTP client backend unavailable on this platform"
+        Error.InvalidResponse => "invalid HTTP response"
+        Error.Os { stage: stage, code: code } => "WinHTTP " + stage + " failed: " + itoa(code)
+    }
+}
+
+type Url {
+    secure: bool
+    host: str
+    port: i64
+    target: str
+}
+
+fun alnum(c: u8): bool {
+    ret (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+fun hex(c: u8): bool {
+    ret (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+}
+
+fun target_char(c: u8): bool {
+    if alnum(c) { ret true }
+    for x in "!$&'()*+,-./:;=?@_~" { if c == x { ret true } }
+    ret false
+}
+
+fun parse_url(text: str): !Url {
+    let start = 0
+    let secure = false
+    if text.starts_with("https://") {
+        start = 8
+        secure = true
+    } else if text.starts_with("http://") {
+        start = 7
+    } else { err Error.InvalidUrl }
+    if text.len > 8192 { err Error.InvalidUrl }
+    let end = start
+    for end < text.len && text[end] != '/' && text[end] != '?' { end += 1 }
+    let authority = text[start..end]
+    let parts = authority.split(":")
+    if parts.len < 1 || parts.len > 2 { err Error.InvalidUrl }
+    let host = parts[0]
+    if host.len == 0 || host.len > 253 { err Error.InvalidUrl }
+    for label in host.split(".") {
+        if label.len == 0 || label.len > 63 { err Error.InvalidUrl }
+        if !alnum(label[0]) || !alnum(label[label.len - 1]) { err Error.InvalidUrl }
+        for c in label { if !alnum(c) && c != '-' { err Error.InvalidUrl } }
+    }
+    let port = if secure { 443 } else { 80 }
+    if parts.len == 2 {
+        let p = parts[1]
+        if p.len == 0 || p.len > 5 { err Error.InvalidUrl }
+        port = 0
+        for c in p {
+            if c < '0' || c > '9' { err Error.InvalidUrl }
+            port = port * 10 + i64(c) - i64('0')
+        }
+        if port == 0 || port > 65535 { err Error.InvalidUrl }
+    }
+    let target = "/"
+    if end < text.len {
+        target = text[end..]
+        if target[0] == '?' { target = "/" + target }
+    }
+    let i = 0
+    for i < target.len {
+        let c = target[i]
+        if c == '%' {
+            if i + 2 >= target.len { err Error.InvalidUrl }
+            if !hex(target[i + 1]) || !hex(target[i + 2]) { err Error.InvalidUrl }
+            i += 3
+            continue
+        }
+        if !target_char(c) {
+            err Error.InvalidUrl
+        }
+        i += 1
+    }
+    ret Url { secure: secure, host: host, port: port, target: target }
+}
+
+fun header_block(headers: map[str, str], url: Url): !str {
+    let seen: map[str, bool] = {}
+    let out = ""
+    for k, v in headers {
+        if k.len == 0 || k.len > 128 || v.len > 8192 { err Error.InvalidHeader }
+        for c in k { if !alnum(c) && c != '-' { err Error.InvalidHeader } }
+        for c in v { if c < 32 || c > 126 { err Error.InvalidHeader } }
+        let name = strings.lower_ascii(k)
+        if seen.has(name) { err Error.InvalidHeader }
+        if name == "host" || name == "content-length" || name == "transfer-encoding" || name == "connection" || name == "expect" || name == "upgrade" || name == "proxy-authorization" { err Error.InvalidHeader }
+        if (name == "authorization" || name == "cookie") && !url.secure && url.host != "127.0.0.1" {
+            err Error.InsecureAuthorization
+        }
+        seen[name] = true
+        if out.len + k.len + v.len + 4 > 16384 { err Error.HeadersTooLarge }
+        out += k + ": " + v + "\r\n"
+    }
+    ret out
+}
+
+pub fun request(method: str, url: str, headers: map[str, str], body: list[u8], max_body: i64, timeout_ms: i64): !Response {
+    if max_body < 0 || max_body > 16777216 || timeout_ms < 1 || timeout_ms > 300000 { err Error.InvalidLimit }
+    if body.len > 16777216 { err Error.BodyTooLarge }
+    if method != "GET" && method != "HEAD" && method != "POST" && method != "PUT" && method != "PATCH" && method != "DELETE" && method != "OPTIONS" { err Error.InvalidMethod }
+    if (method == "GET" || method == "HEAD") && body.len != 0 { err Error.InvalidMethod }
+    let parsed = parse_url(url)?
+    let block = header_block(headers, parsed)?
+    ret platform_request(method, parsed, block, body, max_body, timeout_ms)
+}

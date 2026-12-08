@@ -1,0 +1,12 @@
+import "../../lib/httpclient"
+import "std/os"
+fun main() {
+    let args = os.args()
+    match httpclient.request("GET", args[1], {}, [], 1024, 3000) {
+        ok(_) => panic("untrusted TLS accepted")
+        err(e) => {
+            assert(e.message().contains("12175") || e.message().contains("12045"), e.message())
+            println("CERT_REJECTED")
+        }
+    }
+}

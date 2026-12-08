@@ -1,0 +1,91 @@
+import "std/ffi"
+import "std/encoding/utf16"
+
+extern "winhttp.dll" fun WinHttpOpen(agent: i64, access: i64, proxy: i64, bypass: i64, flags: i64): i64
+extern "winhttp.dll" fun WinHttpConnect(session: i64, host: i64, port: i64, reserved: i64): i64
+extern "winhttp.dll" fun WinHttpOpenRequest(conn: i64, method: i64, path: i64, version: i64, referer: i64, accept: i64, flags: i64): i64
+extern "winhttp.dll" fun WinHttpSetTimeouts(handle: i64, resolve: i64, connect: i64, send: i64, receive: i64): i64
+extern "winhttp.dll" fun WinHttpSetOption(handle: i64, option: i64, buffer: i64, size: i64): i64
+extern "winhttp.dll" fun WinHttpSendRequest(handle: i64, headers: i64, chars: i64, body: i64, size: i64, total: i64, context: i64): i64
+extern "winhttp.dll" fun WinHttpReceiveResponse(handle: i64, reserved: i64): i64
+extern "winhttp.dll" fun WinHttpQueryHeaders(handle: i64, level: i64, name: i64, buffer: i64, size: i64, index: i64): i64
+extern "winhttp.dll" fun WinHttpReadData(handle: i64, buffer: i64, size: i64, read: i64): i64
+extern "winhttp.dll" fun WinHttpCloseHandle(handle: i64): i64
+extern "kernel32.dll" fun GetLastError(): i64
+
+fun win_error(stage: str): Error {
+    ret Error.Os { stage: stage, code: GetLastError() & 4294967295 }
+}
+
+fun option32(h: i64, option: i64, value: i64): !void {
+    let v = list_fill(4, u8(0))
+    ffi.store_u32(ptr(v.data), value)
+    if WinHttpSetOption(h, option, v.data, 4) == 0 {
+        let code = GetLastError() & 4294967295
+        err Error.Os { stage: "set option " + itoa(option), code: code }
+    }
+    ret
+}
+
+fun response_headers(h: i64): !str {
+    let size = list_fill(4, u8(0))
+    if WinHttpQueryHeaders(h, 22, 0, 0, size.data, 0) != 0 { err Error.InvalidResponse }
+    let failure = GetLastError() & 4294967295
+    if failure != 122 { err Error.Os { stage: "query header size", code: failure } }
+    let n = ffi.load_u32(ptr(size.data))
+    if n < 2 || n > 131074 { err Error.HeadersTooLarge }
+    let data = list_fill(n, u8(0))
+    if WinHttpQueryHeaders(h, 22, 0, data.data, size.data, 0) == 0 { err win_error("query headers") }
+    let used = ffi.load_u32(ptr(size.data))
+    if used > data.len || used % 2 != 0 { err Error.InvalidResponse }
+    ret utf16.decode_le(data[..used])
+}
+
+fun platform_request(method: str, url: Url, headers: str, body: list[u8], max_body: i64, timeout_ms: i64): !Response {
+    let ua = ffi.wstr("Qi-HTTP/0.1")?
+    let host = ffi.wstr(url.host)?
+    let verb = ffi.wstr(method)?
+    let target = ffi.wstr(url.target)?
+    let block = ffi.wstr(headers)?
+    let session = WinHttpOpen(ua.data, 1, 0, 0, 0)
+    if session == 0 { err win_error("open") }
+    defer { WinHttpCloseHandle(session) }
+    if WinHttpSetTimeouts(session, timeout_ms, timeout_ms, timeout_ms, timeout_ms) == 0 { err win_error("timeouts") }
+    if url.secure { option32(session, 84, 2048)? }
+    let conn = WinHttpConnect(session, host.data, url.port, 0)
+    if conn == 0 { err win_error("connect") }
+    defer { WinHttpCloseHandle(conn) }
+    let flags = 64
+    if url.secure { flags |= 8388608 }
+    let req = WinHttpOpenRequest(conn, verb.data, target.data, 0, 0, 0, flags)
+    if req == 0 { err win_error("open request") }
+    defer { WinHttpCloseHandle(req) }
+    if WinHttpSetTimeouts(req, timeout_ms, timeout_ms, timeout_ms, timeout_ms) == 0 { err win_error("request timeouts") }
+    option32(req, 63, 7)?
+    option32(req, 7, timeout_ms)?
+    option32(req, 91, 65536)?
+    let header_ptr = 0
+    if headers.len != 0 { header_ptr = ptr(block.data) }
+    let body_ptr = 0
+    if body.len != 0 { body_ptr = ptr(body.data) }
+    if WinHttpSendRequest(req, header_ptr, headers.len, body_ptr, body.len, body.len, 0) == 0 { err win_error("send") }
+    if WinHttpReceiveResponse(req, 0) == 0 { err win_error("receive") }
+    let size = list_fill(4, u8(0))
+    let status = list_fill(4, u8(0))
+    ffi.store_u32(ptr(size.data), 4)
+    if WinHttpQueryHeaders(req, 536870931, 0, status.data, size.data, 0) == 0 { err win_error("status") }
+    let code = ffi.load_u32(ptr(status.data))
+    let raw = response_headers(req)?
+    let out: list[u8] = []
+    let chunk = list_fill(8192, u8(0))
+    let count = list_fill(4, u8(0))
+    for true {
+        if WinHttpReadData(req, chunk.data, chunk.len, count.data) == 0 { err win_error("read") }
+        let n = ffi.load_u32(ptr(count.data))
+        if n > chunk.len { err Error.InvalidResponse }
+        if n == 0 { break }
+        if out.len + n > max_body { err Error.BodyTooLarge }
+        extend(out, chunk[..n])
+    }
+    ret Response { status: code, headers: raw, body: out }
+}

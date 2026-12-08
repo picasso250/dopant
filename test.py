@@ -27,7 +27,7 @@ STD_AND_TOOL_SUITES = (
     "deps", "file_modules", "run_cli", "dns", "docs", "doc_cli", "help_cli", "lint",
 )
 EXPERIMENTAL_SUITES = (
-    "kv", "http", "netpoll", "coophttp", "http_coop", "mcp_probe", "mcp_shell",
+    "kv", "http", "httpclient", "netpoll", "coophttp", "http_coop", "mcp_probe", "mcp_shell",
 )
 SELF_HOSTED_SUITES = CORE_SUITES + STD_AND_TOOL_SUITES + EXPERIMENTAL_SUITES
 SPECIAL_SUITES = ("pkg_tests",)
