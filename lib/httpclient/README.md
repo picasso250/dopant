@@ -13,7 +13,7 @@ fun main() {
         "POST", "https://example.com/api", headers,
         bytes("{\"hello\":true}"), 1048576, 15000
     ) ?? panic("request failed")
-    println(itoa(r.status))
+    println(str(r.status))
     println(str(view(r.body)))
 }
 ```

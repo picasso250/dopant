@@ -1,3 +1,4 @@
+import "std/strings"
 import "../../lib/httpclient"
 import "std/os"
 fun main() {
@@ -5,7 +6,7 @@ fun main() {
     match httpclient.request("GET", args[1], {}, [], 1024, 3000) {
         ok(_) => panic("untrusted TLS accepted")
         err(e) => {
-            assert(e.message().contains("12175") || e.message().contains("12045"), e.message())
+            assert(strings.contains(str(e), "12175") || strings.contains(str(e), "12045"), str(e))
             println("CERT_REJECTED")
         }
     }

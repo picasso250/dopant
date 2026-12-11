@@ -22,7 +22,7 @@ fun option32(h: i64, option: i64, value: i64): !void {
     ffi.store_u32(ptr(v.data), value)
     if WinHttpSetOption(h, option, v.data, 4) == 0 {
         let code = GetLastError() & 4294967295
-        err Error.Os { stage: "set option " + itoa(option), code: code }
+        err Error.Os { stage: "set option " + str(option), code: code }
     }
     ret
 }
