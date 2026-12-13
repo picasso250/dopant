@@ -1,78 +1,189 @@
 # Qi (契)
 
-> **契（契约与静态护栏）· 器（全自动 AI 时代的原生利器）**
+> **An AI-first native programming language where AI can write both high-level code and machine-level code.**
 
-An AI-first, explicit, zero-dependency, self-hosting native x86-64 programming language and compiler targeting **Windows (PE32+)** and **Linux (static zero-libc ELF64)**, with a portable conservative Mark-and-Sweep GC, built-in assembler, formatter, test runner, and doc extractor in a single native binary around 1 MiB.
+Write Qi for the structure of a program. Write x86-64 assembly when you need direct control over the machine. Build, check, test, and ship both as one native program.
 
-No GCC, no LLVM, no NASM, no MSVC, no libc.
+Qi is a self-hosting x86-64 language and compiler for **Windows (PE32+)** and **Linux (static zero-libc ELF64)**. It includes its own assembler, linker, runtime, formatter, test runner, and documentation extractor.
 
-**Website & Docs:** [qi-lang.pages.dev](https://qi-lang.pages.dev/) · [Standard Library Reference](https://qi-lang.pages.dev/stdlib.html) · [AI Quick Spec](https://qi-lang.pages.dev/AI_SPEC.md)
+**No GCC. No LLVM. No NASM. No MSVC. No libc.**
+
+The point is not to hide the machine from AI. It is to give AI a practical way to work at both levels, with explicit interfaces and a repeatable verification loop.
+
+**Website & docs:** [qi-lang.pages.dev](https://qi-lang.pages.dev/) · [AI Quick Spec](https://qi-lang.pages.dev/AI_SPEC.md) · [Standard Library](https://qi-lang.pages.dev/stdlib.html)
 
 ---
 
-## What has been built with it
+## AI can write the assembly, too
 
-Six independent experiments, each archived with its exact inputs, metrics and
-acceptance results under [`experiments/`](experiments/README.md). Every one
-keeps its failures.
+In Qi, native assembly is not a separate project or an external build step. An AI agent can create a .qi file, create a companion .asm file, declare the typed boundary, and let the Qi compiler assemble and link them together.
 
-| Experiment | Result |
+For example, place the declaration in math/math.qi and the assembly file beside it:
+
+~~~qi
+pub asm "./arithmetic.asm"
+fun asm_add(a: i64, b: i64): i64
+~~~
+
+Then implement that function directly in x86-64 assembly:
+
+~~~asm
+asm_add:
+    mov rax, rcx
+    add rax, rdx
+    ret
+~~~
+
+From a separate Qi module, import the declaration and call it like any other typed function:
+
+~~~qi
+import "./math"
+
+fun main() {
+    assert(math.asm_add(19, 23) == 42)
+}
+~~~
+
+The .asm file is assembled by Qi's built-in assembler and linked into the same native executable. There is no NASM invocation, generated C shim, or separate DLL required.
+
+This is a deliberately direct boundary: the Qi declaration gives the compiler the function signature; the assembly body gives the programmer—or the AI agent—control over the instructions.
+
+### CPU-specific implementations, with a fallback
+
+The same function can have multiple native implementations selected according to CPU capabilities:
+
+~~~qi
+asm "./compress_shani.asm" requires("sha")
+    "./compress_avx2.asm" requires("avx2")
+fun compress(state: i64, data: i64, count: i64): void {
+    compress_pure(state, data, count)
+}
+~~~
+
+Qi probes CPU capabilities at startup and selects the first supported variant in declaration order. If none matches, it uses the ordinary Qi implementation.
+
+Currently recognized feature requirements include:
+
+- **sha** — SHA extensions, SSSE3, and SSE4.1
+- **avx2** — AVX2 with OSXSAVE/XCR0 state support
+- **aes** — AES-NI
+- **pclmul** — PCLMULQDQ
+- **aesgcm** — AES-NI, PCLMULQDQ, and SSSE3
+
+This lets an agent write a portable baseline first, then add specialized assembly without abandoning the same API or test suite.
+
+### The boundary is explicit
+
+Qi's native assembly interface currently supports i64/i32 parameters and i64/i32/void results. Both Windows and Linux targets use Qi's internal Win64-style x86-64 calling convention.
+
+The built-in assembler implements a supported x86-64 instruction subset; it is **not a drop-in replacement for the full NASM language**. Native code is unsafe: register preservation, ABI correctness, pointer validity, memory lifetime, and CPU feature requirements remain the caller's responsibility. Qi does not automatically pin GC-managed objects for native code.
+
+See [Native Interfaces](docs/UNSAFE_FFI.md) for the exact ABI, instruction coverage, FFI rules, and working examples.
+
+---
+
+## A verification loop designed for AI agents
+
+AI-generated code is useful only when it can be checked. Qi puts the main feedback tools in the compiler toolchain:
+
+~~~powershell
+qi check --error-format=json path\to\module
+qi build -o app.exe path\to\main.qi
+qi test path\to\tests
+qi fmt --check path\to\source.qi
+qi doc std/net
+~~~
+
+- **qi check** — self-contained parsing, type checking, and structured diagnostics, including JSON output.
+- **qi test** — native tests for focused behavior and cross-module end-to-end workflows.
+- **qi fmt** — lossless canonical formatting.
+- **qi doc** — extracts built-in and package API references from the actual source.
+- **qi run** — build and execute a program, forward arguments, and return the child's exit status.
+- **qi lint** — advisory detection of exact and near-duplicate function structures.
+
+The intended workflow is simple: **write → check → run tests → inspect concrete failures → revise**. Agents can consult the compact [AI Quick Spec](docs/AI_SPEC.md) first and query API details with qi doc, rather than reading the entire codebase before starting.
+
+---
+
+## What has been built with Qi
+
+These experiments are executable evidence, not feature promises. Each project records its inputs, measurements, acceptance results, and limitations under [experiments/](experiments/README.md).
+
+| Experiment | What it demonstrates |
 | --- | --- |
-| [SM89 GPU assembler](experiments/gpu_sm89/README.md) | Pure Qi parses NVIDIA SM89 SASS text, encodes the machine code, assembles an ELF64 CUBIN in memory and runs it through the driver. No PTX, NVCC, LLVM or external assembler involved. |
-| [Win32 callbacks + GDI](experiments/qi_win32_callback/README.md) | Windows calls a Qi `WndProc` through `ptr(...)`; GDI draws an ellipse that `GetPixel` verifies. No C DLL, C# helper or GUI framework. |
-| [Native ETW consumer](experiments/lazyguard_etw/README.md) | Read-only process lifecycle events via `OpenTraceW`/`ProcessTrace` using Qi function pointers. |
-| [AES-128-GCM](experiments/aes_gcm/README.md) | Implemented from the NIST spec without reading Go's. One allocation fix moved 1 MiB throughput from 234 to 882 MiB/s; still about 24% of Go stdlib. |
-| [Agent A/B against Go](experiments/agent-harness/README.md) | Same task, same model: both passed 11/11 preregistered cases; Qi cost 2.0× wall time and 1.6× credits, but passed 4/4 supplemental null/missing-field cases where Go failed 3/4. |
-| [GUI in Qi](experiments/ai_quota_gui/README.md) | Windows PE built and synthetic close passed; real click acceptance failed. Recorded as PARTIAL. |
+| [SM89 GPU assembler](experiments/gpu_sm89/README.md) | A pure-Qi program parses NVIDIA SM89 SASS text, encodes machine code, assembles an ELF64 CUBIN in memory, and runs it through the driver—without PTX, NVCC, LLVM, or an external assembler. |
+| [Win32 callbacks + GDI](experiments/qi_win32_callback/README.md) | Windows calls a Qi WndProc through ptr(...); GDI draws an ellipse and GetPixel verifies it. No C DLL, C# helper, or GUI framework. |
+| [Native ETW consumer](experiments/lazyguard_etw/README.md) | Reads process lifecycle events through OpenTraceW/ProcessTrace using Qi function pointers. |
+| [AES-128-GCM](experiments/aes_gcm/README.md) | Implemented from the NIST specification. An allocation fix improved measured 1 MiB throughput from 234 to 882 MiB/s; still about 24% of Go stdlib in that benchmark. |
+| [Agent A/B against Go](experiments/agent-harness/README.md) | Same task and model: both passed 11/11 preregistered cases. Qi cost 2.0× wall time and 1.6× credits, but passed 4/4 supplemental null/missing-field cases where Go failed 3/4. |
+| [GUI in Qi](experiments/ai_quota_gui/README.md) | A Windows PE was built and synthetic close passed; real click acceptance failed. Recorded honestly as **PARTIAL**. |
 
-The Python seed bootstrap went from 31.4 s to 9.4 s (3.36×) with byte-identical
-output: [report](SEED_OPT_REPORT.md).
-
-These are measurements, not claims. Each links to its raw metrics, acceptance
-JSON and stated limitations.
+The Python seed bootstrap was also optimized from 31.4 s to 9.4 s (3.36×), with byte-identical output: [report](SEED_OPT_REPORT.md).
 
 ---
 
 ## Quick Start
 
-Download the standalone Windows x86-64 ZIP or Linux x86-64 tar.gz from
-[GitHub Releases](https://github.com/picasso250/qi-lang/releases).
-Extract it and keep the bundled `std/` next to `qi.exe` / `qi`. No Python or
-installer is required to use the prebuilt compiler. See the included
-`AI_SPEC.md` for the agent quick reference.
+Download the standalone **Windows x86-64 ZIP** or **Linux x86-64 tar.gz** from [GitHub Releases](https://github.com/picasso250/qi-lang/releases).
 
-To build from source, cold bootstrap requires only **Python 3.10+** (standard library only):
+Extract it and keep the bundled std/ directory next to qi.exe / qi. The prebuilt compiler needs no Python installation or external compiler toolchain.
 
-```powershell
-python build.py                                           # reuse hash-checked native compiler (cold seed fallback) -> build/qi.exe
-python verify.py                                          # prove byte-identical Stage 2 Gen 2 == Gen 3 fixed point
-python test.py                                            # run language, compiler & stdlib suites
-python test.py --linux-vm                                 # optional: also execute Linux ELF binaries in QEMU
+### Build and run
 
-.\build\qi.exe check --error-format=json examples\00_hello_world.qi
-.\build\qi.exe test std\crypto\sha256
-.\build\qi.exe fmt --check src\fmt.qi
-.\build\qi.exe doc std
-.\build\qi.exe doc std/net
-.\build\qi.exe run examples\00_hello_world.qi
-.\build\qi.exe build -o hello.exe examples\00_hello_world.qi
-.\build\qi.exe build --target linux -o hello-linux examples\00_hello_world.qi
-```
+~~~powershell
+# Check a program and emit machine-readable diagnostics
+.\qi.exe check --error-format=json examples\00_hello_world.qi
 
-`qi run` uses a temporary executable in the current working directory (which must be writable), forwards arguments after `--`, and returns the child's exit status. It does not use a shell or build cache. Normal completion removes the executable; abrupt termination may leave it behind. Use `qi build` for cross-target output.
+# Run a program (builds a temporary executable)
+.\qi.exe run examples\00_hello_world.qi
 
-For maintainers, `python release.py` builds verified archives and SHA-256
-checksums in `build/release/` from a clean Git checkout.
+# Build for Windows
+.\qi.exe build -o hello.exe examples\00_hello_world.qi
+
+# Cross-compile a static Linux ELF64 executable
+.\qi.exe build --target linux -o hello-linux examples\00_hello_world.qi
+
+# Run tests and inspect APIs
+.\qi.exe test std\crypto\sha256
+.\qi.exe doc std/net
+~~~
+
+On Linux, use ./qi with the equivalent commands.
+
+qi run uses a temporary executable in the current working directory (which must be writable), forwards arguments after --, and returns the child's exit status. It does not use a shell or build cache. Normal completion removes the executable; abrupt termination may leave it behind. Use qi build for persistent or cross-target output.
+
+### Build Qi from source
+
+Cold bootstrap requires **Python 3.10+** (standard library only):
+
+~~~powershell
+python build.py
+python verify.py
+python test.py
+python test.py --linux-vm
+~~~
+
+Daily builds reuse the last hash-checked native compiler when possible. The verification command proves the self-hosted compiler fixed point; the optional Linux VM suite executes Linux binaries in QEMU.
+
+For maintainers, python release.py builds verified archives and SHA-256 checksums in build/release/ from a clean Git checkout.
 
 ---
 
-## Language At a Glance
+## Language at a glance
 
-- **20 active keywords, zero `null`, zero semicolons**: `fun type enum extern asm test import pub let ret err if else for match break continue defer true false` (contextual words: `as`, `in`, `pre`, `post`, `requires`).
-- **Explicit types & containers**: `bool`, `i32`, `i64`, `u8`, `u16`, `u32`, `f32`, `f64`, `str`, `void`; `list[T]` (`push`, `pop`, `truncate`, `extend`), `view[T]` (explicit zero-copy owner-following window), `map[K, V]` (`m[k]: option[V]`, `m[k] = v`, `for k, v in m`), `option[T]`, first-class `fun(A): R` value-capture closures, and explicit Tier-2 monomorphized generics (`type Box[T]`, `fun by[T](...)`).
-- **Open `!T` errors + selective recovery**:
+Qi is deliberately explicit and compact:
 
-```qi
+- **No semicolons and no null**; statements are newline-terminated.
+- **Explicit types and containers:** bool, i32, i64, u8, u16, u32, f32, f64, str, list[T], view[T], map[K, V], option[T].
+- **Exhaustive pattern matching** with enum and match.
+- **Explicit generics** and first-class function values with value-capture closures.
+- **Fallible functions** through !T, with explicit propagation and selective recovery.
+- **Runtime contracts** with pre / post, plus scoped cleanup with defer.
+- **Native escape hatches:** asm, extern, Linux syscall, ptr, and std/ffi.
+
+Example:
+
+~~~qi
 enum FileError {
     NotFound(str)
     PermissionDenied
@@ -84,93 +195,71 @@ fun load_config(path: str): !str {
     }
     ret text
 }
-```
+~~~
 
-Unmatched error variants propagate automatically; wildcards are disallowed so unknown errors are never silently swallowed.
+Unmatched error variants propagate automatically; wildcards are disallowed in this recovery form so unknown errors are not silently swallowed.
 
-- **Ergonomic tooling in one binary**:
-  - `qi run main.qi -- args...` (compile, execute, return child exit status, remove temporary executable)
-  - `qi check` (self-contained typed diagnostics + JSON mode)
-  - `qi lint` (advisory exact/near function-clone detector `W1001`/`W1002`; `--exact-only`, JSON mode)
-  - `qi test` (native test runner for integration and E2E workflows as well as focused tests; detects early `exit(0)` false-greens)
-  - `qi fmt` (lossless canonical formatter; hoists append-only late imports)
-  - `qi --help` / `qi <command> --help` (command-specific usage and options)
-  - `qi doc` (predeclared identifiers via `qi doc builtin`, standard-library catalog via `qi doc std`, batch public API extractor from target-filtered package sources)
-  - `qi fetch` (offline-by-default pinned Git dependency fetcher via `qi.json`)
-- **Opt-in features**: `f"Hello {name}"` typed string interpolation, `pre`/`post` runtime contracts, outer-scope `defer { cleanup() }`, and native `asm` functions with startup CPUID dispatch (`requires("sha")` / `requires("avx2")`) and pure-Qi fallback.
+For complete syntax and constraints, see [AI Quick Spec](docs/AI_SPEC.md).
 
 ---
 
-## Standard Library (`std/`) & Companion Packages (`lib/`)
+## Standard library
 
-**Standard Library Convergence:** provide capabilities common to mature standard libraries, reuse familiar names and signatures, and retain a conventional public entry point when offering an improved API. See [design principle 8](DESIGN.md#1-设计宪章north-star).
+The std/ tree ships alongside the compiler and is resolved automatically. It includes:
 
-Shipped under `std/` (resolved automatically next to `qi.exe`; override with `--std-root`):
-
-| Package | Highlights |
+| Area | Packages and capabilities |
 | --- | --- |
-| `std/fs` | Persistent `File` handles (`open`, `read`, `write`, `seek`, `size`, `truncate`, `sync`, `close`) plus `read_all`, `read_to_string`, `write_all`, `copy`, `create_dir_all`, `create_temp`, `mkdir_temp`, `remove_dir`, `append`, `list_names`, `stat`, `rename`, `remove`, `exists`, `is_dir` |
-| `std/path` | Native-target lexical path cleanup, `join`, `dir`, `base`, `ext`, `is_absolute` |
-| `std/io` | Synchronous byte streams (`Reader`, `Writer`, `read_into`, `read_exact`, `read_all`, `write_all`, `copy`, memory/file/TCP/stdin adapters) |
-| `std/os` | `platform`, `pid`, `args`, `getenv`, `cwd`, `chdir`, `mkdir`, `sleep_ms`, stdin, platform-explicit `capture_argv` / `capture_command_line` |
-| `std/gc` | Explicit GC control (`collect`, `set_auto(bool): bool`, `stats`) |
-| `std/bytes` | Growable pure-Qi `Buffer` (`append`, `append_byte`, `to_text`, `snapshot`) |
-| `std/strings` | Bytewise `compare`, `contains`, `starts_with`, `ends_with`, `find`, `trim`, `split`, `join`, `replace_all`, `repeat`, ASCII case conversion |
-| `std/time` | UTC wall-clock `now_ms`, elapsed-time `monotonic_ns`, bounded RFC 3339 `parse_rfc3339` / `format_rfc3339` |
-| `std/net` | Blocking IPv4 TCP (`listen`, `connect`, `accept`, `read`, `write_some`, `write_all`, `close`), explicit `resolve_ipv4` |
-| `std/net/url` | Raw URL components, IPv6 authority validation, path and query escaping |
-| `std/process` | Synchronous `run`, bounded portable `capture`, and pollable child processes (`spawn`, `try_wait`, `kill`, `close`) |
-| `std/flag` | Typed CLI flag parser (`.bool`, `.i64`, `.str`, `.parse`, `.parse_or_exit`) |
-| `std/random` | Seeded Park-Miller PRNG; deterministic, noncryptographic, unbiased bounded draws |
-| `std/math` | Binary64 constants, classification, rounding, abs/min/max and SSE2 sqrt |
-| `std/sort` | In-place heapsort `by[T](xs, less)` (`bool` comparator), `i64s`, `strs` |
-| `std/encoding/{json,csv,base64}` | RFC 8259 JSON, RFC 4180 CSV, RFC 4648 Base64 (standard/URL-safe, padded/raw) |
-| `std/encoding/hex` | Lowercase hex encoding, strict case-insensitive decoding, typed errors |
-| `std/encoding/utf8` | Strict Unicode scalar decoding, validation, counting and encoding |
-| `std/encoding/binary` | Fixed-width little/big-endian integer reads, writes and appends |
-| `std/compress/flate` | Raw DEFLATE, bounded decode (prefix tables + bulk LZ77), fixed Huffman/LZ77 encode |
-| `std/compress/gzip` | RFC 1952 gzip members with CRC32/ISIZE checks and bounded decoding |
-| `std/archive/zip` | Classic in-memory ZIP, stored/DEFLATE entries, checked headers and bounded unpacking |
-| `std/archive/tar` | In-memory POSIX ustar files/directories, bounded unpacking, composable with gzip |
-| `std/crypto/rand` | OS CSPRNG: fill existing bytes or allocate random bytes |
-| `std/crypto/hmac` | HMAC-SHA256, raw and lowercase hexadecimal digests |
-| `std/crypto/sha256` | FIPS 180-4 SHA-256 (native SHA-NI dispatch + pure-Qi fallback) |
-| `std/hash/crc32` | Table-accelerated CRC-32/ISO-HDLC |
-| `std/ffi` | Explicit `cstr(str)` NUL-terminated buffer boundary for synchronous C/Win32 calls |
+| System | fs, path, os, process, time, io |
+| Networking | net (blocking IPv4 TCP), net/url |
+| Data | bytes, strings, flag, encoding/json, csv, base64, hex, utf8, binary |
+| Compression & archives | compress/flate, compress/gzip, archive/zip, archive/tar |
+| Crypto & hashing | crypto/rand, crypto/hmac, crypto/sha256, hash/crc32 |
+| Runtime | gc, math, sort, ffi |
 
-Non-`std` packages in `lib/` (experimental or tool-adjacent): `lib/http`, `lib/netpoll`, `lib/coophttp`, `lib/kv`, `lib/win32`, `lib/gdi`, `lib/qi_fetch` (see [`lib/README.md`](lib/README.md)).
+Non-std companion packages under lib/ include experimental HTTP, networking, key-value, Win32, GDI, and dependency-fetching code. See [lib/README.md](lib/README.md).
+
+Use qi doc std for the package catalog and qi doc std/<package> for package APIs. The [offline standard-library reference](docs/stdlib.html) is verified against source by the documentation tests.
 
 ---
 
-## Architecture & Repository Layout
+## Architecture
 
-Experimental bootstrap: **Python live-source translator (`bootstrap/seed.py`) → native Qi Gen 1 → native Qi Gen 2**. No frozen source copies, prebuilt Qi or external compiler. The seed runs the live Qi compiler code in Python; the released compiler is byte-identical to the old bootstrap output. Daily builds reuse the last hash-checked native Qi, even after source edits; failed warm builds retry Python. `verify.py --cold` and releases require a source-only bootstrap. `verify.py` checks Gen 2 == Gen 3.
+Qi is self-hosting. Its experimental source bootstrap is:
+
+~~~text
+Python live-source translator (bootstrap/seed.py)
+                    |
+                    v
+             Native Qi Gen 1
+                    |
+                    v
+             Native Qi Gen 2
+~~~
+
+The released compiler is built from the live Qi compiler source; there are no frozen source copies or external compiler toolchains in the native compilation path. verify.py checks the Gen 2 == Gen 3 fixed point.
 
 | Directory | Contents |
 | --- | --- |
-| `src/` | Stage 2 self-hosted compiler (`qi.qi`, `lexer.qi`, `parser.qi`, `ast_walk.qi`, `sema_types.qi`, `sema_builtins.qi`, `sema_expr.qi`, `sema.qi`, `mono.qi`, `ir.qi`, `ir_walk.qi`, `dce.qi`, `lint.qi`, `codegen_core.qi`, `codegen_expr.qi`, `codegen.qi`, `asm.qi`, `pe.qi`, `elf.qi`, `fmt.qi`, `diag.qi`, `decimal.qi`, `common.qi`) |
-| `runtime/` | Dual-OS assembly runtime (Windows & Linux OS shims, conservative GC, maps, strings, floats, CPUID) |
-| `bootstrap/` | Small Python live-compiler translator, source-only seed |
-| `std/` & `lib/` | Standard library packages and non-`std` libraries |
-| `tests/` | Language, compiler, stdlib, Linux QEMU VM, and metric/benchmark suites |
-| `experiments/` | Standalone R&D prototypes (e.g. `gpu_sm89` pure-Qi SM89 CUBIN generator, `ai_quota_gui`, `qi_win32_callback`) |
+| src/ | Self-hosted compiler: lexer, parser, type checker, generics, IR, code generation, assembler, PE/ELF writers, formatter, diagnostics |
+| runtime/ | Windows and Linux assembly runtime, OS shims, conservative GC, maps, strings, floats, and CPUID |
+| bootstrap/ | Small Python source-only seed |
+| std/ / lib/ | Standard library and companion packages |
+| tests/ | Language, compiler, stdlib, Linux QEMU, metrics, and benchmarks |
+| experiments/ | Reproducible research prototypes and acceptance records |
 
 ---
 
-## Documentation Index
+## Documentation
 
-- **[`docs/AI_SPEC.md`](docs/AI_SPEC.md)** — Compact coding-agent guide (~60 lines; write first, verify with `qi check`).
-- **[`docs/UNSAFE_FFI.md`](docs/UNSAFE_FFI.md)** — Native `asm` & CPUID dispatch, Linux `syscall`, Windows `extern`, `std/ffi`, and `ptr` callbacks.
-- **[`docs/stdlib.html`](docs/stdlib.html)** — Self-contained offline standard-library API reference (verified against source by `tests/docs/run.py`).
-- **[`docs/showcase.html`](docs/showcase.html)** — Visual project showcase and verified runnable code demos.
-- **[`DESIGN.md`](DESIGN.md)** — Language charter, design philosophy, and milestone history.
-- **[`std/README.md`](std/README.md)** — Standard library layout, target-specific `*_windows.qi`/`*_linux.qi` rules, and `qi doc`.
-- **[`docs/STAGE2.md`](docs/STAGE2.md)**, **[`docs/STRUCTURED_ASM.md`](docs/STRUCTURED_ASM.md)**, **[`docs/STD_BENCH.md`](docs/STD_BENCH.md)** — Stage 2 bootstrap metrics, structured ASM backend parity, and cold-agent stdlib baseline.
-
-## Advisory Clone Lint (`qi lint`)
-
-`qi lint <file.qi | package-directory>` typechecks the program, then reports advisory warnings (`W1001` exact structural clones including renamed locals; `W1002` shared consecutive top-level statement runs, skippable via `--exact-only`). Warnings exit `0`; invalid programs exit nonzero.
+- **[AI Quick Spec](docs/AI_SPEC.md)** — compact coding-agent guide: start writing, then verify with qi check.
+- **[Native Interfaces](docs/UNSAFE_FFI.md)** — native asm, CPU dispatch, Linux syscall, Windows extern, std/ffi, raw pointers, callbacks, layouts, and safety contracts.
+- **[Standard Library Reference](docs/stdlib.html)** — offline API documentation.
+- **[Showcase](docs/showcase.html)** — visual project showcase and verified runnable demos.
+- **[Design](DESIGN.md)** — language charter, design philosophy, and milestone history.
+- **[Structured ASM](docs/STRUCTURED_ASM.md)** — typed assembler backend, parity tests, and measurements.
+- **[Standard Library README](std/README.md)** — package layout, target-specific source selection, and qi doc.
+- **[Stage 2](docs/STAGE2.md) · [Stdlib Benchmarks](docs/STD_BENCH.md)** — bootstrap and performance records.
 
 ## License
 
-MIT — see [`LICENSE`](LICENSE).
+MIT — see [LICENSE](LICENSE).
