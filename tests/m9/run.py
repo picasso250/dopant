@@ -203,6 +203,103 @@ fun main(): void { println(str(legacy.number())) }
             if target == HOST:
                 check_run(binary, 'QI_M9_STDLIB_OK')
         print('PASS M9.1 real std/fs and std/os native smoke + cross-target images')
+
+        # Reproducibility: std paths embedded in error type names and runtime
+        # diagnostics must normalize to canonical "std/..." independent of host
+        # --std-root location.
+        repro_pkg = '''pub enum Error {
+    Boom
+}
+pub fun fail(): !i64 {
+    err Error.Boom
+}
+pub fun checked_get(xs: list[i64], idx: i64): i64
+    pre idx >= 0
+{
+    assert(xs.len > 0, "empty")
+    if idx == 99 { panic("boom") }
+    ret xs[idx]
+}
+'''
+        std_alpha = work/'std-alpha'
+        std_beta = work/'nested'/'std-beta'
+        write(std_alpha/'repro/repro.dp', repro_pkg)
+        write(std_beta/'repro/repro.dp', repro_pkg)
+        repro_main = write(work/'repro_main.dp', '''import "std/repro"
+fun main(): void {
+    let args = __os_args()
+    if args.len > 1 && args[1] == "panic" {
+        let _ = repro.checked_get([1], 99)
+    }
+    if args.len > 1 && args[1] == "bounds" {
+        let _ = repro.checked_get([1], 5)
+    }
+    match repro.fail() {
+        ok(_) => panic("expected err")
+        err(e) => {
+            println(str(e))
+            match e.as(repro.Error) {
+                some(v) => assert(v == repro.Error.Boom)
+                none => panic("expected repro.Error")
+            }
+        }
+    }
+}
+''')
+        for target in ('windows', 'linux'):
+            ext = '.exe' if target == 'windows' else ''
+            bin_a = work/f'repro-a-{target}{ext}'
+            bin_b = work/f'repro-b-{target}{ext}'
+            qi('build', '--target', target, '--std-root', str(std_alpha), '-o', str(bin_a), 'repro_main.dp', cwd=work)
+            qi('build', '--target', target, '--std-root', str(std_beta), '-o', str(bin_b), 'repro_main.dp', cwd=work)
+            bytes_a = bin_a.read_bytes()
+            bytes_b = bin_b.read_bytes()
+            assert bytes_a == bytes_b, f'relocated --std-root binaries differ for {target}'
+            for marker in (b'std-alpha', b'std-beta', work.name.encode('utf8')):
+                assert marker not in bytes_a, f'host path marker {marker!r} leaked into {target} binary'
+            for expected_str in (
+                b'std/repro::Error',
+                b'std/repro.Error.Boom',
+                b'std/repro/repro.dp:',
+            ):
+                assert expected_str in bytes_a, f'missing canonical std string {expected_str!r} in {target} binary'
+            if target == HOST:
+                check_run(bin_a, 'std/repro.Error.Boom', cwd=work)
+                panic_run = subprocess.run([str(bin_a), 'panic'], cwd=work, capture_output=True, text=True, timeout=12)
+                assert panic_run.returncode != 0 and 'PANIC (std/repro/repro.dp:' in panic_run.stdout, panic_run.stdout
+                bounds_run = subprocess.run([str(bin_a), 'bounds'], cwd=work, capture_output=True, text=True, timeout=12)
+                assert bounds_run.returncode != 0 and 'at std/repro/repro.dp:' in bounds_run.stdout, bounds_run.stdout
+
+        # Real std packages: auto-discovered std vs explicit --std-root must be
+        # byte-identical and free of host repository paths.
+        real_app = write(work/'real_std_app.dp', '''import "std/encoding/json"
+import "std/fs"
+fun main(): void {
+    match json.parse("{") {
+        ok(_) => panic("bad")
+        err(e) => {
+            assert(e.is(json.Error))
+            println("JSON_ERR_OK")
+        }
+    }
+    match fs.read_all("missing-file-for-repro-check") {
+        ok(_) => {}
+        err(e) => assert(e.is(fs.Error))
+    }
+}
+''')
+        ext = '.exe' if HOST == 'windows' else ''
+        real_auto = work/f'real-auto{ext}'
+        real_explicit = work/f'real-explicit{ext}'
+        qi('build', '-o', str(real_auto), 'real_std_app.dp', cwd=work)
+        qi('build', '--std-root', str(ROOT/'std'), '-o', str(real_explicit), 'real_std_app.dp', cwd=work)
+        real_bytes = real_auto.read_bytes()
+        assert real_bytes == real_explicit.read_bytes(), 'auto vs explicit --std-root binaries differ'
+        root_posix = ROOT.as_posix().encode('utf8').lower()
+        assert root_posix not in real_bytes.lower(), 'host repo path leaked into app binary'
+        assert root_posix not in COMPILER.read_bytes().lower(), 'host repo path leaked into compiler binary'
+        check_run(real_auto, 'JSON_ERR_OK', cwd=work)
+        print('PASS M9.1 canonical std/ paths and reproducible binaries across --std-root')
     print('PASS M9.1 standard namespace / target-source integration')
 
 

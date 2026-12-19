@@ -33,7 +33,7 @@ fun emit_post(e: EmitterState): i64 {
     for i < e.post_exprs.len {
         temp_reset(e)
         let c_expr = e.post_exprs.data[i]
-        emit_contract_expr(e, c_expr, contract_fail_msg("post", c_expr, e.current_fn_display))
+        emit_contract_expr(e, c_expr, contract_fail_msg(e, "post", c_expr, e.current_fn_display))
         i = i + 1
     }
     if e.ret_save_slot != 0 {
@@ -777,7 +777,7 @@ fun emit_fn_def(e: EmitterState, fn: IrFunction): i64 {
     for i < e.pre_exprs.len {
         temp_reset(e)
         let r_expr = e.pre_exprs.data[i]
-        emit_contract_expr(e, r_expr, contract_fail_msg("pre", r_expr, e.current_fn_display))
+        emit_contract_expr(e, r_expr, contract_fail_msg(e, "pre", r_expr, e.current_fn_display))
         i = i + 1
     }
     emit_asm_feature_dispatch(e, fn)

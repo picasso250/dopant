@@ -242,7 +242,7 @@ fun emit_call_expr(e: EmitterState, expr: IrExpr): i64 {
         }
         emit_expr(e, expr.args.data[0])
         let msg_slot = temp_save_rax(e)
-        let pref_id = get_string_id(e, panic_prefix(expr))
+        let pref_id = get_string_id(e, panic_prefix(e, expr))
         emit_lea_ref_id(e, "rcx", "_str_obj_", pref_id)
         emit_call_inst(e, "_rt_print")
         emit_stack_load(e, "rcx", msg_slot)
@@ -440,7 +440,7 @@ fun emit_call_expr(e: EmitterState, expr: IrExpr): i64 {
     if name == "assert" {
         let pass_id = fresh_label(e)
         emit_cond_jump(e, expr.args.data[0], 1, pass_id)
-        let pref_id = get_string_id(e, assert_prefix(expr))
+        let pref_id = get_string_id(e, assert_prefix(e, expr))
         emit_lea_ref_id(e, "rcx", "_str_obj_", pref_id)
         emit_call_inst(e, "_rt_print")
         if expr.args.len == 2 {
@@ -1075,7 +1075,7 @@ fun emit_fail_exit(e: EmitterState, msg: str): i64 {
     ret 0
 }
 fun emit_fail_at(e: EmitterState, message: str, at: IrExpr): i64 {
-    ret emit_fail_exit(e, runtime_error_expr(message, at))
+    ret emit_fail_exit(e, runtime_error_expr(e, message, at))
 }
 fun emit_fstring(e: EmitterState, expr: IrExpr): i64 {
     let mark = e.temp_count

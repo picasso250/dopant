@@ -322,6 +322,37 @@ fun path_key_eq(a: str, b: str): i64 {
     }
     ret 1
 }
+# Normalize any path under std_root to a canonical logical "std/..." path so
+# host absolute paths never leak into package IDs or emitted .data strings.
+fun std_rel_path(path: str, std_root: str, cwd: str): str {
+    if path.len == 0 || std_root.len == 0 {
+        ret ""
+    }
+    let abs_path = path_join(cwd, path)
+    let abs_std = path_join(cwd, std_root)
+    if path_key_eq(abs_path, abs_std) == 1 {
+        ret "std"
+    }
+    if abs_std.len > 0 && abs_std.data[abs_std.len - 1] == 47 {
+        if abs_path.len > abs_std.len && path_key_eq(__str_new(abs_path.data, abs_std.len), abs_std) == 1 {
+            ret "std/" + __str_new(abs_path.data + abs_std.len, abs_path.len - abs_std.len)
+        }
+        ret ""
+    }
+    if abs_std.len > 0 && abs_path.len > abs_std.len + 1 && abs_path.data[abs_std.len] == 47 {
+        if path_key_eq(__str_new(abs_path.data, abs_std.len), abs_std) == 1 {
+            ret "std/" + __str_new(abs_path.data + abs_std.len + 1, abs_path.len - abs_std.len - 1)
+        }
+    }
+    ret ""
+}
+fun std_logical_path(path: str, std_root: str, cwd: str): str {
+    let mapped = std_rel_path(path, std_root, cwd)
+    if mapped.len > 0 {
+        ret mapped
+    }
+    ret path
+}
 fun sanitize_pkg_id(dir: str, root_dir: str): str {
     let norm = path_normalize(dir)
     let r = path_normalize(root_dir)
@@ -1186,7 +1217,10 @@ fun pkg_load_imported_module(loader: PkgLoader, path: str, kind: i64, imp: AstIm
         ret ""
     }
     let idx = loader.pkg_paths.len
-    let pkg_id = sanitize_pkg_id(path_join(loader.cwd, path), path_join(loader.cwd, loader.root_dir))
+    let pkg_id = std_rel_path(path, loader.std_root, loader.cwd)
+    if pkg_id.len == 0 {
+        pkg_id = sanitize_pkg_id(path_join(loader.cwd, path), path_join(loader.cwd, loader.root_dir))
+    }
     if pkg_id.len == 0 || pkg_id == "." {
         pkg_id = "pkg" + str(idx)
     }
@@ -1623,12 +1657,12 @@ fun asm_check_sources(ast: AstProgram, bag: DiagBag): i64 {
     ret 0
 }
 
-fun compile_ir_to_exe(ir: IrProgram, target: str, asm_path: str, output_path: str, asm_only: i64, legacy_asm: i64): i64 {
+fun compile_ir_to_exe(ir: IrProgram, target: str, asm_path: str, output_path: str, asm_only: i64, legacy_asm: i64, std_root: str): i64 {
     let structured = 1
     if asm_path.len > 0 || legacy_asm == 1 {
         structured = 0
     }
-    let e = make_emitter(asm_path, target, structured)
+    let e = make_emitter(asm_path, target, structured, std_root)
     emit_program(e, ir)
     if asm_only == 1 {
         ret 0
@@ -1941,7 +1975,7 @@ fun main(): void {
         if built.matched_count == 0 {
             die_driver("no tests matched")
         }
-        compile_ir_to_exe(built.program, options.target, options.asm_path, runner_path, 0, options.legacy_asm)
+        compile_ir_to_exe(built.program, options.target, options.asm_path, runner_path, 0, options.legacy_asm, options.std_root)
         if options.emit_only == 1 {
             print(runner_path)
             print("\n")
@@ -1973,7 +2007,7 @@ fun main(): void {
     if options.mode == "run" {
         let runner = unique_tmp_base(options.target, "run")
         if options.target == "windows" { runner += ".exe" }
-        compile_ir_to_exe(ir, options.target, "", runner, 0, options.legacy_asm)
+        compile_ir_to_exe(ir, options.target, "", runner, 0, options.legacy_asm, options.std_root)
         let rc = match process.run(runner, options.run_args) {
             ok(v) => v
             err(e) => -1
@@ -1982,7 +2016,7 @@ fun main(): void {
         if rc < 0 { die_driver("failed to execute program: " + runner) }
         exit(rc)
     }
-    compile_ir_to_exe(ir, options.target, options.asm_path, options.output_path, options.asm_only, options.legacy_asm)
+    compile_ir_to_exe(ir, options.target, options.asm_path, options.output_path, options.asm_only, options.legacy_asm, options.std_root)
     if options.asm_only == 1 {
         print(options.asm_path)
     } else {

@@ -78,6 +78,8 @@ type StructInfo {
 type EmitterState {
     out_path: str
     target: str
+    std_root: str
+    cwd: str
     net_used: i64
     cpu_dispatch_used: i64
     fs_used: i64
@@ -354,10 +356,19 @@ fun emit_runtime_helpers(e: EmitterState): i64 {
     }
     ret 0
 }
-fun make_emitter(out_path: str, target: str, structured: i64): EmitterState {
+fun make_emitter(out_path: str, target: str, structured: i64, std_root: str): EmitterState {
+    let cwd = __os_cwd()
+    if cwd.len <= 0 { cwd = "." }
+    let norm_cwd = path_normalize(cwd)
+    let abs_std = ""
+    if std_root.len > 0 {
+        abs_std = path_join(norm_cwd, std_root)
+    }
     ret EmitterState {
         out_path: out_path,
         target: target,
+        std_root: abs_std,
+        cwd: norm_cwd,
         net_used: 0,
         cpu_dispatch_used: 0,
         fs_used: 0,
@@ -611,27 +622,27 @@ fun get_string_id(e: EmitterState, text: str): i64 {
     ret s.id
 }
 # Compile-time source locations: no runtime line table.
-fun runtime_error_at(message: str, file: str, line: i64, col: i64): str {
+fun runtime_error_at(e: EmitterState, message: str, file: str, line: i64, col: i64): str {
     let origin = ""
     if file.len > 0 {
-        origin = file + ":"
+        origin = std_logical_path(file, e.std_root, e.cwd) + ":"
     }
     ret message + " at " + origin + str(line) + ":" + str(col) + "\n"
 }
-fun runtime_error_expr(message: str, expr: IrExpr): str {
-    ret runtime_error_at(message, expr.file, expr.line, expr.col)
+fun runtime_error_expr(e: EmitterState, message: str, expr: IrExpr): str {
+    ret runtime_error_at(e, message, expr.file, expr.line, expr.col)
 }
-fun assert_prefix(expr: IrExpr): str {
+fun assert_prefix(e: EmitterState, expr: IrExpr): str {
     let loc = ""
     if expr.file.len > 0 {
-        loc = expr.file + ":"
+        loc = std_logical_path(expr.file, e.std_root, e.cwd) + ":"
     }
     ret "ASSERTION FAILED (" + loc + str(expr.line) + "): "
 }
-fun panic_prefix(expr: IrExpr): str {
+fun panic_prefix(e: EmitterState, expr: IrExpr): str {
     let loc = ""
     if expr.file.len > 0 {
-        loc = expr.file + ":"
+        loc = std_logical_path(expr.file, e.std_root, e.cwd) + ":"
     }
     ret "PANIC (" + loc + str(expr.line) + "): "
 }
@@ -657,22 +668,22 @@ fun collect_call_strings_here(e: EmitterState, node: IrExpr): i64 {
         collect_error_type_strings(e, node.args.data[0].resolved_type)
     }
     if (node.name == "str" && node.args.len == 1 && node.args.data[0].resolved_type == "view[u8]") || node.name == "__net_tcp_send" || (node.name == "extend" && node.args.len == 2 && sema_is_slice(node.args.data[1].resolved_type) == 1) {
-        get_string_id(e, runtime_error_expr("RUNTIME ERROR: view range out of bounds", node))
+        get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: view range out of bounds", node))
     }
     if node.name == "str" && node.args.len == 1 && node.args.data[0].resolved_type == "bool" {
         get_string_id(e, "true")
         get_string_id(e, "false")
     }
     if node.name == "truncate" {
-        get_string_id(e, runtime_error_expr("RUNTIME ERROR: invalid list truncation", node))
+        get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: invalid list truncation", node))
     }
     if node.name == "assert" {
-        get_string_id(e, assert_prefix(node))
+        get_string_id(e, assert_prefix(e, node))
         get_string_id(e, "condition was false")
         get_string_id(e, "\n")
     }
     if node.name == "panic" {
-        get_string_id(e, panic_prefix(node))
+        get_string_id(e, panic_prefix(e, node))
         get_string_id(e, "\n")
     }
     if node.name == "println" || node.name == "eprintln" {
@@ -687,12 +698,12 @@ fun collect_expr_strings_here(e: EmitterState, node: IrExpr): i64 {
     if node.kind == IrExprKind.Call {
         collect_call_strings_here(e, node)
         if node.name == "i64" && node.args.len == 1 && is_float_type(node.args.data[0].resolved_type) == 1 {
-            get_string_id(e, runtime_error_expr("RUNTIME ERROR: float outside i64 range", node))
+            get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: float outside i64 range", node))
         }
     }
     if node.kind == IrExprKind.Binary && (node.op == "/" || node.op == "%") && node.resolved_type == "i64" {
-        get_string_id(e, runtime_error_expr("RUNTIME ERROR: integer division by zero", node))
-        get_string_id(e, runtime_error_expr("RUNTIME ERROR: integer division overflow", node))
+        get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: integer division by zero", node))
+        get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: integer division overflow", node))
     }
     if node.kind == IrExprKind.FString {
         get_string_id(e, "")
@@ -701,42 +712,42 @@ fun collect_expr_strings_here(e: EmitterState, node: IrExpr): i64 {
         get_string_id(e, node.value)
     }
     if node.kind == IrExprKind.FieldAccess && node.name == "data" && sema_is_slice(ir_object(node).resolved_type) == 1 {
-        get_string_id(e, runtime_error_expr("RUNTIME ERROR: view range out of bounds", node))
+        get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: view range out of bounds", node))
     }
     if node.kind == IrExprKind.Subscript && sema_is_map(ir_base(node).resolved_type) == 0 {
         if ir_base(node).resolved_type == "str" {
-            get_string_id(e, runtime_error_expr("RUNTIME ERROR: str index out of bounds", node))
+            get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: str index out of bounds", node))
         } else if sema_is_slice(ir_base(node).resolved_type) == 1 {
-            get_string_id(e, runtime_error_expr("RUNTIME ERROR: view index out of bounds", node))
+            get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: view index out of bounds", node))
         } else {
-            get_string_id(e, runtime_error_expr("RUNTIME ERROR: list index out of bounds", node))
+            get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: list index out of bounds", node))
         }
     }
     if node.kind == IrExprKind.Slice {
         if sema_is_array(ir_base(node).resolved_type) == 1 {
-            get_string_id(e, runtime_error_expr("RUNTIME ERROR: list slice out of bounds", node))
+            get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: list slice out of bounds", node))
         } else if sema_is_slice(ir_base(node).resolved_type) == 1 {
-            get_string_id(e, runtime_error_expr("RUNTIME ERROR: view range out of bounds", node))
+            get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: view range out of bounds", node))
         }
     }
     ret 0
 }
 fun collect_stmt_strings_here(e: EmitterState, node: IrStmt): i64 {
     if node.op == "/=" || node.op == "%=" {
-        get_string_id(e, runtime_error_expr("RUNTIME ERROR: integer division by zero", node.value_expr))
-        get_string_id(e, runtime_error_expr("RUNTIME ERROR: integer division overflow", node.value_expr))
+        get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: integer division by zero", node.value_expr))
+        get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: integer division overflow", node.value_expr))
     }
     if (node.kind == IrStmtKind.Return || node.kind == IrStmtKind.ExprStmt) && node.op == "effect_fail" && node.type_name != "error" {
         collect_error_type_strings(e, node.type_name)
     }
     if node.kind == IrStmtKind.FieldSet && sema_is_array(node.object.resolved_type) == 1 && node.name == "len" {
-        get_string_id(e, runtime_error_expr("RUNTIME ERROR: list length outside capacity", node.object))
+        get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: list length outside capacity", node.object))
     }
     if node.kind == IrStmtKind.SubscriptAssign && sema_is_map(node.base.resolved_type) == 0 {
-        get_string_id(e, runtime_error_expr("RUNTIME ERROR: list index out of bounds", node.index))
+        get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: list index out of bounds", node.index))
     }
     if (node.kind == IrStmtKind.ForIn || node.kind == IrStmtKind.ForMap) && sema_is_slice(node.expr.resolved_type) == 1 {
-        get_string_id(e, runtime_error_expr("RUNTIME ERROR: view index out of bounds", node.expr))
+        get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: view index out of bounds", node.expr))
     }
     ret 0
 }
@@ -752,10 +763,10 @@ fun contract_fn_label(fn: IrFunction): str {
     }
     ret sema_display_name(fn.name)
 }
-fun contract_fail_msg(kind: str, expr: IrExpr, fn_name: str): str {
+fun contract_fail_msg(e: EmitterState, kind: str, expr: IrExpr, fn_name: str): str {
     let loc = ""
     if expr.file.len > 0 {
-        loc = expr.file + ":"
+        loc = std_logical_path(expr.file, e.std_root, e.cwd) + ":"
     }
     ret "CONTRACT VIOLATION (" + kind + ") (" + loc + str(expr.line) + "): in '" + fn_name + "'\n"
 }
@@ -768,13 +779,13 @@ fun collect_program_strings(e: EmitterState, program: IrProgram): i64 {
             let fn_lbl = contract_fn_label(fn)
             let j = 0
             for j < fn.pre_exprs.len {
-                get_string_id(e, contract_fail_msg("pre", fn.pre_exprs.data[j], fn_lbl))
+                get_string_id(e, contract_fail_msg(e, "pre", fn.pre_exprs.data[j], fn_lbl))
                 collect_expr_strings(e, fn.pre_exprs.data[j])
                 j = j + 1
             }
             j = 0
             for j < fn.post_exprs.len {
-                get_string_id(e, contract_fail_msg("post", fn.post_exprs.data[j], fn_lbl))
+                get_string_id(e, contract_fail_msg(e, "post", fn.post_exprs.data[j], fn_lbl))
                 collect_expr_strings(e, fn.post_exprs.data[j])
                 j = j + 1
             }
