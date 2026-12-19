@@ -47,10 +47,10 @@ def main() -> None:
     exe = folder / ('compiler.exe' if sys.platform == 'win32' else 'compiler')
     legacy = folder / ('compiler-legacy.exe' if sys.platform == 'win32' else 'compiler-legacy')
     steps = {
-        'check': [str(COMPILER), 'check', *source],
-        'legacy_emit_asm_only': [str(COMPILER), 'build', '--asm-only', '--asm', str(asm_only), *source],
-        'structured_native': [str(COMPILER), 'build', '-o', str(exe), *source],
-        'legacy_native': [str(COMPILER), 'build', '--legacy-asm', '--asm', str(asm_full), '-o', str(legacy), *source],
+        'check': [str(COMPILER), 'check', '--std-root', 'std', *source],
+        'legacy_emit_asm_only': [str(COMPILER), 'build', '--std-root', 'std', '--asm-only', '--asm', str(asm_only), *source],
+        'structured_native': [str(COMPILER), 'build', '--std-root', 'std', '-o', str(exe), *source],
+        'legacy_native': [str(COMPILER), 'build', '--std-root', 'std', '--legacy-asm', '--asm', str(asm_full), '-o', str(legacy), *source],
     }
     # One warm-up before timing; reverse order on alternating rounds.
     for cmd in steps.values():
@@ -67,8 +67,10 @@ def main() -> None:
     expected = hashlib.sha256(COMPILER.read_bytes()).hexdigest()
     actual = hashlib.sha256(exe.read_bytes()).hexdigest()
     legacy_hash = hashlib.sha256(legacy.read_bytes()).hexdigest()
-    if expected != actual or expected != legacy_hash:
-        raise RuntimeError('backends differ, or self-hosted compiler is not byte-identical (fixed-point failure)')
+    if actual != legacy_hash:
+        raise RuntimeError(f'backends differ: structured={actual[:12]} vs legacy={legacy_hash[:12]}')
+    if expected != actual:
+        raise RuntimeError(f'self-hosted compiler is not byte-identical (fixed-point failure): installed={expected[:12]} vs rebuilt={actual[:12]}')
     # The benchmarked compiler lives in build/perf/, not build/. Its default
     # ../std discovery path therefore differs from the installed compiler.
     # Keep the input check meaningful by passing the real standard-library root.
