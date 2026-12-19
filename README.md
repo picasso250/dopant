@@ -1,6 +1,6 @@
 # Dopant
 
-> **An AI-first native programming language where AI can write both high-level code and machine-level code.** *(Formerly Dopant.)*
+> **An AI-first native programming language where AI can write both high-level code and machine-level code.** *(Formerly Qi.)*
 
 Write Dopant for the structure of a program. Write x86-64 assembly when you need direct control over the machine. Build, check, test, and ship both as one native program.
 

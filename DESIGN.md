@@ -1,4 +1,4 @@
-# Dopant (formerly Dopant / 契) — Language & Compiler Design
+# Dopant (formerly Qi / 契) — Language & Compiler Design
 
 > **契（契约与静态护栏）· 器（全自动 AI 时代的原生利器）**
 
