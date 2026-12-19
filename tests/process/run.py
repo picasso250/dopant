@@ -9,7 +9,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = ROOT / "build" / ("qi.exe" if os.name == "nt" else "qi")
+COMPILER = ROOT / "build" / ("dopant.exe" if os.name == "nt" else "dopant")
 SUITE = Path(__file__).resolve().parent
 
 
@@ -33,24 +33,24 @@ def linux_vm_test(work: Path):
     kernel = vm.kernel_path(None)
     qemu = vm.qemu_path(None)
     token = secrets.token_hex(8)
-    init_source = work / "init.qi"
+    init_source = work / "init.dp"
     init_source.write_text(
-        (ROOT / "tests/linux_vm/init.qi").read_text(encoding="utf-8").replace(
+        (ROOT / "tests/linux_vm/init.dp").read_text(encoding="utf-8").replace(
             "__RUN_TOKEN__", token), encoding="utf-8")
     init_elf = work / "init.elf"
     build("linux", init_source, init_elf)
     exit_code, log = vm.boot_case(
-        "process_poll", SUITE / "parent.qi", COMPILER, init_elf,
+        "process_poll", SUITE / "parent.dp", COMPILER, init_elf,
         token, qemu, kernel, 70, work,
-        extra_sources=[("child", SUITE / "child.qi")])
+        extra_sources=[("child", SUITE / "child.dp")])
     assert exit_code == 0, log[-3500:]
     assert b"PROCESS_NATIVE_OK" in log, log[-3500:]
     print("PASS std/process native Linux QEMU: fork/execve, wait4(WNOHANG), kill, reaping, argv", flush=True)
 
     fd_code, fd_log = vm.boot_case(
-        "socket_cloexec", SUITE / "net_cloexec_linux.qi", COMPILER, init_elf,
+        "socket_cloexec", SUITE / "net_cloexec_linux.dp", COMPILER, init_elf,
         token, qemu, kernel, 70, work,
-        extra_sources=[("fdprobe", SUITE / "net_cloexec_child_linux.qi")])
+        extra_sources=[("fdprobe", SUITE / "net_cloexec_child_linux.dp")])
     assert fd_code == 0, fd_log[-3500:]
     assert b"QI_PROCESS_SOCK_CLOEXEC_OK" in fd_log, fd_log[-3500:]
     assert b"QI_PROCESS_CHILD_NO_SOCKET_OK" in fd_log, fd_log[-3500:]
@@ -66,8 +66,8 @@ def main():
             exe = ".exe" if target == "windows" else ""
             child = root / ("child-" + target + exe)
             parent = root / ("parent-" + target + exe)
-            build(target, SUITE / "child.qi", child)
-            build(target, SUITE / "parent.qi", parent)
+            build(target, SUITE / "child.dp", child)
+            build(target, SUITE / "parent.dp", parent)
             if (os.name == "nt" and target == "windows") or (os.name != "nt" and target == "linux"):
                 proc = subprocess.run([str(parent), str(child)], capture_output=True,
                                       text=True, cwd=ROOT, timeout=15)

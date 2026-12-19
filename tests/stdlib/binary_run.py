@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -38,7 +38,7 @@ def oracle_program() -> str:
                          f"    assert(buf.len == {width + 2} && buf[0] == u8(77) && buf[{width + 1}] == u8(77))",
                          f"    for i in 0..{width} {{ assert(buf[i + 1] == expected[i]) }}", "}"]
     rows += ["fun main(): void {", *["    " + n + "()" for n in names],
-             '    println("QI_BINARY_ORACLE_OK")', "}"]
+             '    println("DOPANT_BINARY_ORACLE_OK")', "}"]
     return chr(10).join(rows) + chr(10)
 
 
@@ -47,10 +47,10 @@ def main():
     host = "windows" if sys.platform.startswith("win") else "linux"
     with tempfile.TemporaryDirectory(dir=ROOT / "build", ignore_cleanup_errors=True) as folder:
         folder = Path(folder)
-        oracle = folder / "oracle.qi"
+        oracle = folder / "oracle.dp"
         oracle.write_text(oracle_program(), encoding="utf8")
-        for source, marker in [(Path(__file__).with_name("binary_errors.qi"), b"QI_BINARY_ERRORS_OK"),
-                               (oracle, b"QI_BINARY_ORACLE_OK")]:
+        for source, marker in [(Path(__file__).with_name("binary_errors.dp"), b"DOPANT_BINARY_ERRORS_OK"),
+                               (oracle, b"DOPANT_BINARY_ORACLE_OK")]:
             for target in ("windows", "linux"):
                 exe = folder / (source.stem + (".exe" if target == "windows" else "-linux"))
                 result = subprocess.run([str(compiler), "build", "--target", target,

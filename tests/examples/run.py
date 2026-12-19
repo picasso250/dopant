@@ -8,16 +8,16 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests"))
-import qi_runner
+import dopant_runner
 
 
 def main() -> int:
-    cases = sorted((ROOT / "examples").glob("*.qi"))
+    cases = sorted((ROOT / "examples").glob("*.dp"))
     failed = 0
     print(f"Running {len(cases)} examples...\n")
     for source in cases:
         try:
-            ok, detail = qi_runner.run_case(source)
+            ok, detail = dopant_runner.run_case(source)
         except subprocess.TimeoutExpired:
             ok, detail = False, "TIMEOUT"
         except Exception as error:

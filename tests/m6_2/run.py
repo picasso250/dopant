@@ -13,7 +13,7 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TESTS))
-from qi_runner import compiler_path  # noqa: E402
+from dopant_runner import compiler_path  # noqa: E402
 
 
 HERE = Path(__file__).resolve().parent
@@ -56,7 +56,7 @@ def main() -> None:
     host = host_target()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         work = Path(directory)
-        # Build features.qi for both Windows and Linux (and inspect Linux asm).
+        # Build features.dp for both Windows and Linux (and inspect Linux asm).
         for target in ("windows", "linux"):
             exe = work / f"features-{target}"
             if target == "windows":
@@ -65,7 +65,7 @@ def main() -> None:
             asm_path = work / "features-linux.asm"
             if target == "linux":
                 cmd.extend(["--asm", str(asm_path)])
-            cmd.append(str(HERE / "features.qi"))
+            cmd.append(str(HERE / "features.dp"))
             subprocess.run(cmd, check=True, timeout=60)
             assert_image(exe.read_bytes(), target)
             if target == "linux":
@@ -88,10 +88,10 @@ def main() -> None:
         else:
             assert proc.stdout == b"M6.2 OK\n", proc.stdout
 
-        # Verify win_trap.qi: traps cleanly on Windows, succeeds with pid on Linux.
+        # Verify win_trap.dp: traps cleanly on Windows, succeeds with pid on Linux.
         trap_exe = work / f"win_trap-{host}{suffix}"
         subprocess.run(
-            [str(compiler), "build", "--target", host, "-o", str(trap_exe), str(HERE / "win_trap.qi")],
+            [str(compiler), "build", "--target", host, "-o", str(trap_exe), str(HERE / "win_trap.dp")],
             check=True,
             timeout=60,
         )
@@ -104,11 +104,11 @@ def main() -> None:
             assert int(proc.stdout.strip()) > 0, proc.stdout
 
         # Verify os_run on host with a tiny child binary returning exit code 7.
-        child_src = work / "child7.qi"
+        child_src = work / "child7.dp"
         child_src.write_text("fun main(): void {\n    exit(7)\n}\n", encoding="utf-8", newline="\n")
         child_exe = work / f"child7{suffix}"
         subprocess.run([str(compiler), "build", "-o", str(child_exe), str(child_src)], check=True, timeout=60)
-        runner = work / "os_run_test.qi"
+        runner = work / "os_run_test.dp"
         runner.write_text(
             'import "std/os"\n'
             'fun main(): void {\n'
@@ -127,7 +127,7 @@ def main() -> None:
         assert b"RUN OK" in proc.stdout, proc.stdout
 
         # Diagnostics.
-        diag_file = work / "diag.qi"
+        diag_file = work / "diag.dp"
         for source, expected in DIAGS:
             diag_file.write_bytes(source.encode("utf-8"))
             proc = subprocess.run(

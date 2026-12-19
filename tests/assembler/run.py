@@ -9,13 +9,13 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = Path(os.environ["QI_TEST_COMPILER"])
-SOURCE = ROOT / "tests" / "assembler" / "reloc.qi"
+COMPILER = Path(os.environ["DOPANT_TEST_COMPILER"])
+SOURCE = ROOT / "tests" / "assembler" / "reloc.dp"
 
 
 def main() -> int:
     suffix = "" if sys.platform.startswith("linux") else ".exe"
-    executable = ROOT / "build" / "tests" / "bin" / f"tests_assembler_reloc.qi{suffix}"
+    executable = ROOT / "build" / "tests" / "bin" / f"tests_assembler_reloc.dp{suffix}"
     executable.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
         [
@@ -23,8 +23,8 @@ def main() -> int:
             "-o",
             str(executable),
             str(SOURCE.relative_to(ROOT)),
-            "src/asm.qi",
-            "src/common.qi",
+            "src/asm.dp",
+            "src/common.dp",
         ],
         cwd=ROOT,
         capture_output=True,
@@ -45,7 +45,7 @@ def main() -> int:
         for target in ("windows", "linux"):
             path = folder / ("word.exe" if target == "windows" else "word-linux")
             built = subprocess.run([str(COMPILER), "build", "--target", target, "-o", str(path),
-                                    str(SOURCE.with_name("word_runtime.qi"))],
+                                    str(SOURCE.with_name("word_runtime.dp"))],
                                    cwd=ROOT, capture_output=True, timeout=30)
             assert built.returncode == 0, (built.stdout, built.stderr)
             if target == host:
@@ -62,7 +62,7 @@ def main() -> int:
             ("inc word [rcx]", "unsupported 16-bit operands"),
             ("mov word [cx], dx", "memory address requires a 64-bit register"),
         ]
-        bad = folder / "bad.qi"
+        bad = folder / "bad.dp"
         bad.write_text('asm "./bad.asm" fun bad(a: i64, b: i64): i64\nfun main(): void { println(str(bad(1, 2))) }\n', encoding="utf8")
         for inst, message in cases:
             (folder / "bad.asm").write_text("bad:\n    " + inst + "\n    ret\n", encoding="utf8")

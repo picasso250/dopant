@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 ROOT = Path(__file__).resolve().parents[2]
 COMPILER = compiler_path()
 
@@ -17,7 +17,7 @@ def run(*args):
 
 with tempfile.TemporaryDirectory() as temp:
     root = Path(temp)
-    source = root / "main.qi"
+    source = root / "main.dp"
     source.write_text('''fun original(x: i64): i64 {
     let n = x * 2
     ret n + x
@@ -83,7 +83,7 @@ print("PASS lint: alpha-equivalent bodies, distinct literals/types/bindings/call
 
 
 with tempfile.TemporaryDirectory() as temp:
-    source = Path(temp) / "near.qi"
+    source = Path(temp) / "near.dp"
     source.write_text('''fun base(x: i64): i64 {
     let a = (x + 1) * (x + 2)
     let b = (a + x) * (a - 3)

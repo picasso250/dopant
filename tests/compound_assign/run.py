@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-COMPILER = Path(os.environ.get('QI_TEST_COMPILER', ROOT / 'build' / 'qi.exe')).resolve()
+COMPILER = Path(os.environ.get('DOPANT_TEST_COMPILER', ROOT / 'build' / 'dopant.exe')).resolve()
 HOST = 'linux' if sys.platform.startswith('linux') else 'windows'
 
 EXPECTED = """18
@@ -39,7 +39,7 @@ def qi(*args: str, ok: bool = True) -> subprocess.CompletedProcess:
 
 
 def error_case(work: Path, name: str, body: str, code: str, message: str) -> None:
-    source = work / (name + '.qi')
+    source = work / (name + '.dp')
     source.write_text(body, encoding='utf8')
     out = qi('check', '--error-format=json', source, ok=False)
     diags = json.loads(out.stdout)
@@ -48,7 +48,7 @@ def error_case(work: Path, name: str, body: str, code: str, message: str) -> Non
 
 
 def main() -> None:
-    source = HERE / 'compound_assign.qi'
+    source = HERE / 'compound_assign.dp'
     for target in ('windows', 'linux'):
         qi('check', '--target', target, source)
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='compound-assign-') as folder:
@@ -59,7 +59,7 @@ def main() -> None:
         assert p.returncode == 0 and p.stderr == '', (p.returncode, p.stdout, p.stderr)
         assert p.stdout == EXPECTED, (p.stdout, EXPECTED)
 
-        byte_source = HERE / 'u8.qi'
+        byte_source = HERE / 'u8.dp'
         for platform in ('windows', 'linux'):
             byte_exe = work / ('u8-' + platform + ('.exe' if platform == 'windows' else ''))
             qi('build', '--target', platform, '-o', byte_exe, byte_source)
@@ -82,7 +82,7 @@ def main() -> None:
         ):
             error_case(work, name, body, code, message)
 
-        zero = work / 'zero.qi'
+        zero = work / 'zero.dp'
         zero.write_text('fun main(): void {\n    let b = 7\n    b %= 0\n}\n', encoding='utf8')
         zero_exe = work / ('zero' + ('.exe' if HOST == 'windows' else ''))
         qi('build', '-o', zero_exe, zero)
@@ -97,7 +97,7 @@ def main() -> None:
             ('byte_shift_negative', 'fun main(): void { let b: u8 = 1\n b >>= -1\n }', ''),
             ('byte_shrink', 'fun shrink(xs: list[u8]): i64 { xs.len = 0\n ret 1\n }\nfun main(): void { let xs: list[u8] = [1,2]\n xs[1] += shrink(xs)\n }', 'list index out of bounds'),
         ]:
-            bad = work / (name + '.qi')
+            bad = work / (name + '.dp')
             bad.write_text(code, encoding='utf8')
             image = work / (name + ('.exe' if HOST == 'windows' else ''))
             qi('build', '-o', image, bad)
@@ -105,7 +105,7 @@ def main() -> None:
             assert result.returncode == 1 and message in result.stdout, (name, result.returncode, result.stdout, result.stderr)
         print('PASS u8 compound: ten operators, integer RHS, wrap, local/field/list/pointer, once-only evaluation, grow/shrink, traps')
 
-        messy = work / 'messy.qi'
+        messy = work / 'messy.dp'
         messy.write_text(
             'fun main():void{\nlet a=6\na*=2\na/=3\na%=2\na&=3\na|=8\na^=1\na<<=2\na>>=1\nprintln(str(a))\n}\n',
             encoding='utf8')

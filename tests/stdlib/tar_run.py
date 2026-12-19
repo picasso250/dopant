@@ -12,7 +12,7 @@ import tempfile
 import tarfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 ROOT = Path(__file__).resolve().parents[2]
 B64 = lambda b: base64.b64encode(b).decode("ascii")
 
@@ -80,7 +80,7 @@ def main():
         folder=Path(folder)
         for target in ("windows","linux"):
             exe=folder/("tar.exe" if target=="windows" else "tar")
-            r=subprocess.run([str(compiler),"build","--target",target,"-o",str(exe),str(Path(__file__).with_name("tar_cli.qi"))],cwd=ROOT,capture_output=True,timeout=60)
+            r=subprocess.run([str(compiler),"build","--target",target,"-o",str(exe),str(Path(__file__).with_name("tar_cli.dp"))],cwd=ROOT,capture_output=True,timeout=60)
             assert r.returncode==0,(r.stdout,r.stderr)
             if target==host:native=exe
         worker = stack.enter_context(BatchClient(native, ROOT))
@@ -160,7 +160,7 @@ def main():
         assert rejected(good,-1,1)==b"ERR:negative TAR limit"
         for _ in range(100):
             rejected(rng.randbytes(rng.choice([512,1024,1536])))
-        guest=folder/"guest.qi"
+        guest=folder/"guest.dp"
         guest.write_text(guest_program(),encoding="utf8")
         exe=folder/("guest.exe" if host=="windows" else "guest")
         r=subprocess.run([str(compiler),"build","-o",str(exe),str(guest)],cwd=ROOT,capture_output=True,timeout=60)

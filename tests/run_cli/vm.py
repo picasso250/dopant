@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-QI = ROOT/"build"/("qi.exe" if sys.platform=="win32" else "qi")
+QI = ROOT/"build"/("dopant.exe" if sys.platform=="win32" else "dopant")
 
 def main():
     spec = importlib.util.spec_from_file_location("qi_run_vm", ROOT/"tests/linux_vm/run.py")
@@ -19,15 +19,15 @@ def main():
     token = secrets.token_hex(8)
     with tempfile.TemporaryDirectory(dir=ROOT/"build", prefix="qi-run-vm-", ignore_cleanup_errors=True) as td:
         w = Path(td)
-        compiler = w/"qi"
+        compiler = w/"dopant"
         result = subprocess.run([str(QI),"build","--target","linux","-o",str(compiler),"src"],
                                 cwd=ROOT,capture_output=True,text=True,timeout=90)
         assert result.returncode == 0, (result.stdout,result.stderr)
-        init_src=w/"init.qi"
-        init_src.write_text((ROOT/"tests/linux_vm/init.qi").read_text(encoding="utf8").replace("__RUN_TOKEN__",token),encoding="utf8")
+        init_src=w/"init.dp"
+        init_src.write_text((ROOT/"tests/linux_vm/init.dp").read_text(encoding="utf8").replace("__RUN_TOKEN__",token),encoding="utf8")
         init=w/"init"
         vm.build_elf(QI,init_src,init)
-        driver_src=w/"driver.qi"
+        driver_src=w/"driver.dp"
         driver_src.write_text(r'''import "std/process"
 import "std/fs"
 import "std/strings"
@@ -46,10 +46,10 @@ fun main(): void {
     assert(syscall(3, w) == 0)
     assert(syscall(33, r, 0) == 0)
     syscall(3, r)
-    let rc = process.run("/qi", ["run", "/main.qi", "--", "hello world", "", "a\"b", "trail\\", "中文", "--", "-o"]) ?? panic("run launch")
+    let rc = process.run("/dopant", ["run", "/main.dp", "--", "hello world", "", "a\"b", "trail\\", "中文", "--", "-o"]) ?? panic("run launch")
     assert(rc == 37, "child exit")
     for name in fs.list_names("/") ?? panic("list root") {
-        assert(!strings.starts_with(name, ".qi_run_"), "temporary executable left")
+        assert(!strings.starts_with(name, ".dopant_run_"), "temporary executable left")
     }
     println("QI_RUN_LINUX_OK")
 }
@@ -78,9 +78,9 @@ fun main(): void {
         import gzip
         entries=[("dev",0o40755,b"",0,0),("dev/console",0o20600,b"",5,1),
                  ("init",0o100755,init.read_bytes(),0,0),("test",0o100755,driver.read_bytes(),0,0),
-                 ("qi",0o100755,compiler.read_bytes(),0,0),("main.qi",0o100644,source,0,0),
+                 ("dopant",0o100755,compiler.read_bytes(),0,0),("main.dp",0o100644,source,0,0),
                  ("std",0o40755,b"",0,0),("std/os",0o40755,b"",0,0)]
-        for f in sorted((ROOT/"std/os").glob("*.qi")):
+        for f in sorted((ROOT/"std/os").glob("*.dp")):
             entries.append(("std/os/"+f.name,0o100644,f.read_bytes(),0,0))
         entries.append(("TRAILER!!!",0,b"",0,0))
         initrd=w/"run.cpio.gz"
@@ -95,7 +95,7 @@ fun main(): void {
         assert vm.parse_guest_status(log,token,result.returncode,logfile)==0,log[-4000:]
         for marker in (b"QI_RUN_LINUX_OK",b"RUN_CHILD_STDOUT",b"RUN_CHILD_STDERR"):
             assert marker in log,log[-4000:]
-        print("PASS native QEMU Linux qi run: compiler, exact argv, pipe stdin, stdout/stderr, cwd, exit status, cleanup",flush=True)
+        print("PASS native QEMU Linux dopant run: compiler, exact argv, pipe stdin, stdout/stderr, cwd, exit status, cleanup",flush=True)
 
 if __name__=="__main__":
     main()

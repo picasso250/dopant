@@ -8,8 +8,8 @@ base.mkdir(parents=True,exist_ok=True)
 qi=base/"qi_sha256_perf.exe"
 go=base/"go_sha256.exe"
 subprocess.run(["go","build","-o",str(go),str(here/"go_reference.go")],check=True)
-subprocess.run([str(root/"build"/"qi.exe"),"build","--std-root",str(root/"std"),"-o",
-                str(qi),str(here/"shani_cli_perf.qi")],check=True,cwd=root,capture_output=True,text=True)
+subprocess.run([str(root/"build"/"dopant.exe"),"build","--std-root",str(root/"std"),"-o",
+                str(qi),str(here/"shani_cli_perf.dp")],check=True,cwd=root,capture_output=True,text=True)
 
 for mb,reps in [(4,128),(16,64)]:
  f=base/f"test_{mb}MiB.bin"

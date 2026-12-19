@@ -1,7 +1,0 @@
-# EXIT: 35
-import "std/fs"
-extern "kernel32.dll" fun ExitProcess(code: i64): void
-fun main(): void {
-    let src = fs.read_all("tests/e2e/pass/m1_exit.qi") ?? panic("read failed")
-    ExitProcess(src.data[0])
-}

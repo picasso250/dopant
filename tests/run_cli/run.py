@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""qi run: argv/stdio/cwd/env/exit/cleanup on the native host."""
+"""dopant run: argv/stdio/cwd/env/exit/cleanup on the native host."""
 from pathlib import Path
 import os
 import subprocess
@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 ROOT = Path(__file__).resolve().parents[2]
 HOST = "windows" if os.name == "nt" else "linux"
-QI = ROOT/"build"/("qi.exe" if HOST == "windows" else "qi")
+QI = ROOT/"build"/("dopant.exe" if HOST == "windows" else "dopant")
 
 def put(path, src):
     path.write_text(src, encoding="utf8", newline="\n")
@@ -20,9 +20,9 @@ def call(cwd, *args, **kw):
                           timeout=40, **kw)
 
 def main():
-    with tempfile.TemporaryDirectory(prefix="qi run ", ignore_cleanup_errors=True) as d:
+    with tempfile.TemporaryDirectory(prefix="dopant run ", ignore_cleanup_errors=True) as d:
         work = Path(d)
-        src = put(work/"main file.qi", '''
+        src = put(work/"main file.dp", '''
 import "std/os"
 fun main(): void {
     let a = os.args()
@@ -48,8 +48,8 @@ fun main(): void {
         assert p.stdout.startswith(expected), (p.stdout, expected)
         assert Path(p.stdout[len(expected):].decode("utf8").strip()) == work, p.stdout
         assert p.stderr == b"stderr-ok\n", p.stderr
-        assert not list(work.glob(".qi_run_*")), list(work.iterdir())
-        print("PASS qi run: exact argv (quotes/backslashes/Unicode/empty/flags), inherited stdin/stdout/stderr/cwd/env, exit 37, cleanup", flush=True)
+        assert not list(work.glob(".dopant_run_*")), list(work.iterdir())
+        print("PASS dopant run: exact argv (quotes/backslashes/Unicode/empty/flags), inherited stdin/stdout/stderr/cwd/env, exit 37, cleanup", flush=True)
 
         # Same argument parser is used by standalone Qi programs.
         exe=work/("direct.exe" if HOST=="windows" else "direct")
@@ -62,38 +62,38 @@ fun main(): void {
 
         # A directory package still shares private definitions and excludes tests.
         src.unlink()
-        put(work/"main.qi","fun main(): void { println(str(answer())) }\n")
-        put(work/"helper.qi","fun answer(): i64 { ret 42 }\n")
-        put(work/"bad_test.qi","not valid Qi\n")
-        for inputs in [(".",),("main.qi","helper.qi")]:
+        put(work/"main.dp","fun main(): void { println(str(answer())) }\n")
+        put(work/"helper.dp","fun answer(): i64 { ret 42 }\n")
+        put(work/"bad_test.dp","not valid Qi\n")
+        for inputs in [(".",),("main.dp","helper.dp")]:
             p=call(work,"run",*inputs)
             assert (p.returncode,p.stdout,p.stderr)==(0,b"42\n",b""),p
         # A single entry file can import a sibling file module.
-        put(work/"main.qi",'import "helper"\nfun main(): void { println(str(helper.answer())) }\n')
-        put(work/"helper.qi","pub fun answer(): i64 { ret 42 }\n")
-        p=call(work,"run","main.qi")
+        put(work/"main.dp",'import "helper"\nfun main(): void { println(str(helper.answer())) }\n')
+        put(work/"helper.dp","pub fun answer(): i64 { ret 42 }\n")
+        p=call(work,"run","main.dp")
         assert (p.returncode,p.stdout,p.stderr)==(0,b"42\n",b""),p
         with ThreadPoolExecutor(max_workers=4) as pool:
-            outputs=list(pool.map(lambda _: call(work,"run","main.qi"),range(8)))
+            outputs=list(pool.map(lambda _: call(work,"run","main.dp"),range(8)))
         assert all((p.returncode,p.stdout,p.stderr)==(0,b"42\n",b"") for p in outputs),outputs
-        assert not list(work.glob(".qi_run_*"))
+        assert not list(work.glob(".dopant_run_*"))
         print("PASS directory, explicit source list, file module and concurrent independent runs",flush=True)
 
-        put(work/"bad.qi","fun not_main(): void {}\n")
-        p=call(work,"run","bad.qi")
+        put(work/"bad.dp","fun not_main(): void {}\n")
+        p=call(work,"run","bad.dp")
         assert p.returncode!=0 and b"main" in p.stdout,p
-        put(work/"bad.qi",'fun main(): void { panic("child panic") }\n')
-        p=call(work,"run","bad.qi")
+        put(work/"bad.dp",'fun main(): void { panic("child panic") }\n')
+        p=call(work,"run","bad.dp")
         assert p.returncode==1 and b"child panic" in p.stdout+p.stderr,p
         for args, needle in [
-            (("run","--target","linux" if HOST=="windows" else "windows","main.qi"),b"foreign target"),
-            (("run","-o","keep.exe","main.qi"),b"output or test options"),
-            (("run","bad_test.qi"),b"test source"),
+            (("run","--target","linux" if HOST=="windows" else "windows","main.dp"),b"foreign target"),
+            (("run","-o","keep.exe","main.dp"),b"output or test options"),
+            (("run","bad_test.dp"),b"test source"),
             (("run",),b"usage"),
         ]:
             p=call(work,*args)
             assert p.returncode!=0 and needle in p.stdout+p.stderr,p
-        assert not list(work.glob(".qi_run_*"))
+        assert not list(work.glob(".dopant_run_*"))
         print("PASS compile errors, panic status, invalid options, foreign target rejection, cleanup",flush=True)
 
 if __name__=="__main__":

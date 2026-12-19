@@ -3,7 +3,7 @@
 An executable comparison for the proposed `!T` / `err` inferred-error design.
 
 **Status:** Experiment only; no compiler or language change. All executable
-cases use the existing Qi syntax. The file `proposed.qi.txt` is intentionally
+cases use the existing Qi syntax. The file `proposed.dp.txt` is intentionally
 not valid Qi and should NOT be treated as runnable source.
 
 ## Reproduce
@@ -24,12 +24,12 @@ set inference model.
 
 | Claim | Executed test | Result |
 | --- | --- | --- |
-| `result[T, DomainError]` works | `typed.qi` | Windows + Linux QEMU PASS |
-| `result[T, Error]` works across domains using `?` | `unified.qi` | Windows + Linux QEMU PASS |
+| `result[T, DomainError]` works | `typed.dp` | Windows + Linux QEMU PASS |
+| `result[T, Error]` works across domains using `?` | `unified.dp` | Windows + Linux QEMU PASS |
 | Direct `?` with differing error types is rejected | diagnostic test | `E0406` |
 | Incorrect enum variant is rejected | diagnostic test | `E0309` |
 | Missing exhaustive enum match arm is rejected | diagnostic test | `E0401` |
-| Wrong string error kind is accepted | `unified.qi` | compiles; semantic typo not detectable by checker |
+| Wrong string error kind is accepted | `unified.dp` | compiles; semantic typo not detectable by checker |
 | `!T` is currently NOT recognized | diagnostic test | `E0103` |
 | Finite call-graph error-set inference converges | `effect_sets.py` | PASS for a recursive graph |
 | Adding a new callee error changes callers' inferred sets | `effect_sets.py` | PASS (public API compatibility risk) |
@@ -43,14 +43,14 @@ measure performance, AI success rate, or developer preference.
 
 ### A. Independent precise error types
 
-`typed.qi`: `FsError`, `NetError` and a containing `AppError` sum enum.
+`typed.dp`: `FsError`, `NetError` and a containing `AppError` sum enum.
 The compiler checks error names and exhaustive `match`, but the workflow needs
 explicit `match` / conversion at cross-domain boundaries. Within a single
 error type, `?` works with no extra wrapper.
 
 ### B. One shared error type
 
-`unified.qi`: one `Error { kind: str, message: str, code: i64 }`.
+`unified.dp`: one `Error { kind: str, message: str, code: i64 }`.
 Cross-domain `?` is easy, but an accidentally misspelled error kind is a normal
 valid string and is not caught. This can be mitigated by typed enums inside
 `Error.kind` instead of a raw string, at the cost of central coordination;
@@ -58,7 +58,7 @@ that alternative has **not** been tested here.
 
 ### C. Inferred `!T` / `err` design (proposal only)
 
-`proposed.qi.txt` sketches direct `err FsError.NotFound`, `!T` and a candidate
+`proposed.dp.txt` sketches direct `err FsError.NotFound`, `!T` and a candidate
 `match err` expression suffix, including `_ => err` (explicit rethrow). The
 user now permits `_`; the syntax and precise binding semantics remain open.
 The Python `effect_sets.py` models *only* finite error-label propagation and
@@ -70,7 +70,7 @@ sets, safe ABI handling, or compilation performance.
 error ABI immediately. At least initially, the compiler could elaborate
 `fun f(): !T` into existing `result[T, E_generated]` with an inferred, generated
 sum of errors, and translate `err` and `?` into existing `err(...)` / `?`.
-The existing `typed.qi` demonstrates a manually-written analogue of this
+The existing `typed.dp` demonstrates a manually-written analogue of this
 representation, including nested payload-carrying error variants, on two OSes.
 This is a hypothesis, not a compiler implementation: automatically inferring
 and canonicalizing generated sum types (including payload types, recursion,

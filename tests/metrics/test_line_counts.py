@@ -9,10 +9,11 @@ class CharacterTokenizer:
 
 def main() -> None:
     assert classify('stage0/qi.py') == 'stage0_python'
+    assert classify('src/dopant.dp') == 'stage2_qi'
     assert classify('src/qi.qi') == 'stage2_qi'
     assert classify('stage1/runtime/gc.asm') == 'frozen_stage1'
     assert classify('tests/metrics/example.py') is None
-    assert count_lines('fun main(): void {\n    # comment\n    ret\n\n}\n', 'src/qi.qi') == {
+    assert count_lines('fun main(): void {\n    # comment\n    ret\n\n}\n', 'src/dopant.dp') == {
         'physical': 5, 'nonblank': 4, 'code': 3, 'comment': 1, 'blank': 1}
     assert count_lines('; comment\nmov rax, 1\n', 'runtime/start.asm')['code'] == 1
     assert count_lines('# AI Spec\nbody\n', 'docs/AI_SPEC.md')['code'] == 2

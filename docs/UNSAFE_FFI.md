@@ -1,21 +1,21 @@
-# Qi Unsafe Native Interfaces (`asm`, `extern`, `syscall`, `ffi`, `ptr`)
+# Dopant Unsafe Native Interfaces (`asm`, `extern`, `syscall`, `ffi`, `ptr`)
 
-Use these low-level boundaries only when ordinary Qi packages (`std/fs`, `std/os`, `std/net`, `std/process`, etc.) cannot express the required OS or ISA operation. **All mechanisms below are unsafe native code**: ABI matching, pointer/GC lifetimes, and ISA feature claims remain the caller's responsibility.
+Use these low-level boundaries only when ordinary Dopant packages (`std/fs`, `std/os`, `std/net`, `std/process`, etc.) cannot express the required OS or ISA operation. **All mechanisms below are unsafe native code**: ABI matching, pointer/GC lifetimes, and ISA feature claims remain the caller's responsibility.
 
 ---
 
 ## 1. Typed Local Assembly Functions & CPU Feature Dispatch
 
-Statically link a local x86-64 `.asm` file relative to the declaring `.qi` source (linked once per shared file; works for both Windows PE32+ and static Linux ELF64):
+Statically link a local x86-64 `.asm` file relative to the declaring `.dp` source (linked once per shared file; works for both Windows PE32+ and static Linux ELF64):
 
-```qi
+```dopant
 pub asm "./arithmetic.asm"
     fun asm_add(a: i64, b: i64): i64
 ```
 
-### Feature-selected dispatch with pure-Qi fallback
+### Feature-selected dispatch with pure-Dopant fallback
 
-```qi
+```dopant
 asm "./compress_shani.asm" requires("sha")
     "./compress_avx2.asm" requires("avx2")
 fun compress(state: i64, data: i64, count: i64): void {
@@ -24,13 +24,13 @@ fun compress(state: i64, data: i64, count: i64): void {
 ```
 
 - `requires` is contextual; currently recognized features: `"sha"` (CPUID SHA + SSSE3 + SSE4.1), `"avx2"` (AVX2 + OSXSAVE/XCR0), `"aes"` (CPUID AES-NI), `"pclmul"` (CPUID PCLMULQDQ), and `"aesgcm"` (AES-NI + PCLMULQDQ + SSSE3).
-- The CPU capability mask is probed once at startup via `CPUID` and checked in source declaration order. If no variant matches, the pure-Qi body runs.
-- Each `.asm` file defines the declared function's symbol name (`compress:`); Qi renames internal symbols per variant so multiple files never collide.
+- The CPU capability mask is probed once at startup via `CPUID` and checked in source declaration order. If no variant matches, the pure-Dopant body runs.
+- Each `.asm` file defines the declared function's symbol name (`compress:`); Dopant renames internal symbols per variant so multiple files never collide.
 - **ABI**: Only `i64`/`i32` parameters and `i64`/`i32`/`void` results are supported. Both targets use the internal Win64-style calling convention (`rcx`, `rdx`, `r8`, `r9`, then stack; return in `rax`; 32-byte shadow space; 16-byte call-site alignment; preserve nonvolatile registers).
 - **Assembler subset**: Restricted x86-64 subset including `ror reg, cl`, 32/64-bit immediate shifts, `bswap r32`, SHA-NI (`sha256rnds2`, `sha256msg1`, `sha256msg2`), scalar SSE2 square root (`sqrtsd`, `sqrtss`), SIMD (`movdqu`, `movdqa`, `paddd`, `pxor`, `pand`, `por`, `psrlw`, `psllw`, `psrldq`, `pslldq`, `aesenc`, `aesenclast`, `pclmulqdq`, `pshufb`, `pshufd`, `palignr`, `pblendw`), and `xmm0..xmm15` (shuffle immediates take a third operand; packed shift immediates are second operands). No automatic GC pinning.
 - **16-bit operands**: existing GPRs have word aliases (ax..di, r8w..r11w); `word [address]` selects 16-bit memory. MOV, MOVZX (explicit byte/word source), ADD/SUB/AND/OR/XOR/CMP support word operands. Other word operations are rejected until implemented; addresses require 64-bit registers.
 - See `tests/asm_functions/`, `tests/asm_dispatch/`, and `std/crypto/sha256/` for working examples.
-- Ordinary Qi functions have compiler-private machine symbols, even in the root module. A raw ASM label or DLL export does not bind to an ordinary Qi function merely because its source name matches. Pass a typed function address via `ptr(fun)` when calling Qi from native code. Compiler-generated labels (including the current root prefix `$qi$`) are not a stable external ABI. A symbol cannot be both an external declaration and a local ASM definition.
+- Ordinary Dopant functions have compiler-private machine symbols, even in the root module. A raw ASM label or DLL export does not bind to an ordinary Dopant function merely because its source name matches. Pass a typed function address via `ptr(fun)` when calling Dopant from native code. Compiler-generated labels (including the current root prefix `$dp$`) are not a stable external ABI. A symbol cannot be both an external declaration and a local ASM definition.
 
 ---
 
@@ -50,9 +50,9 @@ fun compress(state: i64, data: i64, count: i64): void {
   - `ptr(value.data): i64` converts a live raw data pointer to `i64` for native struct fields.
   - `ptr(obj): i64` exposes the payload base of an ordinary managed struct; keep the object alive and do not let foreign code retain it beyond the valid lifetime.
   - Owner-thread invocation, ABI matching, and GC safety are the caller's responsibility.
-- **`ref[T](address: i64): T`** is the unsafe inverse of `ptr(obj)` for nonempty ordinary scalar-only structs (including concrete generic structs). It reinterprets the address as the existing Qi struct reference; no allocation, copy, lookup, registration, or pointer validation occurs. The address operand is evaluated once. All fields must be integers, bool, f32 or f64; nested structs, enums, strings, containers and other managed fields are rejected. It does not introduce a pointer type or ownership transfer. The caller must ensure non-null, correct layout/alignment, canonical scalar values, readable/writable bounds as appropriate and lifetime; keep any backing allocation alive, never retain a borrowed reference beyond its lifetime, and do not use it to modify read-only memory. Conservative GC recognizes only exact owned allocation bases, not arbitrary addresses or interior pointers.
+- **`ref[T](address: i64): T`** is the unsafe inverse of `ptr(obj)` for nonempty ordinary scalar-only structs (including concrete generic structs). It reinterprets the address as the existing Dopant struct reference; no allocation, copy, lookup, registration, or pointer validation occurs. The address operand is evaluated once. All fields must be integers, bool, f32 or f64; nested structs, enums, strings, containers and other managed fields are rejected. It does not introduce a pointer type or ownership transfer. The caller must ensure non-null, correct layout/alignment, canonical scalar values, readable/writable bounds as appropriate and lifetime; keep any backing allocation alive, never retain a borrowed reference beyond its lifetime, and do not use it to modify read-only memory. Conservative GC recognizes only exact owned allocation bases, not arbitrary addresses or interior pointers.
 
-```qi
+```dopant
 type Point { x: i32
     y: i32 }
 let a = Point {x:10,y:20}
@@ -117,11 +117,11 @@ alignment. sizeof(T), alignof(T), offsetof(T, field) are compile-time i64
 queries; sizeof(struct) measures the payload, not a reference or a GC
 allocation class. Generic concrete structs follow the same rule.
 Only matching scalar-only C structs with default target alignment can be
-passed by address. Nested Qi structs are references, not embedded C
+passed by address. Nested Dopant structs are references, not embedded C
 structs. Do not overwrite managed reference fields or write invalid scalar
 representations (e.g. noncanonical bool values). No packing, unions,
 inline arrays, by-value C aggregate ABI or asynchronous pinning is implied.
 
 Compiler-managed enum representation: an enum whose variants are all unit variants uses one 64-bit tag (declaration order, starting at zero); mixed/payload enums retain a managed tagged-object reference. This is not a C ABI promise: enums are still not supported as native callback scalar parameters or scalar-only borrowed struct fields. Do not interpret compiler-managed enum storage as a foreign ABI.
 
-The internal Qi-to-Qi fallible return convention is not a foreign ABI: for `!T`, `rax` carries the success value and `rdx` is zero on success or a managed `error` pointer on failure (with `rax` zero). The compiler preserves both words across cleanups and contracts. `option[T]` retains its managed tagged representation. Native declarations and callbacks still accept only their documented scalar return types.
+The internal Dopant-to-Dopant fallible return convention is not a foreign ABI: for `!T`, `rax` carries the success value and `rdx` is zero on success or a managed `error` pointer on failure (with `rax` zero). The compiler preserves both words across cleanups and contracts. `option[T]` retains its managed tagged representation. Native declarations and callbacks still accept only their documented scalar return types.

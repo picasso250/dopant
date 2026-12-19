@@ -35,7 +35,7 @@ a separate assembler.
 
 On Windows, one can additionally execute the Linux ELF in QEMU:
 
-    python tests/linux_vm/run.py --program tests/sha256_asm/linux_smoke.qi
+    python tests/linux_vm/run.py --program tests/sha256_asm/linux_smoke.dp
 
 ## Benchmark against Go
 

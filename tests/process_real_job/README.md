@@ -1,6 +1,6 @@
 # Qi guarded process runner — real task experiment
 
-The small Qi CLI `examples/guarded_run.qi` uses existing `std/process` and `std/os` to run an executable with a deadline, observe its exit code, and terminate/reap/close it on timeout. It does not change the standard library or replace production `tool-mcp`.
+The small Qi CLI `examples/guarded_run.dp` uses existing `std/process` and `std/os` to run an executable with a deadline, observe its exit code, and terminate/reap/close it on timeout. It does not change the standard library or replace production `tool-mcp`.
 
 ## Reproduce
 
@@ -8,7 +8,7 @@ Run from the Qi repository:
 
 ```powershell
 python build.py
-.\build\qi.exe build -o build\guarded_run.exe examples\guarded_run.qi
+.\build\dopant.exe build -o build\guarded_run.exe examples\guarded_run.dp
 .\build\guarded_run.exe 180000 "C:\Program Files\Go\bin\go.exe" -C "C:\Users\MECHREV\projects\tool-mcp" test ./...
 python tests/process_real_job/run.py
 ```

@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 sys.path.insert(0, str(ROOT / 'tests'))
-import qi_runner
+import dopant_runner
 
 
 def call(compiler: Path, *args: str, ok: bool = True) -> subprocess.CompletedProcess[str]:
@@ -32,8 +32,8 @@ def error_case(compiler: Path, work: Path, name: str, source: str, code: str, ph
 
 
 def main() -> None:
-    compiler = qi_runner.compiler_path()
-    source = HERE / 'features.qi'
+    compiler = dopant_runner.compiler_path()
+    source = HERE / 'features.dp'
     for target in ('windows', 'linux'):
         call(compiler, 'check', '--target', target, source)
     result = call(compiler, 'test', source)
@@ -53,7 +53,7 @@ def main() -> None:
                                         text=True, timeout=15)
                 assert result.returncode == 0 and result.stdout.strip() == 'QI_MAP_PAIRS_OK', (result.stdout, result.stderr)
         print('PASS map pairs: native Windows PE / Linux ELF builds and host execution')
-        indexing = HERE / 'indexing.qi'
+        indexing = HERE / 'indexing.dp'
         for target in ('windows', 'linux'):
             call(compiler, 'check', '--target', target, indexing)
             image = work / ('index.exe' if target == 'windows' else 'index-elf')
@@ -63,55 +63,55 @@ def main() -> None:
                 result = subprocess.run([str(image)], cwd=work, capture_output=True, text=True, timeout=15)
                 assert result.returncode == 0 and result.stdout.strip() == 'QI_MAP_INDEX_OK', (result.stdout, result.stderr)
         print('PASS map indexing: get option, insert/overwrite, nested map, u8 keys/values on both targets')
-        error_case(compiler, work, 'removed-get.qi', """fun f(): void {
+        error_case(compiler, work, 'removed-get.dp', """fun f(): void {
     let m: map[str, i64] = {}
     let x = m.get("x")
 }
 """, 'E0311', 'use m[k] instead')
-        error_case(compiler, work, 'removed-set.qi', """fun f(): void {
+        error_case(compiler, work, 'removed-set.dp', """fun f(): void {
     let m: map[str, i64] = {}
     m.set("x", 1)
 }
 """, 'E0311', 'use m[k] = v instead')
-        error_case(compiler, work, 'index-wrong-key.qi', '''fun f(): void {
+        error_case(compiler, work, 'index-wrong-key.dp', '''fun f(): void {
     let m: map[str, i64] = {}
     let x = m[3]
 }
 ''', 'E0310', 'map subscript key type mismatch')
-        error_case(compiler, work, 'index-wrong-value.qi', '''fun f(): void {
+        error_case(compiler, work, 'index-wrong-value.dp', '''fun f(): void {
     let m: map[str, i64] = {}
     m["x"] = "wrong"
 }
 ''', 'E0304', 'map assignment value type mismatch')
-        error_case(compiler, work, 'index-no-compound.qi', '''fun f(): void {
+        error_case(compiler, work, 'index-no-compound.dp', '''fun f(): void {
     let m: map[str, i64] = {}
     m["x"] += 1
 }
 ''', 'E0317', 'map indexing does not support compound assignment')
 
 
-        error_case(compiler, work, 'pairs-on-list.qi', '''fun f(): void {
+        error_case(compiler, work, 'pairs-on-list.dp', '''fun f(): void {
     let xs = [1, 2, 3]
     for k, v in xs { print(str(k)) }
 }
 ''', 'E0310', 'requires map[K, V]')
-        error_case(compiler, work, 'pairs-on-int.qi', '''fun f(): void {
+        error_case(compiler, work, 'pairs-on-int.dp', '''fun f(): void {
     for k, v in 3 { print(str(k)) }
 }
 ''', 'E0310', 'requires map[K, V]')
-        error_case(compiler, work, 'duplicate-pairs.qi', '''fun f(): void {
+        error_case(compiler, work, 'duplicate-pairs.dp', '''fun f(): void {
     let m: map[str, i64] = {}
     for k, k in m { print(k) }
 }
 ''', 'E0307', 'duplicate map iteration binding')
-        error_case(compiler, work, 'single-on-map.qi', '''fun f(): void {
+        error_case(compiler, work, 'single-on-map.dp', '''fun f(): void {
     let m: map[str, i64] = {}
     for k in m { print(k) }
 }
 ''', 'E0310', 'cannot iterate over type')
         print('PASS map pairs: non-map, duplicate bindings and single-variable rejection')
 
-        ugly = work / 'ugly.qi'
+        ugly = work / 'ugly.dp'
         ugly.write_text('''fun f():void {
 let m:map[str,i64]={"one":1}
 for  k,v  in m {

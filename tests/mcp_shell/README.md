@@ -23,7 +23,7 @@ and ELF can be cross-compiled).
 ## Run private server
 
 ```powershell
-.\build\qi.exe build -o build\qi-mcp-shell.exe examples\mcp_shell_server.qi
+.\build\dopant.exe build -o build\qi-mcp-shell.exe examples\mcp_shell_server.dp
 $secret = [guid]::NewGuid().ToString("N")
 $dir = Join-Path $env:TEMP ("qi-mcp-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory $dir | Out-Null

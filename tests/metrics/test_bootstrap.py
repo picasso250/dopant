@@ -18,7 +18,7 @@ def test_fallback():
             directory = Path(td)
             # Report paths are relative to ROOT, so use this isolated root.
             with patch.object(build, "ROOT", directory):
-                final = directory / ("qi" + build.EXE_EXT)
+                final = directory / ("dopant" + build.EXE_EXT)
                 final.write_bytes(b"previous")
                 build.atomic_json(directory/"cache/native.json",
                                   {"target":build.HOST_TARGET,"sha256":build.sha256_file(final)})

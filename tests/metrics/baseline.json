@@ -3,27 +3,27 @@
   "tokenizer": "cl100k_base",
   "cases": {
     "even_sum": {
-      "qi": 68,
+      "dopant": 68,
       "go": 81,
       "rust": 78
     },
     "frequency": {
-      "qi": 95,
+      "dopant": 95,
       "go": 72,
       "rust": 119
     },
     "parse_sum": {
-      "qi": 57,
+      "dopant": 57,
       "go": 79,
       "rust": 70
     },
     "rectangle": {
-      "qi": 119,
+      "dopant": 119,
       "go": 137,
       "rust": 146
     },
     "error_flow": {
-      "qi": 166,
+      "dopant": 166,
       "go": 178,
       "rust": 178
     }

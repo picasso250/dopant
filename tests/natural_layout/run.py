@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = Path(os.environ["QI_TEST_COMPILER"])
+COMPILER = Path(os.environ["DOPANT_TEST_COMPILER"])
 HERE = Path(__file__).resolve().parent
 
 def run(*args):
@@ -39,9 +39,9 @@ def main():
     host = "windows" if sys.platform.startswith("win") else "linux"
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as folder:
         folder = Path(folder)
-        generated = folder/"oracle.qi"
+        generated = folder/"oracle.dp"
         generated.write_text(oracle(),encoding="utf8")
-        for source, marker in [(HERE/"main.qi",b"QI_NATURAL_LAYOUT_OK"), (generated,b"QI_LAYOUT_ORACLE_OK")]:
+        for source, marker in [(HERE/"main.dp",b"QI_NATURAL_LAYOUT_OK"), (generated,b"QI_LAYOUT_ORACLE_OK")]:
             for target in ("windows","linux"):
                 output = folder/(source.stem+(".exe" if target=="windows" else "-linux"))
                 p = run("build","--target",target,"-o",output,source)
@@ -49,7 +49,7 @@ def main():
                 if target == host:
                     p = subprocess.run([str(output)],cwd=ROOT,capture_output=True,timeout=30)
                     assert p.returncode == 0 and p.stdout.strip()==marker, (p.returncode,p.stdout,p.stderr)
-        bad = folder/"bad.qi"
+        bad = folder/"bad.dp"
         for query in ["sizeof(Unknown)", "sizeof(list[i64])", "offsetof(i64, x)", "offsetof(S, missing)", "ptr(123)"]:
             bad.write_text("type S { a: u8 }\nfun main(): void { let x = "+query+" }\n",encoding="utf8")
             p = run("check",bad)

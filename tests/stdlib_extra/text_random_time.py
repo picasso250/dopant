@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-QI = ROOT / "build" / ("qi.exe" if sys.platform == "win32" else "qi")
+QI = ROOT / "build" / ("dopant.exe" if sys.platform == "win32" else "dopant")
 NL = chr(10)
 
 def run(work, *args):
@@ -37,7 +37,7 @@ def utf8_oracle(work, rng):
         records += bytes([len(data), count]) + data.ljust(8, bytes([0]))
     (work / "utf8.bin").write_bytes(records)
     (work / "scalars.bin").write_bytes(b"".join(struct.pack("<qB4s", x, len(chr(x).encode("utf8")), chr(x).encode("utf8")) for x in scalars))
-    src = work / "utf8_oracle.qi"
+    src = work / "utf8_oracle.dp"
     src.write_text("""import "std/encoding/utf8"
 import "std/encoding/binary"
 fun main() {
@@ -104,7 +104,7 @@ def random_oracle(work, rng):
                     break
             lines.append(f'    assert((g{i}.intn({n}) ?? panic("intn")) == {(s - 1) % n})')
     lines.extend(['    println("RANDOM_ORACLE_OK")', '}'])
-    src = work / "random_oracle.qi"
+    src = work / "random_oracle.dp"
     src.write_text(NL.join(lines) + NL, encoding="utf8")
     assert run(work, "run", src).strip() == "RANDOM_ORACLE_OK"
     print(f"PASS Park-Miller: {len(seeds)} seeds, {len(seeds) * 20} exact reference outputs")
@@ -119,7 +119,7 @@ def time_oracle(work, rng):
     pkg = work / "time"
     shutil.copytree(ROOT / "std/time", pkg)
     (pkg / "vectors.bin").write_bytes(b"".join(struct.pack("<qqq", t, f, t * 10**9 // f if t * 10**9 // f <= max_i64 else -1) for t, f in pairs))
-    (pkg / "oracle_test.qi").write_text("""import "std/encoding/binary"
+    (pkg / "oracle_test.dp").write_text("""import "std/encoding/binary"
 test "exact Python clock conversion oracle" {
     let data = view(embed("vectors.bin"))
     for i in 0..(data.len / 24) {

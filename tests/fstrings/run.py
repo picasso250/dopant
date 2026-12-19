@@ -10,7 +10,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'tests'))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 QI = compiler_path()
 HOST = 'windows' if sys.platform.startswith('win') else 'linux'
 
@@ -23,7 +23,7 @@ def run(*args: object, good: bool = True) -> subprocess.CompletedProcess[str]:
 
 
 def main() -> None:
-    source = HERE / 'fstring_smoke.qi'
+    source = HERE / 'fstring_smoke.dp'
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='qi-fstr-',
                                      ignore_cleanup_errors=True) as td:
         work = Path(td)
@@ -41,7 +41,7 @@ def main() -> None:
         formatted = run('fmt', '--stdout', source).stdout
         assert 'f"{m["red"] ?? 0},{m["blue"] ?? 0}"' in formatted, formatted
         assert 'f"{f"{a}"}"' in formatted, formatted
-        normalized = work / 'fmt.qi'
+        normalized = work / 'fmt.dp'
         normalized.write_text(formatted, encoding='utf8')
         assert run('fmt', '--stdout', normalized).stdout == formatted
         run('check', normalized)
@@ -61,7 +61,7 @@ def main() -> None:
             ('let xs = [1]\n    let s = f"{xs}"', 'E0304'),
         ]
         for index, (body, expected) in enumerate(broken_cases):
-            file = work / f'bad-{index}.qi'
+            file = work / f'bad-{index}.dp'
             file.write_text('fun main(): void {\n    ' + body + '\n}\n', encoding='utf8')
             result = run('check', '--error-format=json', file, good=False)
             codes = [d['code'] for d in json.loads(result.stdout)]
@@ -70,18 +70,18 @@ def main() -> None:
             ('fun (p: P) str(): i64 { ret 1 }', 'E0304'),
             ('fun (p: P) str(n: i64): str { ret "x" }', 'E0304'),
         ):
-            file = work / 'bad_method.qi'
+            file = work / 'bad_method.dp'
             file.write_text('type P { n: i64 }' + chr(10) + signature + chr(10)
                             + 'fun main() { println(str(P { n: 1 })) }', encoding='utf8')
             errors = json.loads(run('check', '--error-format=json', file, good=False).stdout)
             assert code in [d['code'] for d in errors], errors
-        file = work / 'retired_error.qi'
+        file = work / 'retired_error.dp'
         file.write_text('fun fail(): !void { err "bad" }' + chr(10)
             + 'fun main() { match fail() { ok(_) => {} err(e) => println(e.message()) } }', encoding='utf8')
         errors = json.loads(run('check', '--error-format=json', file, good=False).stdout)
         assert 'E0311' in [d['code'] for d in errors], errors
         # An ordinary user method named message no longer participates in error formatting.
-        file = work / 'ordinary_method.qi'
+        file = work / 'ordinary_method.dp'
         file.write_text('''enum Old { Bad }
 fun (e: Old) message(): str { ret "ordinary" }
 fun fail(): !void { err Old.Bad }
@@ -100,9 +100,9 @@ fun main() {
         print('PASS retired builtins: itoa and error.message rejected; ordinary message methods not dynamically dispatched')
         pkg = work / 'private_fmt'
         pkg.mkdir()
-        (pkg / 'private_fmt.qi').write_text('pub type P { n: i64 }' + chr(10)
+        (pkg / 'private_fmt.dp').write_text('pub type P { n: i64 }' + chr(10)
             + 'fun (p: P) str(): str { ret "private" }', encoding='utf8')
-        file = work / 'private.qi'
+        file = work / 'private.dp'
         file.write_text('import "private_fmt"' + chr(10)
             + 'fun main() { println(str(private_fmt.P { n: 1 })) }', encoding='utf8')
         errors = json.loads(run('check', '--error-format=json', file, good=False).stdout)

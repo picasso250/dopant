@@ -1,0 +1,1188 @@
+# Statement, function, eq/hash helper and program code generation.
+fun emit_store_result(e: EmitterState): i64 {
+    if e.result_binding_id > 0 {
+        let slot = find_local_slot_bound(e, "result", e.result_binding_id)
+        if type_is_u8(e.current_ret_type) == 1 {
+            emit_stack_store(e, slot, "al")
+        } else {
+            emit_stack_store(e, slot, "rax")
+            if sema_is_open_result(type_str_repr(e.current_ret_type)) {
+                emit_stack_store(e, slot - 8, "rdx")
+            }
+        }
+    }
+    ret 0
+}
+fun emit_contract_expr(e: EmitterState, expr: IrExpr, msg: str): i64 {
+    let pass_id = fresh_label(e)
+    emit_cond_jump(e, expr, 1, pass_id)
+    emit_fail_exit(e, msg)
+    emit_label_id(e, "L", pass_id)
+    ret 0
+}
+fun emit_post(e: EmitterState): i64 {
+    if e.post_exprs.len == 0 {
+        ret 0
+    }
+    if e.ret_save_slot != 0 {
+        emit_stack_store(e, e.ret_save_slot, "rax")
+        if e.ret_error_slot != 0 { emit_stack_store(e, e.ret_error_slot, "rdx") }
+    }
+    emit_store_result(e)
+    let i = 0
+    for i < e.post_exprs.len {
+        temp_reset(e)
+        let c_expr = e.post_exprs.data[i]
+        emit_contract_expr(e, c_expr, contract_fail_msg("post", c_expr, e.current_fn_display))
+        i = i + 1
+    }
+    if e.ret_save_slot != 0 {
+        emit_stack_load(e, "rax", e.ret_save_slot)
+        if e.ret_error_slot != 0 { emit_stack_load(e, "rdx", e.ret_error_slot) }
+    }
+    ret 0
+}
+# Run registered cleanups in reverse order at the common function exit.
+# The original return/error result is protected while cleanups call functions.
+fun emit_deferred(e: EmitterState): i64 {
+    if e.defer_stmts.len == 0 { ret 0 }
+    if e.ret_save_slot != 0 {
+        emit_stack_store(e, e.ret_save_slot, "rax")
+        if e.ret_error_slot != 0 { emit_stack_store(e, e.ret_error_slot, "rdx") }
+    }
+    let i = e.defer_stmts.len - 1
+    for i >= 0 {
+        let stmt = e.defer_stmts.data[i]
+        let skip = fresh_label(e)
+        emit_stack_load(e, "rax", stmt.binding_id)
+        emit_inst(e, "test rax, rax")
+        emit_jmp_id(e, "jz", "L", skip)
+        temp_reset(e)
+        emit_block(e, stmt.body)
+        emit_label_id(e, "L", skip)
+        i = i - 1
+    }
+    if e.ret_save_slot != 0 {
+        emit_stack_load(e, "rax", e.ret_save_slot)
+        if e.ret_error_slot != 0 { emit_stack_load(e, "rdx", e.ret_error_slot) }
+    }
+    ret 0
+}
+fun emit_return(e: EmitterState, stmt: IrStmt): i64 {
+    if stmt.op == "effect_passthrough" {
+        emit_expr(e, stmt.expr)
+        emit_jmp_id(e, "jmp", "L", e.current_ep_id)
+        ret 0
+    }
+    if stmt.op == "effect_ok" {
+        if stmt.expr.kind == IrExprKind.Empty {
+            emit_inst(e, "xor eax, eax")
+        } else {
+            emit_expr(e, stmt.expr)
+            emit_narrow_rax(e, sema_result_ok(type_str_repr(e.current_ret_type)))
+        }
+        emit_inst(e, "xor edx, edx")
+        emit_jmp_id(e, "jmp", "L", e.current_ep_id)
+        ret 0
+    }
+    if stmt.op == "effect_fail" {
+        emit_expr(e, stmt.expr)
+        emit_effect_box(e, stmt.type_name)
+        emit_jmp_id(e, "jmp", "L", e.current_ep_id)
+        ret 0
+    }
+    if e.current_fn == "main" {
+        if e.defer_stmts.len > 0 {
+            emit_jmp_id(e, "jmp", "L", e.current_ep_id)
+            ret 0
+        }
+        if stmt.expr.kind == IrExprKind.Empty {
+            emit_post(e)
+            emit_mov(e, "ecx", "0")
+        } else {
+            emit_expr(e, stmt.expr)
+            if type_is_u8(e.current_ret_type) == 1 {
+                emit_inst(e, "movzx eax, al")
+            }
+            emit_post(e)
+            emit_mov(e, "ecx", "eax")
+        }
+        emit_call_inst(e, "_rt_exit")
+    } else {
+        if stmt.expr.kind != IrExprKind.Empty {
+            emit_expr(e, stmt.expr)
+            if type_is_u8(e.current_ret_type) == 1 {
+                emit_inst(e, "movzx eax, al")
+            }
+        }
+        emit_jmp_id(e, "jmp", "L", e.current_ep_id)
+    }
+    ret 0
+}
+fun emit_let(e: EmitterState, stmt: IrStmt): i64 {
+    if stmt.value_expr.kind == IrExprKind.Empty {
+        ret 0
+    }
+    ret emit_assign(e, stmt)
+}
+# The old value and every address base stay rooted while evaluating the RHS.
+fun emit_compound_value(e: EmitterState, stmt: IrStmt, typ: TypeInfo): i64 {
+    let old = temp_save_rax(e)
+    emit_expr(e, stmt.value_expr)
+    if is_float_type(type_kind_name(typ.kind)) == 1 {
+        emit_mov(e, "rcx", "rax")
+        emit_stack_load(e, "rax", old)
+        ret emit_float_binary(e, type_kind_name(typ.kind), stmt.op)
+    }
+    emit_stack_load(e, "rcx", old)
+    if typ.kind == TypeKind.Str {
+        let rhs = temp_save_rax(e)
+        emit_stack_load(e, "rdx", rhs)
+        emit_call_inst(e, "_str_cat")
+    } else if stmt.op == "+=" {
+        emit_inst(e, "add rax, rcx")
+    } else if stmt.op == "*=" {
+        emit_inst(e, "imul rax, rcx")
+    } else if stmt.op == "&=" {
+        emit_inst(e, "and rax, rcx")
+    } else if stmt.op == "^=" {
+        emit_inst(e, "xor rax, rcx")
+    } else if stmt.op == "|=" {
+        emit_inst(e, "or rax, rcx")
+    } else if stmt.op == "<<=" || stmt.op == ">>=" {
+        let rhs = temp_save_rax(e)
+        emit_stack_load(e, "rax", old)
+        emit_stack_load(e, "rcx", rhs)
+        let count_ok = fresh_label(e)
+        let count_bad = fresh_label(e)
+        emit_inst(e, "cmp rcx, 0")
+        emit_jmp_id(e, "jl", "L", count_bad)
+        emit_inst(e, "cmp rcx, 64")
+        emit_jmp_id(e, "jl", "L", count_ok)
+        emit_label_id(e, "L", count_bad)
+        emit_mov(e, "ecx", "1")
+        emit_call_inst(e, "_rt_exit")
+        emit_label_id(e, "L", count_ok)
+        if stmt.op == "<<=" {
+            emit_inst(e, "shl rax, cl")
+        } else {
+            emit_inst(e, "sar rax, cl")
+        }
+    } else if stmt.op == "/=" || stmt.op == "%=" {
+        let rhs = temp_save_rax(e)
+        emit_stack_load(e, "rax", old)
+        emit_stack_load(e, "rcx", rhs)
+        let zero_id = fresh_label(e)
+        let overflow_id = fresh_label(e)
+        let safe_id = fresh_label(e)
+        emit_inst(e, "test rcx, rcx")
+        emit_jmp_id(e, "jz", "L", zero_id)
+        emit_inst(e, "cmp rcx, -1")
+        emit_jmp_id(e, "jne", "L", safe_id)
+        emit_mov(e, "rdx", "0x8000000000000000")
+        emit_inst(e, "cmp rax, rdx")
+        emit_jmp_id(e, "je", "L", overflow_id)
+        emit_jmp_id(e, "jmp", "L", safe_id)
+        emit_label_id(e, "L", zero_id)
+        emit_fail_at(e, "RUNTIME ERROR: integer division by zero", stmt.value_expr)
+        emit_label_id(e, "L", overflow_id)
+        emit_fail_at(e, "RUNTIME ERROR: integer division overflow", stmt.value_expr)
+        emit_label_id(e, "L", safe_id)
+        emit_inst(e, "cqo")
+        emit_inst(e, "idiv rcx")
+        if stmt.op == "%=" {
+            emit_mov(e, "rax", "rdx")
+        }
+    } else {
+        emit_inst(e, "sub rcx, rax")
+        emit_mov(e, "rax", "rcx")
+    }
+    ret 0
+}
+# Raw length updates retain old buffer contents for legacy IO reuse.
+# rcx=list descriptor, rax=new length. Both assignment forms share this check.
+fun emit_list_length_store(e: EmitterState, at: IrExpr): i64 {
+    let bad = fresh_label(e)
+    let ok = fresh_label(e)
+    emit_inst(e, "cmp rax, 0")
+    emit_jmp_id(e, "jl", "L", bad)
+    emit_inst(e, "cmp rax, [rcx+16]")
+    emit_jmp_id(e, "jle", "L", ok)
+    emit_label_id(e, "L", bad)
+    emit_fail_at(e, "RUNTIME ERROR: list length outside capacity", at)
+    emit_label_id(e, "L", ok)
+    emit_inst(e, "mov [rcx+8], rax")
+    ret 0
+}
+fun emit_compound_assign(e: EmitterState, stmt: IrStmt): i64 {
+    if stmt.kind == IrStmtKind.Assign {
+        let slot = find_local_slot_bound(e, stmt.name, stmt.binding_id)
+        let typ = find_local_type_bound(e, stmt.name, stmt.binding_id)
+        if type_is_u8(typ) == 1 {
+            out_s(e, "    movzx rax, byte ")
+            emit_slot_ref(e, slot)
+            out_nl(e)
+        } else {
+            emit_stack_load(e, "rax", slot)
+        }
+        emit_compound_value(e, stmt, typ)
+        emit_narrow_rax(e, type_kind_name(typ.kind))
+        if type_is_u8(typ) == 1 {
+            emit_stack_store(e, slot, "al")
+        } else {
+            emit_stack_store(e, slot, "rax")
+        }
+    } else if stmt.kind == IrStmtKind.FieldSet {
+        let obj_type = expr_type(e, stmt.object)
+        let field = find_field_on_type(e, obj_type, stmt.name)
+        emit_expr(e, stmt.object)
+        let obj = temp_save_rax(e)
+        emit_field_load(e, field, "rax", "eax", "rax")
+        emit_compound_value(e, stmt, field.typ)
+        emit_stack_load(e, "rcx", obj)
+        if obj_type.kind == TypeKind.Array && stmt.name == "len" {
+            ret emit_list_length_store(e, stmt.object)
+        }
+        emit_field_store(e, field, "rcx", "rax", "eax", "al")
+    } else {
+        let bt = expr_type(e, stmt.base)
+        let typ = user_type(bt.name)
+        emit_expr(e, stmt.base)
+        let base = temp_save_rax(e)
+        emit_expr(e, stmt.index)
+        let index = temp_save_rax(e)
+        emit_stack_load(e, "rcx", base)
+        if bt.kind == TypeKind.Array {
+            emit_list_bounds_and_data(e, stmt.index)
+        }
+        emit_element_load(e, type_str_repr(typ), "rcx", "rax")
+        emit_compound_value(e, stmt, typ)
+        emit_stack_load(e, "rcx", base)
+        emit_stack_load(e, "rdx", index)
+        if bt.kind == TypeKind.Array {
+            # RHS can resize the list; check the saved index against the new
+            # length and reload its current backing pointer before the store.
+            let ok_id = fresh_label(e)
+            emit_inst(e, "cmp rdx, [rcx+8]")
+            emit_jmp_id(e, "jl", "L", ok_id)
+            emit_fail_at(e, "RUNTIME ERROR: list index out of bounds", stmt.index)
+            emit_label_id(e, "L", ok_id)
+            emit_mov(e, "rcx", "[rcx]")
+        }
+        emit_element_store(e, type_str_repr(typ), "[rcx+rdx*" + str(list_element_width(type_str_repr(typ))) + "]")
+    }
+    ret 0
+}
+fun emit_assign(e: EmitterState, stmt: IrStmt): i64 {
+    emit_expr(e, stmt.value_expr)
+    if type_is_u8(find_local_type_bound(e, stmt.name, stmt.binding_id)) == 1 {
+        emit_stack_store(e, find_local_slot_bound(e, stmt.name, stmt.binding_id), "al")
+    } else {
+        emit_stack_store(e, find_local_slot_bound(e, stmt.name, stmt.binding_id), "rax")
+    }
+    ret 0
+}
+fun emit_subscript_assign(e: EmitterState, stmt: IrStmt): i64 {
+    let base_type = expr_type(e, stmt.base)
+    if sema_is_map(type_str_repr(base_type)) == 1 {
+        let mark = e.temp_count
+        let slots: list[i64] = []
+        emit_expr(e, stmt.base)
+        push(slots, temp_save_rax(e))
+        emit_expr(e, stmt.index)
+        push(slots, temp_save_rax(e))
+        emit_expr(e, stmt.value_expr)
+        push(slots, temp_save_rax(e))
+        emit_map_set(e, type_str_repr(base_type), slots)
+        e.temp_count = mark
+        ret 0
+    }
+    let elem_type = user_type(base_type.name)
+    emit_expr(e, stmt.value_expr)
+    let val_slot = temp_save_rax(e)
+    emit_expr(e, stmt.base)
+    let base_slot = temp_save_rax(e)
+    emit_expr(e, stmt.index)
+    emit_stack_load(e, "rcx", base_slot)
+    if base_type.kind == TypeKind.Array {
+        emit_list_bounds_and_data(e, stmt.index)
+    }
+    emit_inst(e, "lea rcx, [rcx+rax*" + str(list_element_width(type_str_repr(elem_type))) + "]")
+    emit_stack_load(e, "rax", val_slot)
+    emit_element_store(e, type_str_repr(elem_type), "[rcx]")
+    ret 0
+}
+fun emit_field_set(e: EmitterState, stmt: IrStmt): i64 {
+    let obj_type = expr_type(e, stmt.object)
+    let field = find_field_on_type(e, obj_type, stmt.name)
+    emit_expr(e, stmt.value_expr)
+    let val_slot = temp_save_rax(e)
+    emit_expr(e, stmt.object)
+    if obj_type.kind == TypeKind.Array && stmt.name == "len" {
+        emit_mov(e, "rcx", "rax")
+        emit_stack_load(e, "rax", val_slot)
+        ret emit_list_length_store(e, stmt.object)
+    }
+    emit_stack_load(e, "rcx", val_slot)
+    emit_field_store(e, field, "rax", "rcx", "ecx", "cl")
+    ret 0
+}
+fun emit_if(e: EmitterState, stmt: IrStmt): i64 {
+    let else_id = fresh_label(e)
+    let end_id = fresh_label(e)
+    if stmt.else_block.present == 0 {
+        emit_cond_jump(e, stmt.expr, 0, end_id)
+        emit_block(e, stmt.then_block)
+    } else {
+        emit_cond_jump(e, stmt.expr, 0, else_id)
+        emit_block(e, stmt.then_block)
+        emit_jmp_id(e, "jmp", "L", end_id)
+        emit_label_id(e, "L", else_id)
+        emit_block(e, stmt.else_block)
+    }
+    emit_label_id(e, "L", end_id)
+    ret 0
+}
+fun emit_while(e: EmitterState, stmt: IrStmt): i64 {
+    let start_id = fresh_label(e)
+    let end_id = fresh_label(e)
+    push(e.loop_starts, start_id)
+    push(e.loop_ends, end_id)
+    emit_label_id(e, "L", start_id)
+    emit_cond_jump(e, stmt.expr, 0, end_id)
+    emit_block(e, stmt.body)
+    e.loop_starts.len = e.loop_starts.len - 1
+    e.loop_ends.len = e.loop_ends.len - 1
+    emit_jmp_id(e, "jmp", "L", start_id)
+    emit_label_id(e, "L", end_id)
+    ret 0
+}
+# `continue` always jumps to the hidden step label so the counter advances first.
+fun emit_for_range(e: EmitterState, stmt: IrStmt): i64 {
+    let mark = e.temp_count
+    emit_expr(e, stmt.expr)
+    let cur_slot = temp_save_rax(e)
+    emit_expr(e, stmt.value_expr)
+    let end_slot = temp_save_rax(e)
+    let top_id = fresh_label(e)
+    let step_id = fresh_label(e)
+    let end_id = fresh_label(e)
+    emit_label_id(e, "L", top_id)
+    emit_stack_load(e, "rax", cur_slot)
+    emit_stack_load(e, "rcx", end_slot)
+    emit_inst(e, "cmp rax, rcx")
+    emit_jmp_id(e, "jge", "L", end_id)
+    emit_stack_load(e, "rax", cur_slot)
+    emit_stack_store(e, find_local_slot_bound(e, stmt.name, stmt.binding_id), "rax")
+    push(e.loop_starts, step_id)
+    push(e.loop_ends, end_id)
+    emit_block(e, stmt.body)
+    e.loop_starts.len = e.loop_starts.len - 1
+    e.loop_ends.len = e.loop_ends.len - 1
+    emit_label_id(e, "L", step_id)
+    emit_stack_load(e, "rax", cur_slot)
+    emit_inst(e, "add rax, 1")
+    emit_stack_store(e, cur_slot, "rax")
+    emit_jmp_id(e, "jmp", "L", top_id)
+    emit_label_id(e, "L", end_id)
+    e.temp_count = mark
+    ret 0
+}
+# The collection and its length are both snapshotted, and the data buffer is
+# reloaded from the header on every iteration, so `push` inside the body is safe.
+fun emit_for_in(e: EmitterState, stmt: IrStmt): i64 {
+    let mark = e.temp_count
+    emit_expr(e, stmt.expr)
+    let coll_slot = temp_save_rax(e)
+    emit_stack_load(e, "rax", coll_slot)
+    emit_inst(e, "mov rax, [rax+8]")
+    let len_slot = temp_save_rax(e)
+    emit_inst(e, "xor eax, eax")
+    let idx_slot = temp_save_rax(e)
+    let coll_type = expr_type(e, stmt.expr)
+    let var_slot = find_local_slot_bound(e, stmt.name, stmt.binding_id)
+    let top_id = fresh_label(e)
+    let step_id = fresh_label(e)
+    let end_id = fresh_label(e)
+    emit_label_id(e, "L", top_id)
+    emit_stack_load(e, "rax", idx_slot)
+    emit_stack_load(e, "rcx", len_slot)
+    emit_inst(e, "cmp rax, rcx")
+    emit_jmp_id(e, "jge", "L", end_id)
+    if coll_type.kind == TypeKind.Slice {
+        emit_stack_load(e, "rcx", coll_slot)
+        emit_stack_load(e, "rax", idx_slot)
+        emit_view_index(e, stmt.expr)
+    } else {
+        emit_stack_load(e, "rcx", coll_slot)
+        emit_inst(e, "mov rcx, [rcx]")
+        emit_stack_load(e, "rax", idx_slot)
+    }
+    emit_element_load(e, stmt.type_name, "rcx", "rax")
+    if stmt.type_name == "u8" {
+        emit_stack_store(e, var_slot, "al")
+    } else {
+        emit_stack_store(e, var_slot, "rax")
+    }
+    push(e.loop_starts, step_id)
+    push(e.loop_ends, end_id)
+    emit_block(e, stmt.body)
+    e.loop_starts.len = e.loop_starts.len - 1
+    e.loop_ends.len = e.loop_ends.len - 1
+    emit_label_id(e, "L", step_id)
+    emit_stack_load(e, "rax", idx_slot)
+    emit_inst(e, "add rax, 1")
+    emit_stack_store(e, idx_slot, "rax")
+    emit_jmp_id(e, "jmp", "L", top_id)
+    emit_label_id(e, "L", end_id)
+    e.temp_count = mark
+    ret 0
+}
+# Scan the hash table storage captured at loop entry. No entry copies,
+# version counter or resize tracking: only O(1) stack slots are needed.
+# The pointers saved below are GC roots, keeping the original storage alive
+# even if a body call rehashes the map. Mutating the map while iterating has
+# unspecified visited entries but must remain memory safe and finite.
+fun emit_for_map(e: EmitterState, stmt: IrStmt): i64 {
+    let mark = e.temp_count
+    emit_expr(e, stmt.expr)
+    let map_slot = temp_save_rax(e)
+    emit_stack_load(e, "rcx", map_slot)
+    emit_inst(e, "mov rax, [rcx+16]")
+    let cap_slot = temp_save_rax(e)
+    emit_stack_load(e, "rcx", map_slot)
+    emit_inst(e, "mov rax, [rcx]")
+    let states_slot = temp_save_rax(e)
+    emit_stack_load(e, "rcx", map_slot)
+    emit_inst(e, "mov rax, [rcx+24]")
+    let keys_slot = temp_save_rax(e)
+    emit_stack_load(e, "rcx", map_slot)
+    emit_inst(e, "mov rax, [rcx+32]")
+    let vals_slot = temp_save_rax(e)
+    emit_inst(e, "xor eax, eax")
+    let idx_slot = temp_save_rax(e)
+    let key_slot = find_local_slot_bound(e, stmt.name, stmt.binding_id)
+    let val_slot = find_local_slot_bound(e, stmt.name2, stmt.binding_id2)
+    let top_id = fresh_label(e)
+    let step_id = fresh_label(e)
+    let end_id = fresh_label(e)
+    emit_label_id(e, "L", top_id)
+    emit_stack_load(e, "rax", idx_slot)
+    emit_stack_load(e, "rcx", cap_slot)
+    emit_inst(e, "cmp rax, rcx")
+    emit_jmp_id(e, "jge", "L", end_id)
+    emit_stack_load(e, "rcx", states_slot)
+    emit_inst(e, "movzx edx, byte [rcx+rax]")
+    emit_inst(e, "cmp edx, 1")
+    emit_jmp_id(e, "jne", "L", step_id)
+    emit_stack_load(e, "rax", idx_slot)
+    emit_stack_load(e, "rcx", keys_slot)
+    emit_inst(e, "mov rax, [rcx+rax*8]")
+    if stmt.type_name == "u8" {
+        emit_inst(e, "movzx eax, al")
+        emit_stack_store(e, key_slot, "al")
+    } else {
+        emit_stack_store(e, key_slot, "rax")
+    }
+    emit_stack_load(e, "rax", idx_slot)
+    emit_stack_load(e, "rcx", vals_slot)
+    emit_inst(e, "mov rax, [rcx+rax*8]")
+    if stmt.type_name2 == "u8" {
+        emit_inst(e, "movzx eax, al")
+        emit_stack_store(e, val_slot, "al")
+    } else {
+        emit_stack_store(e, val_slot, "rax")
+    }
+    push(e.loop_starts, step_id)
+    push(e.loop_ends, end_id)
+    emit_block(e, stmt.body)
+    e.loop_starts.len = e.loop_starts.len - 1
+    e.loop_ends.len = e.loop_ends.len - 1
+    emit_label_id(e, "L", step_id)
+    emit_stack_load(e, "rax", idx_slot)
+    emit_inst(e, "add rax, 1")
+    emit_stack_store(e, idx_slot, "rax")
+    emit_jmp_id(e, "jmp", "L", top_id)
+    emit_label_id(e, "L", end_id)
+    e.temp_count = mark
+    ret 0
+}
+fun emit_break(e: EmitterState, stmt: IrStmt): i64 {
+    if e.loop_ends.len == 0 {
+        die("break outside loop")
+    }
+    emit_jmp_id(e, "jmp", "L", e.loop_ends.data[e.loop_ends.len - 1])
+    ret 0
+}
+fun emit_continue(e: EmitterState, stmt: IrStmt): i64 {
+    if e.loop_starts.len == 0 {
+        die("continue outside loop")
+    }
+    emit_jmp_id(e, "jmp", "L", e.loop_starts.data[e.loop_starts.len - 1])
+    ret 0
+}
+fun is_compound_assign_op(op: str): i64 {
+    if op == "+=" || op == "-=" || op == "*=" || op == "/=" || op == "%=" {
+        ret 1
+    }
+    if op == "&=" || op == "|=" || op == "^=" || op == "<<=" || op == ">>=" {
+        ret 1
+    }
+    ret 0
+}
+fun emit_stmt(e: EmitterState, stmt: IrStmt): i64 {
+    if is_compound_assign_op(stmt.op) == 1 {
+        ret emit_compound_assign(e, stmt)
+    }
+    match stmt.kind {
+        IrStmtKind.Return => {
+            ret emit_return(e, stmt)
+        }
+        IrStmtKind.Defer => {
+            emit_mov(e, "rax", "1")
+            emit_stack_store(e, stmt.binding_id, "rax")
+            ret 0
+        }
+        IrStmtKind.ExprStmt => {
+            ret emit_expr(e, stmt.expr)
+        }
+        IrStmtKind.Let => {
+            ret emit_let(e, stmt)
+        }
+        IrStmtKind.Assign => {
+            ret emit_assign(e, stmt)
+        }
+        IrStmtKind.SubscriptAssign => {
+            ret emit_subscript_assign(e, stmt)
+        }
+        IrStmtKind.FieldSet => {
+            ret emit_field_set(e, stmt)
+        }
+        IrStmtKind.If => {
+            ret emit_if(e, stmt)
+        }
+        IrStmtKind.While => {
+            ret emit_while(e, stmt)
+        }
+        IrStmtKind.ForRange => {
+            ret emit_for_range(e, stmt)
+        }
+        IrStmtKind.ForIn => {
+            ret emit_for_in(e, stmt)
+        }
+        IrStmtKind.ForMap => {
+            ret emit_for_map(e, stmt)
+        }
+        IrStmtKind.Break => {
+            ret emit_break(e, stmt)
+        }
+        IrStmtKind.Continue => {
+            ret emit_continue(e, stmt)
+        }
+        IrStmtKind.Empty => {
+            ret die("unsupported stmt")
+        }
+    }
+}
+fun emit_block(e: EmitterState, block: IrBlock): i64 {
+    if block.present == 0 {
+        ret 0
+    }
+    let i = 0
+    let mark = e.temp_count
+    for i < block.stmts.len {
+        emit_stmt(e, block.stmts.data[i])
+        e.temp_count = mark
+        i = i + 1
+    }
+    ret 0
+}
+fun emit_store_reg_param(e: EmitterState, reg_idx: i64, slot: i64, is_u8: i64): i64 {
+    if reg_idx == 0 {
+        if is_u8 == 1 {
+            emit_stack_store(e, slot, "cl")
+        } else {
+            emit_stack_store(e, slot, "rcx")
+        }
+    } else if reg_idx == 1 {
+        if is_u8 == 1 {
+            emit_stack_store(e, slot, "dl")
+        } else {
+            emit_stack_store(e, slot, "rdx")
+        }
+    } else if reg_idx == 2 {
+        if is_u8 == 1 {
+            emit_stack_store(e, slot, "r8b")
+        } else {
+            emit_stack_store(e, slot, "r8")
+        }
+    } else if reg_idx == 3 {
+        if is_u8 == 1 {
+            emit_stack_store(e, slot, "r9b")
+        } else {
+            emit_stack_store(e, slot, "r9")
+        }
+    }
+    ret 0
+}
+fun emit_store_param(e: EmitterState, reg_i: i64, slot: i64, typ: str): i64 {
+    let width = narrow_width(typ)
+    if width == 2 || width == 4 {
+        if reg_i < 4 {
+            let words = ["cx", "dx", "r8w", "r9w"]
+            let dwords = ["ecx", "edx", "r8d", "r9d"]
+            if width == 2 { emit_inst(e, "movzx eax, " + words[reg_i]) }
+            else { emit_mov(e, "eax", dwords[reg_i]) }
+        } else {
+            let addr = "[rbp+" + str(48 + (reg_i - 4) * 8) + "]"
+            if width == 2 { emit_inst(e, "movzx eax, word " + addr) }
+            else { emit_mov(e, "eax", addr) }
+        }
+        if typ == "i32" { emit_sign_extend32(e, "rax") }
+        ret emit_stack_store(e, slot, "rax")
+    }
+    let is_u8 = width
+    if reg_i < 4 {
+        ret emit_store_reg_param(e, reg_i, slot, is_u8)
+    }
+    let off = 48 + (reg_i - 4) * 8
+    if is_u8 == 1 {
+        out_s(e, "    movzx rax, byte [rbp+")
+        out_i(e, off)
+        out_line(e, "]")
+        emit_stack_store(e, slot, "al")
+    } else {
+        out_s(e, "    mov rax, [rbp+")
+        out_i(e, off)
+        out_line(e, "]")
+        emit_stack_store(e, slot, "rax")
+    }
+    ret 0
+}
+# The feature mask is measured once in main. Each guarded function checks
+# the cached mask, invokes the first supported variant, or runs the Qi body.
+fun emit_asm_feature_dispatch(e: EmitterState, fn: IrFunction): i64 {
+    if fn.asm_choices.len == 0 { ret 0 }
+    let slots: list[i64] = []
+    for param in fn.params {
+        push(slots, find_local_slot_bound(e, param.name, param.binding_id))
+    }
+    for choice in fn.asm_choices {
+        let next_id = fresh_label(e)
+        if choice.feature != "" {
+            let bit = 1
+            if choice.feature == "avx2" { bit = 2 }
+            if choice.feature == "aes" { bit = 4 }
+            if choice.feature == "pclmul" { bit = 8 }
+            if choice.feature == "aesgcm" { bit = 16 }
+            emit_mov(e, "rax", "[_dp_cpu_features]")
+            emit_inst(e, "and rax, " + str(bit))
+            emit_inst(e, "cmp rax, 0")
+            emit_jmp_id(e, "je", "L", next_id)
+        }
+        emit_call_with_slots(e, slots, choice.symbol)
+        if fn.type_name == "i32" { emit_sign_extend32(e, "rax") }
+        # An ASM fast path bypasses the fallback body's defer statements.
+        emit_epilogue(e)
+        if choice.feature != "" { emit_label_id(e, "L", next_id) }
+    }
+    ret 0
+}
+
+fun emit_fn_def(e: EmitterState, fn: IrFunction): i64 {
+    reset_locals(e)
+    let sym = fn.symbol_name
+    if sym.len == 0 {
+        sym = fn.name
+    }
+    e.current_fn = sym
+    e.current_fn_display = contract_fn_label(fn)
+    e.current_ret_type = user_type(fn.type_name)
+    e.current_ep_id = fresh_label(e)
+    e.pre_exprs = fn.pre_exprs
+    e.post_exprs = fn.post_exprs
+    e.result_binding_id = fn.result_binding_id
+    e.ret_save_slot = 0
+    e.ret_error_slot = 0
+    e.defer_stmts = []
+    let param_count = 0
+    if fn.recv_type.len > 0 {
+        add_local_bound(e, fn.recv_name, user_type(fn.recv_type), fn.recv_binding_id)
+        param_count = 1
+    }
+    let i = 0
+    for i < fn.params.len {
+        let p = fn.params.data[i]
+        add_local_bound(e, p.name, user_type(p.type_name), p.binding_id)
+        param_count = param_count + 1
+        i = i + 1
+    }
+    pre_scan_block(e, fn.body)
+    i = 0
+    for i < fn.pre_exprs.len {
+        pre_scan_expr(e, fn.pre_exprs.data[i])
+        i = i + 1
+    }
+    i = 0
+    for i < fn.post_exprs.len {
+        pre_scan_expr(e, fn.post_exprs.data[i])
+        i = i + 1
+    }
+    if fn.result_binding_id > 0 {
+        add_local_bound(e, "result", e.current_ret_type, fn.result_binding_id)
+    }
+    if (fn.post_exprs.len > 0 || e.defer_stmts.len > 0) && fn.type_name != "void" {
+        e.ret_save_slot = add_local_bound(e, "$ret_save", e.current_ret_type, 0)
+        if sema_is_open_result(fn.type_name) { e.ret_error_slot = e.ret_save_slot - 8 }
+    }
+    e.temp_base = e.local_bytes
+    if sym == "main" {
+        emit_label(e, "_start")
+        emit_mov(e, "rcx", "rsp")
+    } else {
+        emit_label(e, sym)
+    }
+    emit_prologue(e)
+    if sym == "main" {
+        emit_call_inst(e, "_rt_init")
+        if e.cpu_dispatch_used == 1 { emit_call_inst(e, "_dp_detect_cpu_features") }
+        # Round to nearest/even, mask exceptions, preserve subnormals.
+        emit_inst(e, "mov dword [rsp], 0x1f80")
+        emit_inst(e, "ldmxcsr dword [rsp]")
+    }
+    let reg_i = 0
+    if fn.recv_type.len > 0 {
+        let rslot = find_local_slot_bound(e, fn.recv_name, fn.recv_binding_id)
+        let r_type = type_str_repr(find_local_type_bound(e, fn.recv_name, fn.recv_binding_id))
+        emit_store_param(e, reg_i, rslot, r_type)
+        reg_i = reg_i + 1
+    }
+    i = 0
+    for i < fn.params.len {
+        let p = fn.params.data[i]
+        let pslot = find_local_slot_bound(e, p.name, p.binding_id)
+        emit_store_param(e, reg_i, pslot, p.type_name)
+        reg_i = reg_i + 1
+        i = i + 1
+    }
+    if e.locals.len > param_count {
+        emit_inst(e, "xor eax, eax")
+        i = param_count
+        for i < e.locals.len {
+            emit_stack_store(e, e.locals.data[i].slot, "rax")
+            i = i + 1
+        }
+    }
+    i = 0
+    for i < e.pre_exprs.len {
+        temp_reset(e)
+        let r_expr = e.pre_exprs.data[i]
+        emit_contract_expr(e, r_expr, contract_fail_msg("pre", r_expr, e.current_fn_display))
+        i = i + 1
+    }
+    emit_asm_feature_dispatch(e, fn)
+    emit_block(e, fn.body)
+    if sym == "main" {
+        if e.defer_stmts.len > 0 {
+            emit_label_id(e, "L", e.current_ep_id)
+            emit_deferred(e)
+        }
+        emit_post(e)
+        emit_mov(e, "ecx", "0")
+        emit_call_inst(e, "_rt_exit")
+    } else {
+        emit_label_id(e, "L", e.current_ep_id)
+        emit_deferred(e)
+        emit_post(e)
+        emit_epilogue(e)
+    }
+    e.alloc_size = align16(e.local_bytes + e.temp_peak * 8 + 32)
+    patch_hex_u32(e, e.alloc_size_patch, e.alloc_size)
+    out_nl(e)
+    ret 0
+}
+fun emit_eq_val_check(e: EmitterState, typ_str: str, fail_id: i64): i64 {
+    if is_float_type(typ_str) == 1 {
+        emit_mov(e, "rax", "rcx")
+        emit_mov(e, "rcx", "rdx")
+        emit_float_binary(e, typ_str, "==")
+        emit_inst(e, "test eax, eax")
+        ret emit_jmp_id(e, "jz", "L", fail_id)
+    }
+    if typ_str == "str" {
+        emit_call_inst(e, "_str_equal")
+        emit_inst(e, "cmp eax, 1")
+        emit_jmp_id(e, "jne", "L", fail_id)
+        ret 0
+    }
+    if needs_structural_eq(e, typ_str) == 1 {
+        let sub = get_eq_helper_name(e, typ_str)
+        emit_mov(e, "r8", "rbp")
+        emit_call_inst(e, sub + "_walk")
+        emit_inst(e, "cmp eax, 1")
+        emit_jmp_id(e, "jne", "L", fail_id)
+        ret 0
+    }
+    emit_inst(e, "cmp rcx, rdx")
+    emit_jmp_id(e, "jne", "L", fail_id)
+    ret 0
+}
+fun emit_eq_one_helper(e: EmitterState, id: i64, typ_str: str, reflexive: i64): i64 {
+    let true_id = fresh_label(e)
+    let false_id = fresh_label(e)
+    emit_label(e, "_dp_eq_" + str(id))
+    emit_inst(e, "xor r8d, r8d")
+    emit_label(e, "_dp_eq_" + str(id) + "_walk")
+    emit_inst(e, "push rbp")
+    emit_mov(e, "rbp", "rsp")
+    emit_inst(e, "sub rsp, 64")
+    emit_mov(e, "[rbp-8]", "rcx")
+    emit_mov(e, "[rbp-16]", "rdx")
+    emit_mov(e, "[rbp-24]", "r8")
+    if reflexive == 1 {
+        emit_inst(e, "cmp rcx, rdx")
+        emit_jmp_id(e, "je", "L", true_id)
+    } else {
+        # Identity cannot imply equality for a payload containing NaN. Stop a
+        # cycle only after this pair has already been visited on the active path.
+        let scan = fresh_label(e)
+        let next = fresh_label(e)
+        let compare = fresh_label(e)
+        emit_label_id(e, "L", scan)
+        emit_inst(e, "test r8, r8")
+        emit_jmp_id(e, "jz", "L", compare)
+        emit_inst(e, "cmp rcx, [r8-8]")
+        emit_jmp_id(e, "jne", "L", next)
+        emit_inst(e, "cmp rdx, [r8-16]")
+        emit_jmp_id(e, "je", "L", true_id)
+        emit_label_id(e, "L", next)
+        emit_mov(e, "r8", "[r8-24]")
+        emit_jmp_id(e, "jmp", "L", scan)
+        emit_label_id(e, "L", compare)
+    }
+    emit_inst(e, "test rcx, rcx")
+    emit_jmp_id(e, "jz", "L", false_id)
+    emit_inst(e, "test rdx, rdx")
+    emit_jmp_id(e, "jz", "L", false_id)
+    if sema_is_option(typ_str) == 1 {
+        let inner_t = sema_option_inner(typ_str)
+        emit_mov(e, "rax", "[rcx]")
+        emit_inst(e, "cmp rax, [rdx]")
+        emit_jmp_id(e, "jne", "L", false_id)
+        emit_inst(e, "cmp rax, 0")
+        emit_jmp_id(e, "je", "L", true_id)
+        emit_mov(e, "rcx", "[rcx+8]")
+        emit_mov(e, "rdx", "[rdx+8]")
+        emit_eq_val_check(e, inner_t, false_id)
+        emit_jmp_id(e, "jmp", "L", true_id)
+    } else if find_enum_def(e, typ_str) >= 0 {
+        let en = e.enums.data[find_enum_def(e, typ_str)]
+        emit_mov(e, "rax", "[rcx]")
+        emit_inst(e, "cmp rax, [rdx]")
+        emit_jmp_id(e, "jne", "L", false_id)
+        let vi = 0
+        for vi < en.variants.len {
+            let v = en.variants.data[vi]
+            let next_v = fresh_label(e)
+            emit_mov(e, "rax", "[rbp-8]")
+            emit_mov(e, "rax", "[rax]")
+            out_s(e, "    cmp rax, ")
+            out_i(e, v.tag)
+            out_nl(e)
+            emit_jmp_id(e, "jne", "L", next_v)
+            if v.kind == "Tuple" {
+                emit_mov(e, "rax", "[rbp-8]")
+                emit_mov(e, "rcx", "[rax+8]")
+                emit_mov(e, "rax", "[rbp-16]")
+                emit_mov(e, "rdx", "[rax+8]")
+                emit_eq_val_check(e, v.payload_type, false_id)
+            } else if v.kind == "Struct" {
+                let fi = 0
+                for fi < v.fields.len {
+                    let f = v.fields.data[fi]
+                    let off = 8 + fi * 8
+                    emit_mov(e, "rax", "[rbp-8]")
+                    out_s(e, "    mov rcx, [rax+")
+                    out_i(e, off)
+                    out_line(e, "]")
+                    emit_mov(e, "rax", "[rbp-16]")
+                    out_s(e, "    mov rdx, [rax+")
+                    out_i(e, off)
+                    out_line(e, "]")
+                    emit_eq_val_check(e, f.type_name, false_id)
+                    fi = fi + 1
+                }
+            }
+            emit_jmp_id(e, "jmp", "L", true_id)
+            emit_label_id(e, "L", next_v)
+            vi = vi + 1
+        }
+        emit_jmp_id(e, "jmp", "L", true_id)
+    } else {
+        let st = find_struct_info(e, typ_str)
+        let fi = 0
+        for fi < st.fields.len {
+            let f = st.fields.data[fi]
+            emit_mov(e, "rax", "[rbp-8]")
+            emit_field_load(e, f, "rcx", "ecx", "rax")
+            emit_mov(e, "rax", "[rbp-16]")
+            emit_field_load(e, f, "rdx", "edx", "rax")
+            emit_eq_val_check(e, type_str_repr(f.typ), false_id)
+            fi = fi + 1
+        }
+        emit_jmp_id(e, "jmp", "L", true_id)
+    }
+    emit_label_id(e, "L", true_id)
+    emit_mov(e, "eax", "1")
+    emit_epilogue(e)
+    emit_label_id(e, "L", false_id)
+    emit_inst(e, "xor eax, eax")
+    emit_epilogue(e)
+    out_nl(e)
+    ret 0
+}
+fun emit_eq_helpers(e: EmitterState, ast: IrProgram): i64 {
+    let i = 0
+    for i < e.eq_types.len {
+        let typ = e.eq_types.data[i]
+        let reflexive = sema_is_comparable_rec(ast.structs, ast.enums, typ, [], 0)
+        emit_eq_one_helper(e, i, typ, reflexive)
+        i = i + 1
+    }
+    ret 0
+}
+fun emit_hash_combine_field(e: EmitterState, typ_str: str): i64 {
+    let hfn = get_hash_fn_name(e, typ_str)
+    emit_call_inst(e, hfn)
+    emit_mov(e, "rcx", "[rbp-16]")
+    emit_mov(e, "rdx", "rax")
+    emit_call_inst(e, "_hash_combine")
+    emit_mov(e, "[rbp-16]", "rax")
+    ret 0
+}
+fun emit_hash_one_helper(e: EmitterState, id: i64, typ_str: str): i64 {
+    let done_id = fresh_label(e)
+    emit_label(e, "_dp_hash_" + str(id))
+    emit_inst(e, "push rbp")
+    emit_mov(e, "rbp", "rsp")
+    emit_inst(e, "sub rsp, 48")
+    emit_mov(e, "[rbp-8]", "rcx")
+    emit_mov(e, "rcx", "[rcx]")
+    emit_call_inst(e, "_hash_i64")
+    emit_mov(e, "[rbp-16]", "rax")
+    if sema_is_option(typ_str) == 1 {
+        let inner_t = sema_option_inner(typ_str)
+        emit_mov(e, "rax", "[rbp-8]")
+        emit_inst(e, "cmp qword [rax], 1")
+        emit_jmp_id(e, "jne", "L", done_id)
+        emit_mov(e, "rcx", "[rax+8]")
+        emit_hash_combine_field(e, inner_t)
+    } else if find_enum_def(e, typ_str) >= 0 {
+        let en = e.enums.data[find_enum_def(e, typ_str)]
+        let vi = 0
+        for vi < en.variants.len {
+            let v = en.variants.data[vi]
+            if v.kind != "Unit" {
+                let next_v = fresh_label(e)
+                emit_mov(e, "rax", "[rbp-8]")
+                emit_mov(e, "rax", "[rax]")
+                out_s(e, "    cmp rax, ")
+                out_i(e, v.tag)
+                out_nl(e)
+                emit_jmp_id(e, "jne", "L", next_v)
+                if v.kind == "Tuple" {
+                    emit_mov(e, "rax", "[rbp-8]")
+                    emit_mov(e, "rcx", "[rax+8]")
+                    emit_hash_combine_field(e, v.payload_type)
+                } else if v.kind == "Struct" {
+                    let fi = 0
+                    for fi < v.fields.len {
+                        let f = v.fields.data[fi]
+                        emit_mov(e, "rax", "[rbp-8]")
+                        out_s(e, "    mov rcx, [rax+")
+                        out_i(e, 8 + fi * 8)
+                        out_line(e, "]")
+                        emit_hash_combine_field(e, f.type_name)
+                        fi = fi + 1
+                    }
+                }
+                emit_jmp_id(e, "jmp", "L", done_id)
+                emit_label_id(e, "L", next_v)
+            }
+            vi = vi + 1
+        }
+    }
+    emit_label_id(e, "L", done_id)
+    emit_mov(e, "rax", "[rbp-16]")
+    emit_epilogue(e)
+    out_nl(e)
+    ret 0
+}
+fun emit_hash_helpers(e: EmitterState): i64 {
+    let i = 0
+    for i < e.hash_types.len {
+        emit_hash_one_helper(e, i, e.hash_types.data[i])
+        i = i + 1
+    }
+    ret 0
+}
+
+# Internal names keep identically named functions from distinct ASM variants
+# separate. Other labels should be local (.loop) or unique across files.
+fun asm_source_with_variant_names(ast: IrProgram, path: str): u8[] {
+    let source = __fs_read_file(path)
+    let out: list[u8] = []
+    let start = 0
+    for start < source.len {
+        let end = start
+        for end < source.len && source[end] != u8(10) {
+            end = end + 1
+        }
+        let line = __str_new(source.data + start, end - start)
+        let label = asm_trim(line)
+        let semi = asm_find(label, 59)
+        if semi >= 0 { label = asm_trim(asm_slice(label, 0, semi)) }
+        let entry = ""
+        if label.len > 0 && label.data[label.len - 1] == 58 {
+            entry = asm_trim(asm_slice(label, 0, label.len - 1))
+        }
+        let replaced = false
+        for fn in ast.funcs {
+            for choice in fn.asm_choices {
+                let actual = path_join(path_dirname(choice.file), choice.path)
+                if path_key_eq(actual, path) == 1 && entry == choice.entry {
+                    extend(out, choice.symbol + ":\n")
+                    replaced = true
+                }
+            }
+        }
+        if !replaced {
+            extend(out, line)
+            push(out, u8(10))
+        }
+        start = end + 1
+    }
+    ret out
+}
+fun emit_asm_sources(e: EmitterState, ast: IrProgram): i64 {
+    let seen: list[str] = []
+    for decl in ast.externs {
+        if text_starts_with(decl.library, "asm:") == 0 { continue }
+        let path = asm_decl_path(decl)
+        let duplicate = false
+        for earlier in seen {
+            if path_key_eq(path, earlier) == 1 { duplicate = true }
+        }
+        if duplicate { continue }
+        push(seen, path)
+        out_line(e, "section .text")
+        emit_runtime(e, asm_source_with_variant_names(ast, path))
+    }
+    for fn in ast.funcs {
+        for choice in fn.asm_choices {
+            let path = path_join(path_dirname(choice.file), choice.path)
+            let duplicate = false
+            for earlier in seen {
+                if path_key_eq(path, earlier) == 1 { duplicate = true }
+            }
+            if duplicate { continue }
+            push(seen, path)
+            out_line(e, "section .text")
+            emit_runtime(e, asm_source_with_variant_names(ast, path))
+        }
+    }
+    ret 0
+}
+
+fun emit_program(e: EmitterState, ast: IrProgram): i64 {
+    # Avoid repeated capacity doubling for multi-MB compiler assemblies.
+    # This is only a capacity estimate: normal push/extend still grow safely.
+    if e.structured == 0 && e.out_buf.len == 0 && ast.funcs.len > 0 {
+        let reserve = list_fill(ast.funcs.len * 4096, u8(0))
+        reserve.len = 0
+        e.out_buf = reserve
+    }
+    e.cpu_dispatch_used = 0
+    for fn in ast.funcs {
+        for ch in fn.asm_choices {
+            if ch.feature.len > 0 { e.cpu_dispatch_used = 1 }
+        }
+    }
+    e.externs = ast.externs
+    e.enums = ast.enums
+    e.closures = ast.closures
+    compute_struct_layouts(e, ast)
+    add_func_infos(e, ast)
+    collect_program_strings(e, ast)
+    out_line(e, "global _start")
+    let extern_i = 0
+    for extern_i < ast.externs.len {
+        let duplicate = false
+        for earlier in 0..extern_i {
+            if ast.externs.data[earlier].name == ast.externs.data[extern_i].name {
+                duplicate = true
+                break
+            }
+        }
+        if !duplicate && text_starts_with(ast.externs.data[extern_i].library, "asm:") == 0 {
+            out_line(e, "extern " + ast.externs.data[extern_i].name)
+        }
+        extern_i = extern_i + 1
+    }
+    out_line(e, "default rel")
+    out_nl(e)
+    out_line(e, "section .data")
+    out_line(e, "_argv:")
+    out_line(e, "    dq 0")
+    if e.cpu_dispatch_used == 1 {
+        out_line(e, "_dp_cpu_features:")
+        out_line(e, "    dq 0")
+    }
+    let i = 0
+    for i < e.strings.len {
+        let lit = e.strings.data[i]
+        emit_label_id(e, "_str_", lit.id)
+        out_s(e, "    db ")
+        emit_string_bytes(e, lit.text)
+        emit_label_id(e, "_str_obj_", lit.id)
+        out_s(e, "    dq _str_")
+        out_i(e, lit.id)
+        out_nl(e)
+        out_s(e, "    dq ")
+        out_i(e, lit.text.len)
+        out_nl(e)
+        i = i + 1
+    }
+    emit_label(e, "$dp$dce$data_end")
+    out_nl(e)
+    out_line(e, "section .text")
+    out_nl(e)
+    i = 0
+    for i < ast.funcs.len {
+        if ast.funcs.data[i].is_ignored_main == 0 {
+            emit_fn_def(e, ast.funcs.data[i])
+        }
+        i = i + 1
+    }
+    i = 0
+    for i < ast.closures.len {
+        emit_closure_fn(e, ast.closures.data[i])
+        i = i + 1
+    }
+    emit_label(e, "$dp$dce$text_end")
+    emit_eq_helpers(e, ast)
+    emit_hash_helpers(e)
+    emit_runtime_helpers(e)
+    emit_asm_sources(e, ast)
+    if e.structured == 1 && e.asm_line.len > 0 {
+        asm_program_line(e.asm_program, __str_new(e.asm_line.data, e.asm_line.len))
+        e.asm_line.len = 0
+    }
+    if e.out_path.len > 0 {
+        let written = __fs_write_file(e.out_path, e.out_buf)
+        if written != e.out_buf.len {
+            codegen_error("failed to write assembly output: " + e.out_path)
+        }
+    }
+    ret 0
+}

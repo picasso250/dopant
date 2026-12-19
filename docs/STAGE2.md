@@ -1,10 +1,10 @@
 # Experimental direct source bootstrap
 
-The only native compiler implementation is `src/*.qi` + `runtime/*`.
+The only native compiler implementation is `src/*.dp` + `runtime/*`.
 `bootstrap/seed.py` translates the compiler subset into temporary Python
 code and executes the same parser, typechecker, code generator, assembler
-and linker. It is not an alternative public Qi compiler. Imported JSON
-and Git fetch code is compiled into native Qi normally but is not executed
+and linker. It is not an alternative public Dopant compiler. Imported JSON
+and Git fetch code is compiled into native Dopant normally but is not executed
 by the Python seed; the bootstrap source tree must have no dependency
 manifest. The translator must evolve when the compiler itself starts using
 new syntax. The seed supports unit-only enum declarations, qualified unit variants, and matching them (including unit-variant alternatives); payload enums remain outside its supported subset. The seed implements only the subset used by live compiler sources.

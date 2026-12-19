@@ -15,7 +15,7 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parents[1]
 ROOT = TESTS.parent
 sys.path.insert(0, str(TESTS))
-import qi_runner
+import dopant_runner
 
 
 GC_STRESS_SRC = """type Cycle {
@@ -549,7 +549,7 @@ def measure_peak_rss_windows(exe: Path, cwd: Path) -> tuple[int, str, int]:
 
 
 def main() -> int:
-    compiler = qi_runner.compiler_path()
+    compiler = dopant_runner.compiler_path()
     is_linux = sys.platform.startswith("linux")
     cross_target = "windows" if is_linux else "linux"
     cross_magic = b"MZ" if is_linux else b"\x7fELF"
@@ -558,11 +558,11 @@ def main() -> int:
         work = Path(tmp)
 
         # 1. Dual-OS GC stress test: 180+ MiB churn with cyclic roots, slices, and maps
-        (work / "gc_stress.qi").write_text(GC_STRESS_SRC, encoding="utf-8", newline="\n")
+        (work / "gc_stress.dp").write_text(GC_STRESS_SRC, encoding="utf-8", newline="\n")
         gc_exe = work / ("gc_stress" if is_linux else "gc_stress.exe")
-        res = run_qi(compiler, work, "build", "-o", str(gc_exe), "gc_stress.qi")
+        res = run_qi(compiler, work, "build", "-o", str(gc_exe), "gc_stress.dp")
         if res.returncode != 0:
-            print(f"  FAIL  gc_stress.qi failed to build:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  gc_stress.dp failed to build:\n{res.stdout}\n{res.stderr}")
             return 1
         if is_linux:
             run_res = subprocess.run([str(gc_exe)], cwd=work, capture_output=True, text=True, timeout=30)
@@ -576,7 +576,7 @@ def main() -> int:
             print(f"  FAIL  GC peak working set too high: {peak / (1024*1024):.2f} MiB")
             return 1
         gc_cross = work / "gc_cross"
-        res = run_qi(compiler, work, "build", "--target", cross_target, "-o", str(gc_cross), "gc_stress.qi")
+        res = run_qi(compiler, work, "build", "--target", cross_target, "-o", str(gc_cross), "gc_stress.dp")
         if res.returncode != 0 or not gc_cross.read_bytes().startswith(cross_magic):
             print(f"  FAIL  gc_stress cross-compile ({cross_target}) failed:\n{res.stdout}")
             return 1
@@ -584,18 +584,18 @@ def main() -> int:
         print(f"  PASS  GC reclaimed 180+ MiB churn (cyclic roots/slices/map intact{peak_note}) + {cross_target} ELF/PE")
 
         # 2. Builtin map[K, V] runtime tests (str, i64, u8, recursive enum keys, rehash, del, keys)
-        (work / "map_tests.qi").write_text(MAP_TESTS_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "test", "map_tests.qi")
+        (work / "map_tests.dp").write_text(MAP_TESTS_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "test", "map_tests.dp")
         if res.returncode != 0 or "3 passed, 0 failed" not in res.stdout:
-            print(f"  FAIL  map_tests.qi failed:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  map_tests.dp failed:\n{res.stdout}\n{res.stderr}")
             return 1
         print("  PASS  map[K, V] verified str/i64/u8/recursive-enum keys, rehash, tombstone purge, and keys()")
 
         # 3. Map compile-time diagnostics: mutable struct/list key E0316, untyped {} E0403, map==map E0313, unknown method E0311
-        (work / "map_err.qi").write_text(MAP_ERRORS_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "--error-format=json", "map_err.qi")
+        (work / "map_err.dp").write_text(MAP_ERRORS_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "--error-format=json", "map_err.dp")
         if res.returncode == 0:
-            print("  FAIL  map_err.qi unexpectedly passed check")
+            print("  FAIL  map_err.dp unexpectedly passed check")
             return 1
         diags = json.loads(res.stdout)
         codes = [d["code"] for d in diags]
@@ -611,27 +611,27 @@ def main() -> int:
         mathx_dir = app_dir / "mathx"
         geom_dir.mkdir(parents=True)
         mathx_dir.mkdir(parents=True)
-        (geom_dir / "point.qi").write_text(PKG_GEOM_POINT, encoding="utf-8", newline="\n")
-        (geom_dir / "shape.qi").write_text(PKG_GEOM_SHAPE, encoding="utf-8", newline="\n")
-        (mathx_dir / "mathx.qi").write_text(PKG_MATHX, encoding="utf-8", newline="\n")
-        (app_dir / "helper.qi").write_text(PKG_APP_HELPER, encoding="utf-8", newline="\n")
-        (app_dir / "main.qi").write_text(PKG_APP_MAIN, encoding="utf-8", newline="\n")
-        (app_dir / "app_test.qi").write_text(PKG_APP_TEST, encoding="utf-8", newline="\n")
+        (geom_dir / "point.dp").write_text(PKG_GEOM_POINT, encoding="utf-8", newline="\n")
+        (geom_dir / "shape.dp").write_text(PKG_GEOM_SHAPE, encoding="utf-8", newline="\n")
+        (mathx_dir / "mathx.dp").write_text(PKG_MATHX, encoding="utf-8", newline="\n")
+        (app_dir / "helper.dp").write_text(PKG_APP_HELPER, encoding="utf-8", newline="\n")
+        (app_dir / "main.dp").write_text(PKG_APP_MAIN, encoding="utf-8", newline="\n")
+        (app_dir / "app_test.dp").write_text(PKG_APP_TEST, encoding="utf-8", newline="\n")
 
         res = run_qi(compiler, work, "check", "app")
         if res.returncode != 0 or res.stdout.strip() != "OK":
-            print(f"  FAIL  qi check app failed:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  dopant check app failed:\n{res.stdout}\n{res.stderr}")
             return 1
 
         res = run_qi(compiler, work, "test", "app")
         if res.returncode != 0 or "1 passed, 0 failed" not in res.stdout:
-            print(f"  FAIL  qi test app failed:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  dopant test app failed:\n{res.stdout}\n{res.stderr}")
             return 1
 
         app_exe = work / ("pkg_app" if is_linux else "pkg_app.exe")
         res = run_qi(compiler, work, "build", "-o", str(app_exe), "app")
         if res.returncode != 0 or not app_exe.is_file():
-            print(f"  FAIL  qi build app failed:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  dopant build app failed:\n{res.stdout}\n{res.stderr}")
             return 1
         app_run = subprocess.run([str(app_exe)], cwd=work, capture_output=True, text=True, timeout=5)
         if app_run.returncode != 0 or app_run.stdout.strip() != "42":
@@ -646,25 +646,25 @@ def main() -> int:
         print(f"  PASS  Folder-as-Package check/test/build (42) + cross-package enum/map/methods + {cross_target} cross-build")
 
         # 5. Visibility checks (E0504): private function, type, method, enum
-        (app_dir / "vis_err.qi").write_text(PKG_VIS_ERR_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, app_dir, "check", "--error-format=json", "vis_err.qi")
+        (app_dir / "vis_err.dp").write_text(PKG_VIS_ERR_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, app_dir, "check", "--error-format=json", "vis_err.dp")
         if res.returncode == 0:
-            print("  FAIL  vis_err.qi unexpectedly passed visibility check")
+            print("  FAIL  vis_err.dp unexpectedly passed visibility check")
             return 1
         vis_diags = json.loads(res.stdout)
         vis_codes = [d["code"] for d in vis_diags]
         if vis_codes != ["E0504", "E0504", "E0504", "E0504"]:
             print(f"  FAIL  expected 4x E0504 visibility errors, got {vis_codes}\n{res.stdout}")
             return 1
-        res_txt = run_qi(compiler, app_dir, "check", "vis_err.qi")
+        res_txt = run_qi(compiler, app_dir, "check", "vis_err.dp")
         if "def: fun geom.scale_factor(): i64" not in res_txt.stdout:
             print(f"  FAIL  E0504 text diagnostic missing def: for private function:\n{res_txt.stdout}")
             return 1
         print("  PASS  visibility enforcement caught private fun/type/method/enum (4x E0504) with def: context")
 
         # 6. Import errors: duplicate alias (E0503), missing package dir (E0502), circular import (E0501)
-        (app_dir / "bad_imp.qi").write_text(PKG_BAD_IMPORTS_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, app_dir, "check", "--error-format=json", "bad_imp.qi")
+        (app_dir / "bad_imp.dp").write_text(PKG_BAD_IMPORTS_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, app_dir, "check", "--error-format=json", "bad_imp.dp")
         imp_codes = [d["code"] for d in json.loads(res.stdout)]
         if imp_codes != ["E0503", "E0502"]:
             print(f"  FAIL  bad_imp expected [E0503, E0502], got {imp_codes}\n{res.stdout}")
@@ -674,8 +674,8 @@ def main() -> int:
         cyc_b = work / "cyc_b"
         cyc_a.mkdir()
         cyc_b.mkdir()
-        (cyc_a / "a.qi").write_text('import "../cyc_b"\n\npub fun fa(): i64 {\n    ret cyc_b.fb()\n}\n', encoding="utf-8", newline="\n")
-        (cyc_b / "b.qi").write_text('import "../cyc_a"\n\npub fun fb(): i64 {\n    ret cyc_a.fa()\n}\n', encoding="utf-8", newline="\n")
+        (cyc_a / "a.dp").write_text('import "../cyc_b"\n\npub fun fa(): i64 {\n    ret cyc_b.fb()\n}\n', encoding="utf-8", newline="\n")
+        (cyc_b / "b.dp").write_text('import "../cyc_a"\n\npub fun fb(): i64 {\n    ret cyc_a.fa()\n}\n', encoding="utf-8", newline="\n")
         res = run_qi(compiler, work, "check", "--error-format=json", "cyc_a")
         cyc_diags = json.loads(res.stdout)
         if not any(d["code"] == "E0501" and "cyclic import" in d["message"] for d in cyc_diags):
@@ -684,21 +684,21 @@ def main() -> int:
         print("  PASS  import verifier caught duplicate alias (E0503), missing pkg (E0502), and cycle (E0501)")
 
         # 7. Regressions for the 15 M3 compiler bugs
-        (work / "regress_rt.qi").write_text(REGRESS_RT_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "test", "regress_rt.qi")
+        (work / "regress_rt.dp").write_text(REGRESS_RT_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "test", "regress_rt.dp")
         if res.returncode != 0 or "6 passed, 0 failed" not in res.stdout:
-            print(f"  FAIL  regress_rt.qi failed:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  regress_rt.dp failed:\n{res.stdout}\n{res.stderr}")
             return 1
         print("  PASS  match-binding map args, struct option==none, explicit u8 map/result conversions, exhaustive match, empty map arms, str.data reads")
 
-        (work / "regress_cmp.qi").write_text(REGRESS_CMP_SRC, encoding="utf-8", newline="\n")
-        if not expect_codes(compiler, work, "regress_cmp.qi", ["E0313"], "nested option[list] compare"):
+        (work / "regress_cmp.dp").write_text(REGRESS_CMP_SRC, encoding="utf-8", newline="\n")
+        if not expect_codes(compiler, work, "regress_cmp.dp", ["E0313"], "nested option[list] compare"):
             return 1
-        (work / "regress_mut.qi").write_text(REGRESS_MUT_SRC, encoding="utf-8", newline="\n")
-        if not expect_codes(compiler, work, "regress_mut.qi", ["E0317", "E0317", "E0317", "E0317", "E0317"], "map.len and str.data writes"):
+        (work / "regress_mut.dp").write_text(REGRESS_MUT_SRC, encoding="utf-8", newline="\n")
+        if not expect_codes(compiler, work, "regress_mut.dp", ["E0317", "E0317", "E0317", "E0317", "E0317"], "map.len and str.data writes"):
             return 1
-        (work / "regress_hash.qi").write_text(regress_hash_src(), encoding="utf-8", newline="\n")
-        if not expect_codes(compiler, work, "regress_hash.qi", ["E0316", "E0316"], "deep and new-list map keys"):
+        (work / "regress_hash.dp").write_text(regress_hash_src(), encoding="utf-8", newline="\n")
+        if not expect_codes(compiler, work, "regress_hash.dp", ["E0316", "E0316"], "deep and new-list map keys"):
             return 1
 
         utf_src = (
@@ -709,8 +709,8 @@ def main() -> int:
             '    let n = add("' + ("中" * 40) + '", 2)\n'
             "}\n"
         )
-        (work / "regress_utf8.qi").write_text(utf_src, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "regress_utf8.qi")
+        (work / "regress_utf8.dp").write_text(utf_src, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "regress_utf8.dp")
         if res.returncode == 0 or "at:" not in res.stdout:
             print(f"  FAIL  utf-8 diagnostic did not report an at: snippet:\n{res.stdout!r}")
             return 1
@@ -722,23 +722,23 @@ def main() -> int:
 
         scan_dir = work / "scan_qi"
         scan_dir.mkdir()
-        (scan_dir / "main.qi").write_text("fun main(): void {\n}\n", encoding="utf-8", newline="\n")
-        (scan_dir / "oops.qi").mkdir()
+        (scan_dir / "main.dp").write_text("fun main(): void {\n}\n", encoding="utf-8", newline="\n")
+        (scan_dir / "oops.dp").mkdir()
         res = run_qi(compiler, work, "check", "scan_qi")
         if res.returncode != 0 or res.stdout.strip() != "OK":
-            print(f"  FAIL  directory named oops.qi was treated as a source file:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  directory named oops.dp was treated as a source file:\n{res.stdout}\n{res.stderr}")
             return 1
-        print("  PASS  .qi directories are skipped while scanning a package")
+        print("  PASS  .dp directories are skipped while scanning a package")
 
         root_dir = work / "rootleak"
         sub_dir = root_dir / "a"
         sub_dir.mkdir(parents=True)
-        (root_dir / "main.qi").write_text(
+        (root_dir / "main.dp").write_text(
             'type Hidden {\n    x: i64\n}\n\ntype Root {\n    y: i64\n}\n\nimport "a"\n\nfun main(): void {\n}\n',
             encoding="utf-8",
             newline="\n",
         )
-        (sub_dir / "a.qi").write_text(REGRESS_SUB_SRC, encoding="utf-8", newline="\n")
+        (sub_dir / "a.dp").write_text(REGRESS_SUB_SRC, encoding="utf-8", newline="\n")
         res = run_qi(compiler, work, "check", "--error-format=json", "rootleak")
         if res.returncode == 0:
             print("  FAIL  subpackage saw root types without import")
@@ -752,9 +752,9 @@ def main() -> int:
         priv_dir = work / "privapp"
         priv_lib = priv_dir / "lib"
         priv_lib.mkdir(parents=True)
-        (priv_lib / "h.qi").write_text(REGRESS_PRIV_LIB, encoding="utf-8", newline="\n")
-        (priv_dir / "main.qi").write_text(REGRESS_PRIV_MAIN, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "--error-format=json", str(priv_dir / "main.qi"))
+        (priv_lib / "h.dp").write_text(REGRESS_PRIV_LIB, encoding="utf-8", newline="\n")
+        (priv_dir / "main.dp").write_text(REGRESS_PRIV_MAIN, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "--error-format=json", str(priv_dir / "main.dp"))
         if res.returncode == 0:
             print("  FAIL  private type/enum leaked across packages")
             return 1
@@ -762,8 +762,8 @@ def main() -> int:
         if priv_codes != ["E0504", "E0504"]:
             print(f"  FAIL  private leak expected [E0504, E0504], got {priv_codes}\n{res.stdout}")
             return 1
-        (priv_dir / "wild.qi").write_text(REGRESS_PRIV_WILD, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, priv_dir, "test", "wild.qi")
+        (priv_dir / "wild.dp").write_text(REGRESS_PRIV_WILD, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, priv_dir, "test", "wild.dp")
         if res.returncode != 0 or "1 passed, 0 failed" not in res.stdout:
             print(f"  FAIL  wildcard match on private enum failed:\n{res.stdout}\n{res.stderr}")
             return 1
@@ -772,9 +772,9 @@ def main() -> int:
         ext_dir = work / "extapp"
         ext_lib = ext_dir / "lib"
         ext_lib.mkdir(parents=True)
-        (ext_lib / "k.qi").write_text(REGRESS_EXT_LIB, encoding="utf-8", newline="\n")
-        (ext_dir / "leak.qi").write_text(REGRESS_EXT_LEAK, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "--error-format=json", str(ext_dir / "leak.qi"))
+        (ext_lib / "k.dp").write_text(REGRESS_EXT_LIB, encoding="utf-8", newline="\n")
+        (ext_dir / "leak.dp").write_text(REGRESS_EXT_LEAK, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "--error-format=json", str(ext_dir / "leak.dp"))
         if res.returncode == 0:
             print("  FAIL  non-pub extern leaked out of its package")
             return 1
@@ -782,8 +782,8 @@ def main() -> int:
         if ext_codes != ["E0311", "E0504"]:
             print(f"  FAIL  extern leak expected [E0311, E0504], got {ext_codes}\n{res.stdout}")
             return 1
-        (ext_dir / "ok.qi").write_text(REGRESS_EXT_OK, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", str(ext_dir / "ok.qi"))
+        (ext_dir / "ok.dp").write_text(REGRESS_EXT_OK, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", str(ext_dir / "ok.dp"))
         if res.returncode != 0 or res.stdout.strip() != "OK":
             print(f"  FAIL  pub extern was not visible as lib.GetTickCount:\n{res.stdout}\n{res.stderr}")
             return 1
@@ -792,10 +792,10 @@ def main() -> int:
         sym_dir = work / "symapp"
         sym_lib = sym_dir / "lib"
         sym_lib.mkdir(parents=True)
-        (sym_lib / "f.qi").write_text("pub fun f(): i64 {\n    ret 7\n}\n", encoding="utf-8", newline="\n")
-        (sym_dir / "main.qi").write_text(REGRESS_SYM_MAIN, encoding="utf-8", newline="\n")
+        (sym_lib / "f.dp").write_text("pub fun f(): i64 {\n    ret 7\n}\n", encoding="utf-8", newline="\n")
+        (sym_dir / "main.dp").write_text(REGRESS_SYM_MAIN, encoding="utf-8", newline="\n")
         sym_exe = work / ("symapp-bin" if is_linux else "symapp.exe")
-        res = run_qi(compiler, work, "build", "-o", str(sym_exe), str(sym_dir / "main.qi"))
+        res = run_qi(compiler, work, "build", "-o", str(sym_exe), str(sym_dir / "main.dp"))
         if res.returncode != 0:
             print(f"  FAIL  package symbol collided with fun _p1_f:\n{res.stdout}\n{res.stderr}")
             return 1
@@ -809,10 +809,10 @@ def main() -> int:
             case_dir = work / "caseapp"
             case_lib = case_dir / "Lib"
             case_lib.mkdir(parents=True)
-            (case_lib / "p.qi").write_text("pub type Point {\n    x: i64\n}\n", encoding="utf-8", newline="\n")
-            (case_dir / "main.qi").write_text(REGRESS_CASE_MAIN, encoding="utf-8", newline="\n")
+            (case_lib / "p.dp").write_text("pub type Point {\n    x: i64\n}\n", encoding="utf-8", newline="\n")
+            (case_dir / "main.dp").write_text(REGRESS_CASE_MAIN, encoding="utf-8", newline="\n")
             case_exe = work / "caseapp.exe"
-            res = run_qi(compiler, work, "build", "-o", str(case_exe), str(case_dir / "main.qi"))
+            res = run_qi(compiler, work, "build", "-o", str(case_exe), str(case_dir / "main.dp"))
             if res.returncode != 0:
                 print(f"  FAIL  Lib/lib imports were distinct packages:\n{res.stdout}\n{res.stderr}")
                 return 1

@@ -13,7 +13,7 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TESTS))
-from qi_runner import compiler_path  # noqa: E402
+from dopant_runner import compiler_path  # noqa: E402
 
 
 HERE = Path(__file__).resolve().parent
@@ -108,7 +108,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
         work = Path(directory)
         for target in ("windows", "linux"):
-            for source in (HERE / "features.qi", HERE / "stdio.qi", HERE / "panic_ok.qi", HERE / "panic_none.qi", HERE / "ensures_fail.qi"):
+            for source in (HERE / "features.dp", HERE / "stdio.dp", HERE / "panic_ok.dp", HERE / "panic_none.dp", HERE / "ensures_fail.dp"):
                 exe = work / f"{source.stem}-{target}"
                 if target == "windows":
                     exe = exe.with_suffix(".exe")
@@ -139,7 +139,7 @@ def main() -> None:
         assert proc.returncode == 1, proc.stdout
         assert b"CONTRACT" in proc.stdout
         assert b"reached" not in proc.stdout
-        path = work / "diag.qi"
+        path = work / "diag.dp"
         for source, expected in DIAGS:
             path.write_bytes(source.encode("utf-8"))
             proc = subprocess.run(
@@ -151,12 +151,12 @@ def main() -> None:
             assert proc.returncode == 1, (source, proc.returncode, proc.stdout, proc.stderr)
             codes = [item["code"] for item in json.loads(proc.stdout)]
             assert codes == expected, (source, codes, proc.stdout)
-        messy = work / "messy.qi"
+        messy = work / "messy.dp"
         messy.write_bytes(MESSY.encode("utf-8"))
         proc = subprocess.run([str(compiler), "fmt", "--stdout", str(messy)], capture_output=True, timeout=20)
         assert proc.returncode == 0, proc.stderr
         assert proc.stdout.decode("utf-8") == EXPECTED_FMT, proc.stdout.decode("utf-8")
-        once = work / "once.qi"
+        once = work / "once.dp"
         once.write_bytes(proc.stdout)
         proc2 = subprocess.run([str(compiler), "fmt", "--stdout", str(once)], capture_output=True, timeout=20)
         assert proc2.returncode == 0, proc2.stderr

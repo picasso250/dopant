@@ -8,5 +8,5 @@ qi-docs-*/
 .wrangler/
 
 # Offline external Qi package source cache (never commit downloaded repositories)
-.qi/pkg/
-.qi_run_*
+.dopant/pkg/
+.dopant_run_*

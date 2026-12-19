@@ -14,13 +14,13 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-COMPILER = ROOT / 'build' / ('qi.exe' if sys.platform.startswith('win') else 'qi')
+COMPILER = ROOT / 'build' / ('dopant.exe' if sys.platform.startswith('win') else 'dopant')
 HOST = 'windows' if sys.platform.startswith('win') else 'linux'
 EXAMPLES = [
-    ('native_smoke.qi', 'QI_M9_2_NATIVE_OK'),
-    ('native_vars.qi', 'QI_M9_2_VARS_OK'),
-    ('cross_pkg.qi', 'QI_M9_2_CROSS_OK'),
-    ('native_net.qi', 'QI_M9_2_NET_OK'),
+    ('native_smoke.dp', 'QI_M9_2_NATIVE_OK'),
+    ('native_vars.dp', 'QI_M9_2_VARS_OK'),
+    ('cross_pkg.dp', 'QI_M9_2_CROSS_OK'),
+    ('native_net.dp', 'QI_M9_2_NET_OK'),
 ]
 
 
@@ -32,7 +32,7 @@ def qi(*args: str, success: bool = True) -> subprocess.CompletedProcess[str]:
 
 
 def negative(work: Path, source: str, code: str) -> None:
-    path = work / 'invalid.qi'
+    path = work / 'invalid.dp'
     path.write_text(source, encoding='utf8')
     result = qi('check', '--error-format=json', path, success=False)
     codes = [item['code'] for item in json.loads(result.stdout)]
@@ -40,7 +40,7 @@ def negative(work: Path, source: str, code: str) -> None:
 
 
 def execute(work: Path, name: str, source: str, expect: str) -> None:
-    file = work / (name + '.qi')
+    file = work / (name + '.dp')
     file.write_text(source, encoding='utf8')
     image = work / (name + ('.exe' if HOST == 'windows' else ''))
     qi('build', '-o', image, file)
@@ -93,10 +93,10 @@ fun main(): void {
         private_dir.mkdir()
         pkg_dir = private_dir / 'lib'
         pkg_dir.mkdir()
-        (pkg_dir / 'lib.qi').write_text('''enum Secret { Hidden(i64) }
+        (pkg_dir / 'lib.dp').write_text('''enum Secret { Hidden(i64) }
 pub fun sample(): !i64 { err Secret.Hidden(42) }
 ''', encoding='utf8')
-        (private_dir / 'main.qi').write_text('''import "lib"
+        (private_dir / 'main.dp').write_text('''import "lib"
 fun main(): void {
     match lib.sample() {
         ok(_) => panic("bad")
@@ -105,7 +105,7 @@ fun main(): void {
     println("PRIVATE_OK")
 }
 ''', encoding='utf8')
-        file = private_dir / 'main.qi'
+        file = private_dir / 'main.dp'
         image = work / ('private.exe' if HOST == 'windows' else 'private')
         qi('build', '-o', image, file)
         result = subprocess.run([str(image)], cwd=ROOT, capture_output=True,

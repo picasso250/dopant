@@ -7,7 +7,7 @@ import tempfile
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-QI = Path(os.environ["QI_TEST_COMPILER"])
+QI = Path(os.environ["DOPANT_TEST_COMPILER"])
 HERE = Path(__file__).resolve().parent
 HOST = "linux" if sys.platform.startswith("linux") else "windows"
 
@@ -33,9 +33,9 @@ def oracle():
 def main():
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as tmp:
         tmp=Path(tmp)
-        source=tmp/"oracle.qi"
+        source=tmp/"oracle.dp"
         source.write_text(oracle(),encoding="utf8")
-        for src,marker in [(HERE/"main.qi",b"QI_UNSIGNED_OK"),(source,b"QI_UINT_ORACLE_OK")]:
+        for src,marker in [(HERE/"main.dp",b"QI_UNSIGNED_OK"),(source,b"QI_UINT_ORACLE_OK")]:
             for target in ("windows","linux"):
                 exe=tmp/(src.stem+(".exe" if target=="windows" else "-linux"))
                 p=run("build","--target",target,"-o",exe,src)
@@ -43,7 +43,7 @@ def main():
                 if target==HOST:
                     p=subprocess.run([str(exe)],cwd=ROOT,capture_output=True,timeout=30)
                     assert p.returncode==0 and p.stdout.strip()==marker,(p.returncode,p.stdout,p.stderr)
-        bad=tmp/"bad.qi"
+        bad=tmp/"bad.dp"
         for source in [
             "let x: u16 = 65536",
             "let x: u32 = 4294967296",

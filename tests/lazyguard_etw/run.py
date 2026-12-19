@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = Path(os.environ["QI_TEST_COMPILER"])
+COMPILER = Path(os.environ["DOPANT_TEST_COMPILER"])
 EXPERIMENT = ROOT / "experiments" / "lazyguard_etw"
 
 # Frozen independent x64 Windows header oracle (layout.c), not generated
@@ -41,7 +41,7 @@ def main():
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as directory:
         folder = Path(directory)
         exe = folder/"listener.exe"
-        checked(COMPILER,"build","--target","windows","-o",exe,EXPERIMENT/"listener.qi")
+        checked(COMPILER,"build","--target","windows","-o",exe,EXPERIMENT/"listener.dp")
         assert exe.read_bytes()[:2] == b"MZ"
         if sys.platform != "win32":
             print("PASS LazyGuard ETW Windows cross-build; native decoder and ABI execution require Windows")

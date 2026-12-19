@@ -68,7 +68,7 @@ the actual outcome. A failed call can have written all or some bytes.
 No transactional rollback. Filesystem errors propagate with their
 original type. An absent key is none, not an error.
 
-Compaction exclusively creates `<filename>.qi-kv-compact`, writes verified
+Compaction exclusively creates `<filename>.dopant-kv-compact`, writes verified
 live records, then replaces the original using same-filesystem rename.
 The original is unchanged until rename. Both handles are closed before
 rename; the replacement is reopened and the index switched only after
@@ -86,13 +86,13 @@ multi-record transactions, locks, concurrent writers, encryption,
 snapshots or replication. Reads and writes reuse the persistent descriptor; no per-record open/close.
 This is a correctness-first prototype, not a SQLite replacement.
 
-Tests: `python tests/kv/run.py` with QI_TEST_COMPILER set to the built
+Tests: `python tests/kv/run.py` with DOPANT_TEST_COMPILER set to the built
 compiler; also included in the full suite and Linux QEMU guest.
 
 
 For a repeatable, non-durability benchmark from the repo root:
 ```
-qi build -o build/kv-bench.exe tests/kv/bench.qi
+dopant build -o build/kv-bench.exe tests/kv/bench.dp
 build/kv-bench.exe
 ```
 It writes 10,000 1 KiB values over 1,000 keys, reopens, verifies 1,000

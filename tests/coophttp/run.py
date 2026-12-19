@@ -8,4 +8,4 @@ from run import main as run_contract
 
 
 if __name__ == "__main__":
-    run_contract(ROOT / "examples" / "http_coop_callback.qi")
+    run_contract(ROOT / "examples" / "http_coop_callback.dp")

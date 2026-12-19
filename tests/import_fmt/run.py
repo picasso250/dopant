@@ -11,8 +11,8 @@ import tempfile
 
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT = ROOT / "build" / ("qi" if sys.platform.startswith("linux") else "qi.exe")
-COMPILER = Path(os.environ.get("QI_TEST_COMPILER", str(DEFAULT))).resolve()
+DEFAULT = ROOT / "build" / ("dopant" if sys.platform.startswith("linux") else "dopant.exe")
+COMPILER = Path(os.environ.get("DOPANT_TEST_COMPILER", str(DEFAULT))).resolve()
 
 
 def qi(work: Path, *args: str) -> subprocess.CompletedProcess[str]:
@@ -43,7 +43,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="qi-import-fmt-") as tmp:
         work = Path(tmp)
         (work / "lib" / "widget").mkdir(parents=True)
-        (work / "lib" / "widget" / "widget.qi").write_text(
+        (work / "lib" / "widget" / "widget.dp").write_text(
             "pub fun answer(): i64 { ret 7 }\n", encoding="utf-8"
         )
 
@@ -54,7 +54,7 @@ def main() -> None:
             "}\n\n"
             'import "lib/widget" # dependency discovered late\n'
         )
-        source = work / "app.qi"
+        source = work / "app.dp"
         source.write_text(before, encoding="utf-8")
         checked = qi(work, "check", source.name)
         expect(checked.returncode == 0, "late import compiles", checked.stdout + checked.stderr)

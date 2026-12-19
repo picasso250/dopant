@@ -15,7 +15,7 @@ from threading import Thread
 from time import perf_counter
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = ROOT / "build" / ("qi.exe" if os.name == "nt" else "qi")
+COMPILER = ROOT / "build" / ("dopant.exe" if os.name == "nt" else "dopant")
 NATIVE_TARGET = "windows" if os.name == "nt" else "linux"
 
 
@@ -55,7 +55,7 @@ def main():
         path = Path(temp)
         for target in ("windows", "linux"):
             suffix = ".exe" if target == "windows" else ""
-            build(target, ROOT / "examples" / "blocking_child.qi", path / ("child-" + target + suffix))
+            build(target, ROOT / "examples" / "blocking_child.dp", path / ("child-" + target + suffix))
             build(target, ROOT / "examples" / "blocking_handler", path / ("server-" + target + suffix))
         suffix = ".exe" if NATIVE_TARGET == "windows" else ""
         server = path / ("server-" + NATIVE_TARGET + suffix)

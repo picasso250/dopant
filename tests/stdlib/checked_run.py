@@ -6,8 +6,8 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = ROOT / 'build' / ('qi.exe' if sys.platform.startswith('win') else 'qi')
-SOURCE = Path(__file__).with_name('checked_fs.qi')
+COMPILER = ROOT / 'build' / ('dopant.exe' if sys.platform.startswith('win') else 'dopant')
+SOURCE = Path(__file__).with_name('checked_fs.dp')
 HOST = 'windows' if sys.platform.startswith('win') else 'linux'
 
 

@@ -1,0 +1,5 @@
+# Internal fetch transport: do not add network or subprocess APIs to Qi's
+# frozen compiler core. Git is a required external executable for dopant fetch.
+pub fun run(arguments: list[str]): i64 {
+    ret git_native(arguments)
+}

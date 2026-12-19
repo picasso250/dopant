@@ -12,13 +12,13 @@ def main() -> None:
             folder = Path(td) / task
             prepare(task, folder)
             assert 'vectors' not in (folder / 'TASK.md').read_text('utf8')
-            assert not (folder / 'main.qi').exists()
-            (folder / 'main.qi').write_bytes((HERE / 'references' / (task + '.qi')).read_bytes())
+            assert not (folder / 'main.dp').exists()
+            (folder / 'main.dp').write_bytes((HERE / 'references' / (task + '.dp')).read_bytes())
             result = grade(folder, execute=True, persist=False)
             assert result['correct'] and result['passed'] == result['total_vectors'] >= 3, (task, result)
             print(f'PASS cold-agent judge: reference {task}, {result["passed"]} input/output vectors')
         folder = Path(td) / 'rle_ascii'
-        (folder / 'main.qi').write_text('fun main(): void { println("always wrong") }\n', 'utf8')
+        (folder / 'main.dp').write_text('fun main(): void { println("always wrong") }\n', 'utf8')
         bad = grade(folder, execute=True, persist=False)
         assert bad['compile_ok'] and not bad['correct'] and bad['passed'] == 0
         print('PASS cold-agent judge: deliberately wrong program rejected')

@@ -1,0 +1,39 @@
+# Cross-module end-to-end tests: consume std/math the way an application does.
+# Run with `dopant test std/math/e2e`.
+import "std/math"
+
+test "imported constants and classification work from another module" {
+    assert(math.pi > 3.1415926 && math.pi < 3.1415927)
+    assert(math.e > 2.7182818 && math.e < 2.7182819)
+    assert(math.is_nan(math.sqrt(-1.0)))
+    assert(math.is_inf(math.sqrt(1.0 / 0.0)))
+    assert(!math.is_nan(math.sqrt(2.0)))
+}
+
+test "imported rounding, abs and comparison helpers behave as documented" {
+    assert(math.abs(-2.5) == 2.5)
+    assert(math.trunc(-2.5) == -2.0)
+    assert(math.floor(-2.5) == -3.0)
+    assert(math.ceil(-2.5) == -2.0)
+    assert(math.min(3.0, 7.0) == 3.0)
+    assert(math.max(3.0, 7.0) == 7.0)
+
+    let nan = f64_from_bits(0x7FF8000000000001)
+    assert(math.min(nan, 7.0) == 7.0)
+    assert(math.max(nan, 7.0) == 7.0)
+}
+
+test "imported sqrt works across the f64 range" {
+    assert(math.sqrt(4.0) == 2.0)
+    assert(math.sqrt(0.0) == 0.0)
+    assert(f64_bits(math.sqrt(-0.0)) == f64_bits(-0.0))
+    assert(math.sqrt(1e300) > 1e149 && math.sqrt(1e300) < 1e151)
+    assert(math.sqrt(5e-324) > 0.0)
+    assert(f64_bits(math.sqrt(2.0)) == 0x3FF6A09E667F3BCD)
+
+    # Round-trip on a range of perfect squares.
+    for i in 1..201 {
+        let n = f64(i)
+        assert(math.sqrt(n * n) == n)
+    }
+}

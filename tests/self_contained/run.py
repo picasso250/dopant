@@ -11,7 +11,7 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parents[1]
 ROOT = TESTS.parent
 sys.path.insert(0, str(TESTS))
-import qi_runner
+import dopant_runner
 
 
 PROGRAM = """fun main(): void {
@@ -43,16 +43,16 @@ def main() -> int:
     cross_magic = b"MZ" if is_linux else b"\x7fELF"
     with tempfile.TemporaryDirectory() as temp:
         isolated = Path(temp)
-        compiler = isolated / ("qi" if is_linux else "qi.exe")
-        shutil.copy2(qi_runner.compiler_path(), compiler)
+        compiler = isolated / ("dopant" if is_linux else "dopant.exe")
+        shutil.copy2(dopant_runner.compiler_path(), compiler)
 
         source_dir = isolated / "src"
         source_dir.mkdir()
-        (source_dir / "main.qi").write_text(PROGRAM, encoding="utf-8")
-        shutil.copy2(ROOT / "src" / "codegen.qi", source_dir / "asset.bin")
+        (source_dir / "main.dp").write_text(PROGRAM, encoding="utf-8")
+        shutil.copy2(ROOT / "src" / "codegen.dp", source_dir / "asset.bin")
 
         # Default compile produces a.exe (Windows) / a.out (Linux) without leaving a.asm behind.
-        result = compile_program(compiler, isolated, "src/main.qi")
+        result = compile_program(compiler, isolated, "src/main.dp")
         if result.returncode != 0:
             print(f"  FAIL  isolated compiler failed:\n{result.stdout}\n{result.stderr[-1000:]}")
             return 1
@@ -73,7 +73,7 @@ def main() -> int:
 
         # Cross-target compilation produces valid binary header for the other OS.
         cross_out = isolated / "cross_bin"
-        result = compile_program(compiler, isolated, "--target", cross_target, "-o", str(cross_out), "src/main.qi")
+        result = compile_program(compiler, isolated, "--target", cross_target, "-o", str(cross_out), "src/main.dp")
         if result.returncode != 0 or not cross_out.is_file():
             print(f"  FAIL  --target {cross_target} failed:\n{result.stdout}\n{result.stderr[-1000:]}")
             return 1
@@ -84,7 +84,7 @@ def main() -> int:
         # Optional --asm dumps the generated assembly text.
         custom = isolated / ("custom" if is_linux else "custom.exe")
         asm_out = isolated / "custom.asm"
-        result = compile_program(compiler, isolated, "-o", str(custom), "--asm", str(asm_out), "src/main.qi")
+        result = compile_program(compiler, isolated, "-o", str(custom), "--asm", str(asm_out), "src/main.dp")
         if result.returncode != 0 or not custom.is_file() or not asm_out.is_file():
             print("  FAIL  -o / --asm did not produce the requested outputs")
             return 1
@@ -100,38 +100,38 @@ def main() -> int:
                 return 1
 
         # Legacy os.* calls without a receiver declaration must still be rejected.
-        (source_dir / "deprecated_os.qi").write_text(
+        (source_dir / "deprecated_os.dp").write_text(
             "fun main(): void {\n    os.Sleep(1)\n}\n", encoding="utf-8"
         )
-        result = compile_program(compiler, isolated, "src/deprecated_os.qi")
+        result = compile_program(compiler, isolated, "src/deprecated_os.dp")
         if result.returncode == 0 or "undefined variable 'os'" not in result.stdout:
             print(f"  FAIL  legacy os.* call was accepted or rejected incorrectly: {result.stdout}")
             return 1
 
         # A missing embed must be an error, not silently become an empty byte array.
-        (source_dir / "missing_embed.qi").write_text(
+        (source_dir / "missing_embed.dp").write_text(
             """fun main(): void {
     let content = embed("qi-missing-embed-never-create.bin")
 }
 """,
             encoding="utf-8",
         )
-        result = compile_program(compiler, isolated, "src/missing_embed.qi")
+        result = compile_program(compiler, isolated, "src/missing_embed.dp")
         if result.returncode == 0 or "embed file not found: qi-missing-embed-never-create.bin" not in result.stdout:
             print(f"  FAIL  missing embed was not rejected: {result.stdout} {result.stderr}")
             return 1
 
         # Invalid extend() argument types and arity must be rejected.
         bad_extends = (
-            ("bad_extend_dst_str.qi", 'fun main(): void {\n    extend("dst", "src")\n}\n'),
-            ("bad_extend_dst_i64.qi", 'fun main(): void {\n    let a: list[i64] = []\n    extend(a, "src")\n}\n'),
-            ("bad_extend_src_i64.qi", 'fun main(): void {\n    let a: list[u8] = []\n    let b: list[i64] = []\n    extend(a, b)\n}\n'),
-            ("bad_extend_arity.qi", 'fun main(): void {\n    let a: list[u8] = []\n    extend(a)\n}\n'),
+            ("bad_extend_dst_str.dp", 'fun main(): void {\n    extend("dst", "src")\n}\n'),
+            ("bad_extend_dst_i64.dp", 'fun main(): void {\n    let a: list[i64] = []\n    extend(a, "src")\n}\n'),
+            ("bad_extend_src_i64.dp", 'fun main(): void {\n    let a: list[u8] = []\n    let b: list[i64] = []\n    extend(a, b)\n}\n'),
+            ("bad_extend_arity.dp", 'fun main(): void {\n    let a: list[u8] = []\n    extend(a)\n}\n'),
         )
         for fname, src_text in bad_extends:
             (source_dir / fname).write_text(src_text, encoding="utf-8")
             result = compile_program(compiler, isolated, f"src/{fname}")
-            expected = "extend expects two arguments" if fname == "bad_extend_arity.qi" else "extend requires matching element types"
+            expected = "extend expects two arguments" if fname == "bad_extend_arity.dp" else "extend requires matching element types"
             if result.returncode == 0 or "E0312" not in result.stdout or expected not in result.stdout:
                 print(f"  FAIL  {fname} was not rejected: {result.stdout} {result.stderr}")
                 return 1

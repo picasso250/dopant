@@ -1,0 +1,113 @@
+import "../../lib/kv"
+import "std/fs"
+import "std/os"
+
+fun expected(db: kv.DB, key: str, want: option[str]): !void {
+    let got = kv.get(db, key)?
+    let actual: option[str] = match got {
+        some(v) => some(str(view(v)))
+        none => none
+    }
+    assert(actual == want)
+    ret
+}
+
+fun run(file: str): !void {
+    let db = kv.open(file)?
+    expected(db, "missing", none)?
+    kv.put(db, "", view(""))?
+    kv.put(db, "中文", view("first"))?
+    let key = str(view([0, 255, 128]))
+    let buf: list[u8] = [1, 2, 0, 255, 5]
+    kv.put(db, key, buf[1..4])?
+    buf[1] = u8(77)
+    expected(db, key, some(str(view([2, 0, 255]))))?
+    kv.put(db, "中文", view("second"))?
+    kv.put(db, "gone", view("old"))?
+    assert(kv.del(db, "gone")?)
+    assert(!(kv.del(db, "gone")?))
+    kv.close(db)?
+    let db2 = kv.open(file)?
+    expected(db2, "", some(""))?
+    expected(db2, "gone", none)?
+    expected(db2, "中文", some("second"))?
+    let before = fs.stat(file)?
+    let side = file + ".dopant-kv-compact"
+    let side_file = fs.open(side, fs.Mode.CreateNew)?
+    side_file.write(view("do not overwrite"))?
+    side_file.close()?
+    match kv.compact(db2) {
+        ok(_) => panic("overwrote existing sidecar")
+        err(e) => assert(e.as (fs.Error) == some(fs.Error.AlreadyExists))
+    }
+    assert(str(view(fs.read_all(side)?)) == "do not overwrite")
+    fs.remove(side)?
+    kv.compact(db2)?
+    let after = fs.stat(file)?
+    assert(after.size < before.size)
+    assert(!fs.exists(side))
+    expected(db2, key, some(str(view([2, 0, 255]))))?
+    kv.put(db2, "中文", view("third"))?
+    kv.sync(db2)?
+    # Append a prefix of the next record, as a killed writer might.
+    fs.append(file, view("QKR1"))?
+    match kv.get(db2, "中文") {
+        ok(_) => panic("stale handle")
+        err(e) => assert(e.as (kv.Error) == some(kv.Error.Changed))
+    }
+    kv.close(db2)?
+    let db3 = kv.open(file)?
+    expected(db3, "中文", some("third"))?
+    assert((fs.stat(file)?).size == after.size + 24 + bytes("中文").len + 5)
+    assert(kv.del(db3, "中文")?)
+    assert(kv.del(db3, key)?)
+    assert(kv.del(db3, "")?)
+    kv.compact(db3)?
+    assert((fs.stat(file)?).size == 8)
+    kv.close(db3)?
+    let db4 = kv.open(file)?
+    expected(db4, key, none)?
+    kv.close(db4)?
+    fs.remove(file)?
+    # Exercise native create/truncate and every crash cut of a complete record.
+    let prefix = kv.open(file)?
+    kv.put(prefix, "stable", view("before"))?
+    let baseline = fs.read_all(file)?
+    kv.put(prefix, "stable", view("after"))?
+    let whole = fs.read_all(file)?
+    kv.close(prefix)?
+    for cut in baseline.len..whole.len {
+        fs.write_all(file, whole[..cut])?
+        let reopened = kv.open(file)?
+        expected(reopened, "stable", some("before"))?
+        assert((fs.stat(file)?).size == baseline.len)
+        kv.close(reopened)?
+    }
+    fs.write_all(file, view(whole))?
+    let complete = kv.open(file)?
+    expected(complete, "stable", some("after"))?
+    let corrupt = fs.read_all(file)?
+    corrupt[corrupt.len - 1] ^= 1
+    fs.write_all(file, view(corrupt))?
+    match kv.get(complete, "stable") {
+        ok(_) => panic("CRC damaged read accepted")
+        err(e) => assert(e.as (kv.Error) == some(kv.Error.Corrupt(baseline.len)))
+    }
+    kv.close(complete)?
+    match kv.open(file) {
+        ok(_) => panic("CRC damaged open accepted")
+        err(e) => assert(e.as (kv.Error) == some(kv.Error.Corrupt(baseline.len)))
+    }
+    assert((fs.stat(file)?).size == whole.len)
+    fs.remove(file)?
+    ret
+}
+fun main(): void {
+    let dir = "build"
+    if !fs.is_dir(dir) { dir = "/" }
+    match run(dir + "/qi-kv-测试-" + str(os.pid())) {
+        ok(_) => {}
+        err(e) => panic(str(e))
+    }
+    println("QI_KV_OK")
+}

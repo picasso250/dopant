@@ -1,0 +1,33 @@
+import "app"
+import "std/fs" as filesystem
+import "std/os"
+
+fun choose(path: str, first: bool): !i64 {
+    if first { ret app.first(path) }
+    ret app.second(path)
+}
+
+fun main(): void {
+    let path = "build/m9-2-import.tmp"
+    if os.platform() == "linux" && !filesystem.exists("tests/m9_2/cross_pkg.dp") {
+        path = "/m9-2-import.tmp"
+    }
+    # The same structural error set regardless of function name or origin order.
+    match choose(path, true) {
+        ok(_) => panic("expected local error")
+        err(e) => {
+            assert(e.is(app.LocalError))
+            match e.as(app.LocalError) {
+                some(original) => assert(original == app.LocalError.Bad)
+                none => panic("missing cross-package error")
+            }
+        }
+    }
+    # Separate function with only one possible error type.
+    match app.save(path) {
+        ok(n) => assert(n == 1)
+        err(e) => panic("unexpected fs error: " + str(e))
+    }
+    filesystem.remove(path) ?? panic("remove failed")
+    println("QI_M9_2_CROSS_OK")
+}

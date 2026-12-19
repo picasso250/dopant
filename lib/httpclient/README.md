@@ -4,7 +4,7 @@ A synchronous, bounded native HTTP/HTTPS client for Windows x86-64.
 It uses the operating system's WinHTTP/Schannel DLLs, not curl, a child
 process, a third-party TLS library, or a Qi compiler extension.
 
-```qi
+```dopant
 import "lib/httpclient"
 
 fun main() {
@@ -21,7 +21,7 @@ fun main() {
 Use a relative import path from the calling source, or distribute this
 package alongside the application. For the in-repository example:
 ```powershell
-.\build\qi.exe build -o build\http_client.exe examples\http_client.qi
+.\build\dopant.exe build -o build\http_client.exe examples\http_client.dp
 .\build\http_client.exe https://api.deepseek.com/
 python tests/httpclient/run.py
 ```

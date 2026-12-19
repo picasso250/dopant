@@ -7,7 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-QI = Path(os.environ.get("QI_TEST_COMPILER", ROOT/"build"/("qi.exe" if os.name=="nt" else "qi")))
+QI = Path(os.environ.get("DOPANT_TEST_COMPILER", ROOT/"build"/("dopant.exe" if os.name=="nt" else "dopant")))
 
 def inspect(path):
     b = path.read_bytes()
@@ -70,7 +70,7 @@ def inspect(path):
 def main():
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as td:
         exe=Path(td)/"aslr.exe"
-        cmd=[str(QI),"build","--target","windows","-o",str(exe),str(HERE/"main.qi")]
+        cmd=[str(QI),"build","--target","windows","-o",str(exe),str(HERE/"main.dp")]
         subprocess.run(cmd,cwd=ROOT,check=True,timeout=60)
         preferred, count, pages, size=inspect(exe)
         original=exe.read_bytes()

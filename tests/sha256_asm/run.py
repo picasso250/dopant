@@ -14,7 +14,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-QI = Path(os.environ.get("QI_TEST_COMPILER", ROOT / "build" / ("qi.exe" if os.name == "nt" else "qi")))
+QI = Path(os.environ.get("DOPANT_TEST_COMPILER", ROOT / "build" / ("dopant.exe" if os.name == "nt" else "dopant")))
 
 def command(*args: object) -> str:
     p = subprocess.run([str(QI), *map(str, args)], cwd=ROOT,
@@ -38,7 +38,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="qi-shani-native-test-") as td:
         d = Path(td)
         testexe = d / ("encoding" + (".exe" if os.name == "nt" else ""))
-        command("build", "-o", testexe, HERE / "encoding.qi")
+        command("build", "-o", testexe, HERE / "encoding.dp")
         data = testexe.read_bytes()
         opcodes = bytes.fromhex(
             "f3 45 0f 6f 5b 20 "
@@ -57,7 +57,7 @@ def main() -> None:
         print("PASS SHA-NI native mnemonic -> reference opcode bytes (XMM8-11, SSSE3, SSE4.1, SHA)", flush=True)
 
         app = d / ("sha256" + (".exe" if os.name == "nt" else ""))
-        command("build", "--std-root", ROOT / "std", "-o", app, HERE / "shani_cli.qi")
+        command("build", "--std-root", ROOT / "std", "-o", app, HERE / "shani_cli.dp")
         file = d / "data.bin"
         rng = random.Random(20261206)
         sizes = [0, 1, 3, 7, 55, 56, 57, 63, 64, 65, 119, 120, 127, 128,
@@ -74,20 +74,20 @@ def main() -> None:
         print(f"PASS SHA-256 {len(sizes)} randomized/boundary vectors + million-'a' vector", flush=True)
 
         dispatch = d / ("dispatch" + (".exe" if os.name == "nt" else ""))
-        command("build", "-o", dispatch, HERE / "dispatch_smoke.qi")
+        command("build", "-o", dispatch, HERE / "dispatch_smoke.dp")
         p = subprocess.run([str(dispatch)], capture_output=True, text=True, timeout=30)
         assert p.returncode == 0 and "SHA_DISPATCH_PASS" in p.stdout, (p.stdout, p.stderr)
         print("PASS feature-selected SHA-NI with forced pure-Qi fallback", flush=True)
 
         elf = d / "sha256-linux"
         command("build", "--target", "linux", "--emit-only", "--std-root",
-                ROOT / "std", "-o", elf, HERE / "shani_cli.qi")
+                ROOT / "std", "-o", elf, HERE / "shani_cli.dp")
         assert elf.read_bytes().startswith(b"\x7fELF")
         print("PASS Linux ELF output", flush=True)
 
         def fails(name: str, asm_text: str, diagnostic: str) -> None:
             asmfile = d / (name + ".asm")
-            decl = d / (name + ".qi")
+            decl = d / (name + ".dp")
             asmfile.write_text(asm_text, encoding="utf-8")
             decl.write_text(f'asm "./{name}.asm" fun bad(): i64\n', encoding="utf-8")
             p = subprocess.run([str(QI), "check", str(decl)], cwd=ROOT, capture_output=True, text=True, timeout=15)

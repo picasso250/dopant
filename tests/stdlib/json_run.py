@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """std/encoding/json: unit tests, PE/ELF builds, a real CLI, and a Python diff.
 
-`json_cli.qi` is built for both targets and executed natively on the host. It
+`json_cli.dp` is built for both targets and executed natively on the host. It
 prints the parsed tree in a length-prefixed machine format, so every
 expectation here is byte-exact.
 
@@ -26,10 +26,10 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = ROOT / 'build' / ('qi.exe' if sys.platform.startswith('win') else 'qi')
+COMPILER = ROOT / 'build' / ('dopant.exe' if sys.platform.startswith('win') else 'dopant')
 HOST = 'windows' if sys.platform.startswith('win') else 'linux'
-UNIT = Path(__file__).with_name('json_unit.qi')
-CLI = Path(__file__).with_name('json_cli.qi')
+UNIT = Path(__file__).with_name('json_unit.dp')
+CLI = Path(__file__).with_name('json_cli.dp')
 
 # (name, text, expected compact output or None to take Python's rendering).
 VALID = (

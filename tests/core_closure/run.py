@@ -4,7 +4,7 @@ import sys
 import tempfile
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 ROOT=Path(__file__).resolve().parents[2]
 HERE=Path(__file__).resolve().parent
 
@@ -19,11 +19,11 @@ def main():
             return r
         for target in ("windows","linux"):
             exe=folder/("features.exe" if target=="windows" else "features")
-            qi("build","--target",target,"-o",exe,HERE/"features.qi")
+            qi("build","--target",target,"-o",exe,HERE/"features.dp")
             if target==host:
                 r=subprocess.run([str(exe)],capture_output=True,timeout=30,cwd=folder)
                 assert r.returncode==0 and r.stdout.strip()==b"QI_CORE_CLOSURE_OK",(r.returncode,r.stdout,r.stderr)
-        src=folder/"bad.qi"
+        src=folder/"bad.dp"
         prefix='fun main(): void {\n let xs = [1,2,3]\n let bs = bytes("abc")\n let v = view(bs)\n'
         for expr in ['let x = str(xs)','let x = str(bs)','let x = str(view(xs))','let x = str()','let x = pop(v)','let x = pop()','truncate(v,0)','truncate(xs,true)','truncate(xs)']:
             src.write_text(prefix+expr+"\n}\n",encoding="utf8")

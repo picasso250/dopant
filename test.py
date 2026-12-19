@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run Qi language regressions against an existing compiler (no bootstrap or metrics)."""
+"""Run Dopant language regressions against an existing compiler (no bootstrap or metrics)."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ import time
 
 
 ROOT = Path(__file__).resolve().parent
-COMPILER = ROOT / "build" / ("qi" if sys.platform.startswith("linux") else "qi.exe")
+COMPILER = ROOT / "build" / ("dopant" if sys.platform.startswith("linux") else "dopant.exe")
 CORE_SUITES = (
     "self_contained", "examples", "e2e", "assembler", "seed",
     "m1", "m2", "m3", "m4", "m5", "m5_2", "m5_3", "m6_1", "m6_2", "m8", "m9", "m9_2", "m10",
@@ -48,12 +48,12 @@ def qi_file_matches_host(path: Path, host: str) -> bool:
 
 
 def discover_pkg_test_dirs(host: str) -> list[str]:
-    """Find every src/, std/, or lib/ package containing native `qi test` cases for this host."""
+    """Find every src/, std/, or lib/ package containing native `dopant test` cases for this host."""
     dirs: set[str] = set()
     for base in (ROOT / "src", ROOT / "std", ROOT / "lib"):
         if not base.is_dir():
             continue
-        for qi in sorted(base.rglob("*.qi")):
+        for qi in sorted(base.rglob("*.dp")):
             if not qi_file_matches_host(qi, host):
                 continue
             if qi.stem.endswith("_test") or re.search(r'(?m)^test\s+"', qi.read_text(encoding="utf-8", errors="replace")):
@@ -105,12 +105,12 @@ def build_steps(
         if suite == "stdlib":
             if stress:
                 command.append("--stress")
-            step_env = dict(base_env, QI_STDLIB_JOBS=str(stdlib_jobs))
+            step_env = dict(base_env, DOPANT_STDLIB_JOBS=str(stdlib_jobs))
         steps.append((suite, f"self-hosted: {suite}", command, step_env))
         if suite == "deps":
             steps.append((
                 "deps/fetch",
-                "qi fetch: pinned Git integration",
+                "dopant fetch: pinned Git integration",
                 [sys.executable, str(ROOT / "tests" / "deps" / "fetch_run.py")],
                 base_env,
             ))
@@ -119,7 +119,7 @@ def build_steps(
         for pkg_dir in discover_pkg_test_dirs(host):
             steps.append((
                 f"pkg:{pkg_dir}",
-                f"qi test: {pkg_dir}",
+                f"dopant test: {pkg_dir}",
                 [str(COMPILER), "test", pkg_dir],
                 base_env,
             ))
@@ -204,7 +204,7 @@ def main() -> int:
         include_vm_protocol = True
 
     env = os.environ.copy()
-    env["QI_TEST_COMPILER"] = str(COMPILER)
+    env["DOPANT_TEST_COMPILER"] = str(COMPILER)
 
     workers = max(1, args.jobs)
     steps = build_steps(selected, args.stress, include_pkg_tests, include_vm_protocol, env, workers)
@@ -257,7 +257,7 @@ def main() -> int:
         if not ok:
             failed.append("dns/linux_vm")
         ok, dt = run_step_streaming(
-            "Linux VM qi run (QEMU)",
+            "Linux VM dopant run (QEMU)",
             [sys.executable, str(ROOT / "tests/run_cli/vm.py")], env=env,
         )
         timings.append(("run_cli/linux_vm", dt, ok))

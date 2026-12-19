@@ -1,0 +1,214 @@
+# Unit coverage for std/encoding/base64, run in-process with `dopant test`.
+import "std/encoding/base64"
+
+fun eq_bytes(a: list[u8], b: list[u8]): bool {
+    if a.len != b.len {
+        ret false
+    }
+    for i in 0..a.len {
+        if a[i] != b[i] {
+            ret false
+        }
+    }
+    ret true
+}
+
+fun show(a: list[u8]): str {
+    let out = ""
+    for b in a {
+        out += str(i64(b)) + " "
+    }
+    ret out
+}
+
+fun must_decode(text: str): list[u8] {
+    match base64.decode(text) {
+        ok(data) => ret data
+        err(e) => panic("unexpected decode error for " + text + ": " + error_text(e))
+    }
+}
+
+fun error_text(e: error): str {
+    let text = str(e)
+    match e.as (base64.Error) {
+        some(x) => { text = str(x) }
+        none => {}
+    }
+    ret text
+}
+
+fun error_of(text: str): base64.Error {
+    match base64.decode(text) {
+        ok(_) => panic("expected a decode error for: " + text)
+        err(e) => match e.as (base64.Error) {
+            some(x) => ret x
+            none => panic("error is not base64.Error: " + str(e))
+        }
+    }
+}
+
+test "rfc 4648 section 10 vectors" {
+    let plain: list[str] = ["", "f", "fo", "foo", "foob", "fooba", "foobar"]
+    let coded: list[str] = ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy"]
+    for i in 0..plain.len {
+        let got = base64.encode(view(plain[i]))
+        assert(got == coded[i], plain[i] + " encoded as " + got)
+        let back = must_decode(coded[i])
+        assert(eq_bytes(back, bytes(plain[i])), coded[i] + " decoded as " + show(back))
+    }
+}
+
+test "empty input is valid in both directions" {
+    let empty: list[u8] = []
+    assert(base64.encode(view(empty)) == "", "empty encode")
+    assert(must_decode("").len == 0, "empty decode")
+    assert(base64.encode(view("")) == "", "empty text encode")
+    assert((base64.decode_text("") ?? panic("empty text decode")) == "", "empty text decode")
+}
+
+test "padding depends on the tail length" {
+    assert(base64.encode(view("a")) == "YQ==", base64.encode(view("a")))
+    assert(base64.encode(view("ab")) == "YWI=", base64.encode(view("ab")))
+    assert(base64.encode(view("abc")) == "YWJj", base64.encode(view("abc")))
+    assert(base64.encode(view("abcd")) == "YWJjZA==", base64.encode(view("abcd")))
+    assert(base64.encode(view("abcde")) == "YWJjZGU=", base64.encode(view("abcde")))
+    assert(base64.encode(view("abcdef")) == "YWJjZGVm", base64.encode(view("abcdef")))
+}
+
+test "every byte value round trips" {
+    let data: list[u8] = []
+    for v in 0..256 {
+        push(data, u8(v))
+    }
+    let text = base64.encode(view(data))
+    assert(text.len == 344, "256 bytes pad to 344 characters: " + str(text.len))
+    let back = must_decode(text)
+    assert(eq_bytes(back, data), show(back))
+}
+
+test "nul and high bytes survive" {
+    let nuls: list[u8] = [u8(0), u8(0), u8(0)]
+    assert(base64.encode(view(nuls)) == "AAAA", base64.encode(view(nuls)))
+    assert(eq_bytes(must_decode("AAAA"), nuls), "three nuls")
+    let high: list[u8] = [u8(255), u8(255), u8(255)]
+    assert(base64.encode(view(high)) == "////", base64.encode(view(high)))
+    assert(eq_bytes(must_decode("////"), high), "three high bytes")
+    let mixed: list[u8] = [u8(0), u8(255), u8(128), u8(1)]
+    let text = base64.encode(view(mixed))
+    assert(eq_bytes(must_decode(text), mixed), text + " -> " + show(must_decode(text)))
+}
+
+test "a long payload round trips" {
+    let data: list[u8] = []
+    for i in 0..1000 {
+        push(data, u8((i * 37 + 11) % 256))
+    }
+    let text = base64.encode(view(data))
+    assert(text.len == 1336, "1000 bytes pad to 1336 characters: " + str(text.len))
+    let back = must_decode(text)
+    assert(eq_bytes(back, data), "1000 byte payload")
+}
+
+test "text helpers use utf-8 bytes" {
+    let text = "你好, base64"
+    let coded = "5L2g5aW9LCBiYXNlNjQ="
+    assert(base64.encode(view(text)) == coded, base64.encode(view(text)))
+    assert((base64.decode_text(coded) ?? panic("text decode")) == text, "text round trip")
+}
+
+test "invalid character reports its byte and offset" {
+    let e = error_of("Zg!=")
+    assert(str(e) == "invalid base64 character (byte 33) at offset 2", str(e))
+    assert(e.offset() == 2, str(e.offset()))
+    let space = error_of("AB C")
+    assert(str(space) == "invalid base64 character (byte 32) at offset 2", str(space))
+    assert(space.offset() == 2, str(space.offset()))
+}
+
+test "url-safe alphabet is rejected rather than guessed" {
+    let dash = error_of("-_==")
+    assert(str(dash) == "invalid base64 character (byte 45) at offset 0", str(dash))
+    let underscore = error_of("a_==")
+    assert(underscore.offset() == 1, str(underscore.offset()))
+}
+
+test "length must be a multiple of four" {
+    let e = error_of("Zg=")
+    assert(str(e) == "invalid base64 length 3", str(e))
+    assert(e.offset() == -1, "length errors carry no offset: " + str(e.offset()))
+    assert(error_of("Z").offset() == -1, "one character")
+    assert(error_of("Zg==Zg").offset() == -1, "seven characters")
+}
+
+test "unpadded input is rejected" {
+    assert(str(error_of("Zg")) == "invalid base64 length 2", str(error_of("Zg")))
+    assert(str(error_of("Zm9vYg")) == "invalid base64 length 6", str(error_of("Zm9vYg")))
+}
+
+test "padding must be a suffix" {
+    let inner = error_of("Zg==Zg==")
+    assert(str(inner) == "invalid base64 padding at offset 2", str(inner))
+    assert(inner.offset() == 2, str(inner.offset()))
+    let gap = error_of("Zg=A")
+    assert(str(gap) == "invalid base64 padding at offset 3", str(gap))
+    assert(gap.offset() == 3, str(gap.offset()))
+    let three = error_of("Z===")
+    assert(str(three) == "invalid base64 padding at offset 1", str(three))
+    assert(three.offset() == 1, str(three.offset()))
+    let four = error_of("====")
+    assert(str(four) == "invalid base64 padding at offset 0", str(four))
+}
+
+test "non-canonical trailing bits are rejected" {
+    let one = error_of("Zh==")
+    assert(str(one) == "non-zero trailing bits at offset 1", str(one))
+    assert(one.offset() == 1, str(one.offset()))
+    let two = error_of("Zm9=")
+    assert(str(two) == "non-zero trailing bits at offset 2", str(two))
+    assert(two.offset() == 2, str(two.offset()))
+    # The canonical spellings of the same bytes stay valid.
+    assert(eq_bytes(must_decode("Zg=="), bytes("f")), "Zg==")
+    assert(eq_bytes(must_decode("Zm8="), bytes("fo")), "Zm8=")
+}
+
+test "newlines are errors, not skipped" {
+    let e = error_of("Zg==\n")
+    assert(str(e) == "invalid base64 length 5", str(e))
+    let crlf = error_of("Zg==\r\n")
+    assert(str(crlf) == "invalid base64 length 6", str(crlf))
+    let embedded = error_of("Zg\n=")
+    assert(str(embedded) == "invalid base64 character (byte 10) at offset 2", str(embedded))
+}
+
+test "encode output always re-decodes to the same bytes" {
+    let cases: list[list[u8]] = [
+        [],
+        [u8(0)],
+        [u8(255)],
+        [u8(0), u8(0)],
+        [u8(1), u8(2)],
+        [u8(251), u8(255)],
+        [u8(0), u8(0), u8(0)],
+        [u8(255), u8(255), u8(255)],
+        [u8(0), u8(1), u8(2), u8(3), u8(4)],
+    ]
+    for want in cases {
+        let text = base64.encode(view(want))
+        assert(text.len % 4 == 0, "padded length: " + str(text.len))
+        let back = must_decode(text)
+        assert(eq_bytes(back, want), text + " -> " + show(back))
+    }
+}
+
+test "open error message invokes the payload formatter" {
+    match base64.decode("Zg!=") {
+        ok(_) => panic("accepted an invalid character")
+        err(e) => {
+            assert(str(e) == "invalid base64 character (byte 33) at offset 2", str(e))
+            match e.as (base64.Error) {
+                some(x) => assert(str(x) == "invalid base64 character (byte 33) at offset 2", str(x))
+                none => panic("base64.Error was erased")
+            }
+        }
+    }
+}

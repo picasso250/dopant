@@ -10,10 +10,10 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parents[1]
 ROOT = TESTS.parent
 sys.path.insert(0, str(TESTS))
-import qi_runner
+import dopant_runner
 
 IS_LINUX = sys.platform.startswith("linux")
-BUNDLE_SOURCE = ROOT / "build" / "tests" / "e2e_bundle.qi"
+BUNDLE_SOURCE = ROOT / "build" / "tests" / "e2e_bundle.dp"
 MAIN_PATTERN = re.compile(r"^fun main(?=\s*\()", re.MULTILINE)
 DECL_PATTERN = re.compile(r"^(?:fun|type)\s+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
 EXTERN_PATTERN = re.compile(r'^extern "[^"\n]+" fun [A-Za-z_][A-Za-z0-9_]*\([^\n]*\): [A-Za-z_][A-Za-z0-9_]*(?:\[\])?$', re.MULTILINE)
@@ -95,10 +95,10 @@ def write_bundle(cases: list[Path]) -> None:
 def compile_bundle(cases: list[Path]) -> Path:
     write_bundle(cases)
     relative = BUNDLE_SOURCE.relative_to(ROOT)
-    executable = qi_runner.output_path(BUNDLE_SOURCE)
+    executable = dopant_runner.output_path(BUNDLE_SOURCE)
     executable.parent.mkdir(parents=True, exist_ok=True)
     result = subprocess.run(
-        [str(qi_runner.compiler_path()), "-o", str(executable), str(relative)],
+        [str(dopant_runner.compiler_path()), "-o", str(executable), str(relative)],
         capture_output=True,
         text=True,
         cwd=ROOT,
@@ -112,7 +112,7 @@ def compile_bundle(cases: list[Path]) -> Path:
 
 
 def main() -> int:
-    all_cases = sorted((Path(__file__).parent / "pass").glob("*.qi"))
+    all_cases = sorted((Path(__file__).parent / "pass").glob("*.dp"))
     cases = [c for c in all_cases if not (IS_LINUX and has_windows_only_externs(c))]
     skipped = len(all_cases) - len(cases)
     try:
@@ -125,7 +125,7 @@ def main() -> int:
     print(f"Running {len(cases)} end-to-end tests via {executable.name} ({executable.stat().st_size} bytes)...\n")
     for source in cases:
         try:
-            ok, detail = qi_runner.run_compiled_case(
+            ok, detail = dopant_runner.run_compiled_case(
                 source,
                 executable,
                 (source.stem,),

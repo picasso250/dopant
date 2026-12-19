@@ -5,7 +5,7 @@
 ; bit 3: PCLMULQDQ (CPUID leaf 1 ECX bit 1).
 ; bit 4: AES + PCLMULQDQ + SSSE3 for bulk AES-GCM.
 ; Works with Qi's Windows-style internal ABI on both Windows and Linux.
-_qi_detect_cpu_features:
+_dp_detect_cpu_features:
     push rbx
     xor r11d, r11d
     xor eax, eax
@@ -64,6 +64,6 @@ _qi_detect_cpu_features:
     jne .done
     or r11d, 2
 .done:
-    mov [_qi_cpu_features], r11
+    mov [_dp_cpu_features], r11
     pop rbx
     ret

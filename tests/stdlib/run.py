@@ -12,7 +12,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
@@ -63,7 +63,7 @@ def run_script(label: str, script: Path, extra_args: list[str], timeout: int) ->
 
 
 def default_jobs() -> int:
-    env_val = os.environ.get("QI_STDLIB_JOBS")
+    env_val = os.environ.get("DOPANT_STDLIB_JOBS")
     if env_val:
         try:
             return max(1, int(env_val))
@@ -101,18 +101,18 @@ def main() -> None:
         ("gc", lambda: run_script("gc", HERE / "gc_run.py", [], 120)),
         ("flag", lambda: run_script("flag", HERE / "flag_run.py", [], 120)),
         ("smoke", lambda: run_build_and_smoke(
-            compiler, host, "smoke.qi", "stdlib", b"QI_STDLIB_PROTOTYPE_OK", check_magic=True,
+            compiler, host, "smoke.dp", "stdlib", b"QI_STDLIB_PROTOTYPE_OK", check_magic=True,
         )),
         ("io_stream", lambda: run_build_and_smoke(
-            compiler, host, "io_stream.qi", "io-stream", b"QI_IO_STREAM_OK",
+            compiler, host, "io_stream.dp", "io-stream", b"QI_IO_STREAM_OK",
             "PASS io: closure adapters, short reads/writes, bounds, errors, memory/file/TCP streams",
         )),
         ("fs_incremental", lambda: run_build_and_smoke(
-            compiler, host, "fs_incremental.qi", "fs-incremental", b"QI_FS_INCREMENTAL_OK",
+            compiler, host, "fs_incremental.dp", "fs-incremental", b"QI_FS_INCREMENTAL_OK",
             "PASS fs incremental: stat/append/read_all/rename, UTF-8 path, EOF, errors, replacement",
         )),
         ("file_handle", lambda: run_build_and_smoke(
-            compiler, host, "file_handle.qi", "file-handle", b"QI_FS_FILE_OK",
+            compiler, host, "file_handle.dp", "file-handle", b"QI_FS_FILE_OK",
             "PASS fs.File: modes, cursor, EOF, sync, truncate, aliases, explicit close, GC and borrowed io adapters",
         )),
     ]

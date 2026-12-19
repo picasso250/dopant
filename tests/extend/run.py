@@ -3,7 +3,7 @@ import subprocess
 import sys
 import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 
@@ -18,11 +18,11 @@ def main():
             return r
         for target in ("windows","linux"):
             image = folder/("bulk.exe" if target=="windows" else "bulk")
-            qi("build","--target",target,"-o",image,HERE/"bulk.qi")
+            qi("build","--target",target,"-o",image,HERE/"bulk.dp")
             if target==host:
                 r=subprocess.run([str(image)],capture_output=True,timeout=30)
                 assert r.returncode==0 and r.stdout.strip()==b"QI_EXTEND_OK",(r.returncode,r.stdout,r.stderr)
-        source=folder/"bad.qi"
+        source=folder/"bad.dp"
         for expr in ["extend(view(xs),view(xs))","extend(xs,view(bs))","extend(bs,view(xs))","extend(xs,bs)","extend(xs,42)","extend(xs)",'extend(xs,"x")']:
             source.write_text('fun main(): void {\n let xs = [1,2]\n let bs = bytes("a")\n '+expr+"\n}\n",encoding="utf8")
             r=qi("check",source,success=False)

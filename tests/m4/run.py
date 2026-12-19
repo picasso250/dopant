@@ -13,7 +13,7 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parents[1]
 ROOT = TESTS.parent
 sys.path.insert(0, str(TESTS))
-import qi_runner
+import dopant_runner
 
 
 LOGIC_SRC = r"""enum E {
@@ -709,7 +709,7 @@ def expect_run(compiler: Path, cwd: Path, name: str, source: str, rc: int, needl
 
 
 def main() -> int:
-    compiler = qi_runner.compiler_path()
+    compiler = dopant_runner.compiler_path()
     is_linux = sys.platform.startswith("linux")
     cross = "windows" if is_linux else "linux"
     magic = b"MZ" if is_linux else b"\x7fELF"
@@ -719,61 +719,61 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
-        logic_path = work / "logic.qi"
+        logic_path = work / "logic.dp"
         logic_path.write_text(logic, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "test", "logic.qi")
+        res = run_qi(compiler, work, "test", "logic.dp")
         if res.returncode != 0 or "4 passed, 0 failed" not in res.stdout:
-            print(f"  FAIL  logic.qi:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  logic.dp:\n{res.stdout}\n{res.stderr}")
             failed = True
         else:
-            print("  PASS  logic.qi (4 tests)")
+            print("  PASS  logic.dp (4 tests)")
 
         cross_out = work / "logic_cross"
-        res = run_qi(compiler, work, "build", "--target", cross, "-o", str(cross_out), "logic.qi")
+        res = run_qi(compiler, work, "build", "--target", cross, "-o", str(cross_out), "logic.dp")
         if res.returncode != 0 or not cross_out.is_file() or not cross_out.read_bytes().startswith(magic):
             print(f"  FAIL  logic cross-build ({cross}):\n{res.stdout}\n{res.stderr}")
             failed = True
         else:
             print(f"  PASS  logic cross-build ({cross})")
 
-        if not expect_codes(compiler, work, "bad.qi", BAD_SRC, ["E0317", "E0317", "E0312", "E0313", "E0316"]):
+        if not expect_codes(compiler, work, "bad.dp", BAD_SRC, ["E0317", "E0317", "E0312", "E0313", "E0316"]):
             failed = True
-        if not expect_codes(compiler, work, "narrow_bad.qi", NARROW_BAD, ["E0305", "E0304", "E0304", "E0311", "E0311", "E0304", "E0304", "E0311", "E0312", "E0304", "E0310", "E0304", "E0310"]):
+        if not expect_codes(compiler, work, "narrow_bad.dp", NARROW_BAD, ["E0305", "E0304", "E0304", "E0311", "E0311", "E0304", "E0304", "E0311", "E0312", "E0304", "E0310", "E0304", "E0310"]):
             failed = True
-        if not expect_codes(compiler, work, "narrow_tagged_bad.qi", NARROW_TAGGED_BAD, ["E0406", "E0305", "E0304", "E0304", "E0304", "E0304", "E0304", "E0304", "E0304", "E0304", "E0312", "E0312"]):
+        if not expect_codes(compiler, work, "narrow_tagged_bad.dp", NARROW_TAGGED_BAD, ["E0406", "E0305", "E0304", "E0304", "E0304", "E0304", "E0304", "E0304", "E0304", "E0304", "E0312", "E0312"]):
             failed = True
-        (work / "narrow_ok.qi").write_text(NARROW_OK, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "test", "narrow_ok.qi")
+        (work / "narrow_ok.dp").write_text(NARROW_OK, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "test", "narrow_ok.dp")
         if res.returncode != 0 or "1 passed, 0 failed" not in res.stdout:
-            print(f"  FAIL  narrow_ok.qi:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  narrow_ok.dp:\n{res.stdout}\n{res.stderr}")
             failed = True
         else:
             print("  PASS  explicit integer conversions and lossless literals")
-        if not expect_run(compiler, work, "req.qi", REQ_FAIL, 1, "CONTRACT VIOLATION (pre) (req.qi:2): in 'boom'"):
+        if not expect_run(compiler, work, "req.dp", REQ_FAIL, 1, "CONTRACT VIOLATION (pre) (req.dp:2): in 'boom'"):
             failed = True
-        if not expect_run(compiler, work, "ens.qi", ENS_FAIL, 1, "CONTRACT VIOLATION (post) (ens.qi:2): in 'boom'"):
+        if not expect_run(compiler, work, "ens.dp", ENS_FAIL, 1, "CONTRACT VIOLATION (post) (ens.dp:2): in 'boom'"):
             failed = True
-        if not expect_run(compiler, work, "ens_try.qi", ENS_TRY_FAIL, 1, "CONTRACT VIOLATION (post) (ens_try.qi:6): in 'wrap'"):
+        if not expect_run(compiler, work, "ens_try.dp", ENS_TRY_FAIL, 1, "CONTRACT VIOLATION (post) (ens_try.dp:6): in 'wrap'"):
             failed = True
-        if not expect_run(compiler, work, "list_oob.qi", LIST_OOB, 1, "RUNTIME ERROR: list slice out of bounds"):
+        if not expect_run(compiler, work, "list_oob.dp", LIST_OOB, 1, "RUNTIME ERROR: list slice out of bounds"):
             failed = True
-        if not expect_run(compiler, work, "slice_oob.qi", SLICE_OOB, 1, "RUNTIME ERROR: view range out of bounds"):
+        if not expect_run(compiler, work, "slice_oob.dp", SLICE_OOB, 1, "RUNTIME ERROR: view range out of bounds"):
             failed = True
-        if not expect_run(compiler, work, "index_oob.qi", INDEX_OOB, 1, "RUNTIME ERROR: view index out of bounds"):
+        if not expect_run(compiler, work, "index_oob.dp", INDEX_OOB, 1, "RUNTIME ERROR: view index out of bounds"):
             failed = True
-        if not expect_run(compiler, work, "str_oob.qi", STR_OOB, 1, ""):
+        if not expect_run(compiler, work, "str_oob.dp", STR_OOB, 1, ""):
             failed = True
 
-        fn_path = work / "fn.qi"
+        fn_path = work / "fn.dp"
         fn_path.write_text(FN_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "test", "fn.qi")
+        res = run_qi(compiler, work, "test", "fn.dp")
         if res.returncode != 0 or "5 passed, 0 failed" not in res.stdout:
-            print(f"  FAIL  fn.qi:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  fn.dp:\n{res.stdout}\n{res.stderr}")
             failed = True
         else:
-            print("  PASS  fn.qi (5 tests)")
+            print("  PASS  fn.dp (5 tests)")
         fn_cross = work / "fn_cross"
-        res = run_qi(compiler, work, "build", "--target", cross, "-o", str(fn_cross), "fn.qi")
+        res = run_qi(compiler, work, "build", "--target", cross, "-o", str(fn_cross), "fn.dp")
         if res.returncode != 0 or not fn_cross.is_file() or not fn_cross.read_bytes().startswith(magic):
             print(f"  FAIL  fn cross-build ({cross}):\n{res.stdout}\n{res.stderr}")
             failed = True
@@ -782,8 +782,8 @@ def main() -> int:
 
         pkg = work / "fnpkg"
         (pkg / "lib").mkdir(parents=True)
-        (pkg / "lib" / "math.qi").write_text(FN_LIB, encoding="utf-8", newline="\n")
-        (pkg / "use.qi").write_text(FN_PKG, encoding="utf-8", newline="\n")
+        (pkg / "lib" / "math.dp").write_text(FN_LIB, encoding="utf-8", newline="\n")
+        (pkg / "use.dp").write_text(FN_PKG, encoding="utf-8", newline="\n")
         res = run_qi(compiler, pkg, "test", ".")
         if res.returncode != 0 or "1 passed, 0 failed" not in res.stdout:
             print(f"  FAIL  cross-package fun value:\n{res.stdout}\n{res.stderr}")
@@ -793,8 +793,8 @@ def main() -> int:
 
         priv = work / "privpkg"
         (priv / "lib").mkdir(parents=True)
-        (priv / "lib" / "math.qi").write_text(FN_LIB, encoding="utf-8", newline="\n")
-        (priv / "main.qi").write_text(FN_PRIV, encoding="utf-8", newline="\n")
+        (priv / "lib" / "math.dp").write_text(FN_LIB, encoding="utf-8", newline="\n")
+        (priv / "main.dp").write_text(FN_PRIV, encoding="utf-8", newline="\n")
         res = run_qi(compiler, priv, "check", "--error-format=json", ".")
         priv_codes = []
         if res.stdout.strip().startswith("["):
@@ -811,16 +811,16 @@ def main() -> int:
         if not expect_codes(
             compiler,
             work,
-            "fn_bad.qi",
+            "fn_bad.dp",
             FN_BAD,
             ["E0205", "E0313", "E0316", "E0311", "E0311", "E0317", "E0311", "E0311", "E0311"],
         ):
             failed = True
 
-        gc_fn = work / "fn_gc.qi"
+        gc_fn = work / "fn_gc.dp"
         gc_fn.write_text(FN_GC, encoding="utf-8", newline="\n")
         gc_fn_exe = work / ("fn_gc" if is_linux else "fn_gc.exe")
-        res = run_qi(compiler, work, "build", "-o", str(gc_fn_exe), "fn_gc.qi")
+        res = run_qi(compiler, work, "build", "-o", str(gc_fn_exe), "fn_gc.dp")
         if res.returncode != 0:
             print(f"  FAIL  fn_gc build:\n{res.stdout}\n{res.stderr}")
             failed = True
@@ -832,17 +832,17 @@ def main() -> int:
             else:
                 print("  PASS  closure capture survives GC")
             gc_fn_cross = work / "fn_gc_cross"
-            res = run_qi(compiler, work, "build", "--target", cross, "-o", str(gc_fn_cross), "fn_gc.qi")
+            res = run_qi(compiler, work, "build", "--target", cross, "-o", str(gc_fn_cross), "fn_gc.dp")
             if res.returncode != 0 or not gc_fn_cross.read_bytes().startswith(magic):
                 print(f"  FAIL  fn_gc cross-build ({cross}):\n{res.stdout}\n{res.stderr}")
                 failed = True
             else:
                 print(f"  PASS  fn_gc cross-build ({cross})")
 
-        gc_path = work / "gc_view.qi"
+        gc_path = work / "gc_view.dp"
         gc_path.write_text(GC_SRC, encoding="utf-8", newline="\n")
         gc_exe = work / ("gc_view" if is_linux else "gc_view.exe")
-        res = run_qi(compiler, work, "build", "-o", str(gc_exe), "gc_view.qi")
+        res = run_qi(compiler, work, "build", "-o", str(gc_exe), "gc_view.dp")
         if res.returncode != 0:
             print(f"  FAIL  gc_view build:\n{res.stdout}\n{res.stderr}")
             failed = True
@@ -854,37 +854,37 @@ def main() -> int:
             else:
                 print("  PASS  slice backing survives GC")
             gc_cross = work / "gc_cross"
-            res = run_qi(compiler, work, "build", "--target", cross, "-o", str(gc_cross), "gc_view.qi")
+            res = run_qi(compiler, work, "build", "--target", cross, "-o", str(gc_cross), "gc_view.dp")
             if res.returncode != 0 or not gc_cross.read_bytes().startswith(magic):
                 print(f"  FAIL  gc_view cross-build ({cross}):\n{res.stdout}\n{res.stderr}")
                 failed = True
             else:
                 print(f"  PASS  gc_view cross-build ({cross})")
 
-        (work / "new_identifier.qi").write_text(NEW_IDENTIFIER_OK, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "test", "new_identifier.qi")
+        (work / "new_identifier.dp").write_text(NEW_IDENTIFIER_OK, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "test", "new_identifier.dp")
         if res.returncode != 0 or "1 passed, 0 failed" not in res.stdout:
-            print(f"  FAIL  new_identifier.qi:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  new_identifier.dp:\n{res.stdout}\n{res.stderr}")
             failed = True
         else:
             print("  PASS  new is an ordinary identifier")
         for i, expr in enumerate(("new Box", "new i64[]", "new i64[4]", "new list[i64]")):
-            name = f"old_allocation_{i}.qi"
+            name = f"old_allocation_{i}.dp"
             (work / name).write_text(f"type Box {{ x: i64 }}\nfun bad() {{ let a = {expr} }}\n", encoding="utf-8")
             res = run_qi(compiler, work, "check", "--error-format=json", name)
             if res.returncode == 0 or any(d["code"] == "E0114" for d in json.loads(res.stdout)):
                 print(f"  FAIL  obsolete allocation {name}: {res.stdout}")
                 failed = True
-        if not expect_codes(compiler, work, "list_fill_bad.qi", LIST_FILL_BAD, ["E0312", "E0312", "E0312", "E0304"]):
+        if not expect_codes(compiler, work, "list_fill_bad.dp", LIST_FILL_BAD, ["E0312", "E0312", "E0312", "E0304"]):
             failed = True
-        (work / "list_fill_ok.qi").write_text(LIST_FILL_OK, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "test", "list_fill_ok.qi")
+        (work / "list_fill_ok.dp").write_text(LIST_FILL_OK, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "test", "list_fill_ok.dp")
         if res.returncode != 0 or "1 passed, 0 failed" not in res.stdout:
-            print(f"  FAIL  list_fill_ok.qi:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  list_fill_ok.dp:\n{res.stdout}\n{res.stderr}")
             failed = True
         else:
             print("  PASS  list_fill initializes i64/u8/option/empty lists")
-        if not expect_run(compiler, work, "list_fill_neg.qi", LIST_FILL_NEG, 1, ""):
+        if not expect_run(compiler, work, "list_fill_neg.dp", LIST_FILL_NEG, 1, ""):
             failed = True
 
     if failed:

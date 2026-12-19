@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify Qi self-hosting: build Gen 2 and prove Gen 2 == Gen 3.
+"""Verify Dopant self-hosting: build Gen 2 and prove Gen 2 == Gen 3.
 
 Run test.py separately for behavioral tests. --cold rebuilds the live Python seed.
 """
@@ -25,9 +25,9 @@ def main() -> int:
     print('=== VERIFY: build current Gen 2 ===', flush=True)
     subprocess.run(command, cwd=ROOT, check=True)
 
-    gen2 = BUILD / 'gen2' / f'qi{EXE_EXT}'
-    gen3 = BUILD / 'gen3' / f'qi{EXE_EXT}'
-    final = BUILD / f'qi{EXE_EXT}'
+    gen2 = BUILD / 'gen2' / f'dopant{EXE_EXT}'
+    gen3 = BUILD / 'gen3' / f'dopant{EXE_EXT}'
+    final = BUILD / f'dopant{EXE_EXT}'
     print('=== VERIFY: Gen 2 compiles the same Stage 2 sources ===', flush=True)
     seconds = compile_self(gen2, gen3, STAGE2_SOURCES)
     if gen2.read_bytes() != gen3.read_bytes():

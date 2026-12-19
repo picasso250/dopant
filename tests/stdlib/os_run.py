@@ -10,10 +10,10 @@ import tempfile
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path  # noqa: E402
+from dopant_runner import compiler_path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path(__file__).with_name('os_unit.qi')
+SOURCE = Path(__file__).with_name('os_unit.dp')
 
 
 def build(compiler: Path, target: str, source: Path, output: Path) -> None:
@@ -25,8 +25,8 @@ def build(compiler: Path, target: str, source: Path, output: Path) -> None:
 
 
 def main() -> None:
-    compiler = (compiler_path() if os.environ.get('QI_TEST_COMPILER')
-                else ROOT / 'build' / ('qi' if sys.platform.startswith('linux') else 'qi.exe'))
+    compiler = (compiler_path() if os.environ.get('DOPANT_TEST_COMPILER')
+                else ROOT / 'build' / ('dopant' if sys.platform.startswith('linux') else 'dopant.exe'))
     host = 'linux' if sys.platform.startswith('linux') else 'windows'
     with tempfile.TemporaryDirectory(prefix='qi-os-', ignore_cleanup_errors=True) as folder:
         work = Path(folder)
@@ -51,7 +51,7 @@ def main() -> None:
 
             # A merely plausible epoch number is not sufficient: Windows
             # FILETIME->Unix conversion needs a full 64-bit offset.
-            clock_src = work / 'clock.qi'
+            clock_src = work / 'clock.dp'
             clock_src.write_text(
                 'import "std/time"\n'
                 'fun main(): void {\n'

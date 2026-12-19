@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-QI = Path(os.environ.get("QI_TEST_COMPILER", ROOT / "build" / ("qi.exe" if sys.platform == "win32" else "qi")))
+QI = Path(os.environ.get("DOPANT_TEST_COMPILER", ROOT / "build" / ("dopant.exe" if sys.platform == "win32" else "dopant")))
 
 def run(*args: object) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(QI), *map(str, args)], cwd=ROOT, text=True,
@@ -26,9 +26,9 @@ def fail(expected: str, *args: object) -> None:
     assert p.returncode != 0 and expected in p.stdout + p.stderr, (p.args, p.stdout, p.stderr)
 
 def main() -> None:
-    src = HERE / "main.qi"
+    src = HERE / "main.dp"
     package = HERE / "math"
-    header = package / "math.qi"
+    header = package / "math.dp"
     assert ok("check", src).strip() == "OK"
     doc = ok("doc", package)
     assert 'pub asm "./pick_sha.asm" requires("sha")' in doc
@@ -56,11 +56,11 @@ def main() -> None:
         ok("build", "--target", "windows", "--asm", asm_text, "-o", legacy, src)
         text = asm_text.read_text(encoding="utf-8")
         assert "$asm0:" in text and "$asm1:" in text
-        assert "_qi_detect_cpu_features:" in text
+        assert "_dp_detect_cpu_features:" in text
         assert hashlib.sha256(win.read_bytes()).digest() == hashlib.sha256(legacy.read_bytes()).digest(), "structured and legacy machine code differs"
 
         def case(name: str, decl: str, asm_files: dict[str, str], needle: str) -> None:
-            path = tmp / (name + ".qi")
+            path = tmp / (name + ".dp")
             path.write_text(decl, encoding="utf-8")
             for fname, contents in asm_files.items():
                 (tmp / fname).write_text(contents, encoding="utf-8")
@@ -113,7 +113,7 @@ def main() -> None:
             "    shr r11, 63",
             "    ret",
         ]) + chr(10), encoding="utf-8")
-        op_qi = tmp / "crypto_opcodes.qi"
+        op_qi = tmp / "crypto_opcodes.dp"
         op_qi.write_text(chr(10).join([
             'asm "./crypto_opcodes.asm" fun crypto_opcodes(): void',
             'fun main(): void { crypto_opcodes() }',
@@ -124,7 +124,7 @@ def main() -> None:
         assert expected in crypto_exe.read_bytes(), "AES-NI/PCLMUL opcode bytes differ from Intel reference"
 
         # One guarded candidate is valid and may use a standalone Qi fallback.
-        single = tmp / "single.qi"
+        single = tmp / "single.dp"
         single.write_text('asm "./one.asm" requires("sha")\nfun f(x: i64): i64 { ret x + 7 }\n'
                           'fun main(): void { assert(f(35) == 42 || f(35) == 35) }\n', encoding="utf-8")
         (tmp / "one.asm").write_text("f:\n    mov rax, rcx\n    ret\n", encoding="utf-8")

@@ -11,7 +11,7 @@ def main() -> None:
     altered = copy.deepcopy(json.loads(MANIFEST.read_text('utf8')))
     altered['cases'][0]['vectors'][0]['stdout'] = '999999\n'
     try:
-        validate(altered, ('qi',), None)
+        validate(altered, ('dopant',), None)
     except ValidationError as e:
         assert 'incorrect behavior' in str(e), str(e)
         print('PASS verifier self-test: deliberate wrong oracle was rejected')

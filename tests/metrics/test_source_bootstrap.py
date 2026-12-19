@@ -27,8 +27,8 @@ def main():
         assert report["fixed_point"] and report["mode"] == "cold"
         assert len({s["sha256"] for s in report["stages"].values()}) == 1
         # Exercise the seed's diagnostic paths, not just successful compilation.
-        compiler = dest / "build" / ("qi.exe" if os.name == "nt" else "qi")
-        fixture = dest / "diagnostic.qi"
+        compiler = dest / "build" / ("dopant.exe" if os.name == "nt" else "dopant")
+        fixture = dest / "diagnostic.dp"
         duplicate = chr(10).join((
             "fun a(x: i64): i64 { let y = x * 2", " ret y + x }",
             "fun b(x: i64): i64 { let y = x * 2", " ret y + x }",
@@ -52,12 +52,12 @@ def main():
         # A new node kind must require an explicit decision in every total pass.
         # Mutate only the isolated checkout, and restore the sources afterwards.
         guardrails = (
-            ("lexer.qi", "TokenKind", {"lexer.qi"}),
-            ("codegen_core.qi", "TypeKind", {"codegen_core.qi"}),
-            ("parser.qi", "StmtKind", {"parser.qi", "sema.qi", "ir.qi", "ast_walk.qi"}),
-            ("parser.qi", "ExprKind", {"parser.qi", "sema_expr.qi", "ir.qi", "ast_walk.qi"}),
-            ("ir.qi", "IrStmtKind", {"codegen.qi"}),
-            ("ir.qi", "IrExprKind", {"codegen_expr.qi"}),
+            ("lexer.dp", "TokenKind", {"lexer.dp"}),
+            ("codegen_core.dp", "TypeKind", {"codegen_core.dp"}),
+            ("parser.dp", "StmtKind", {"parser.dp", "sema.dp", "ir.dp", "ast_walk.dp"}),
+            ("parser.dp", "ExprKind", {"parser.dp", "sema_expr.dp", "ir.dp", "ast_walk.dp"}),
+            ("ir.dp", "IrStmtKind", {"codegen.dp"}),
+            ("ir.dp", "IrExprKind", {"codegen_expr.dp"}),
         )
         for filename, enum, expected_files in guardrails:
             source = dest / "src" / filename
@@ -76,7 +76,7 @@ def main():
             finally:
                 source.write_bytes(original_source)
         print("PASS six kind enums require exhaustive handling across compiler passes")
-        source = dest / "src/qi.qi"
+        source = dest / "src/dopant.dp"
         old_bytes = source.read_bytes()
         marker = b"compile_ir_to_exe(ir,"
         assert marker in old_bytes
@@ -92,7 +92,7 @@ def main():
         print("PASS AST cannot bypass the typed IR boundary")
         original = report["stages"]["stage2_final"]["sha256"]
         # Edit a string that is embedded in the native executable.
-        source = dest/"src/qi.qi"
+        source = dest/"src/dopant.dp"
         old = source.read_text("utf8")
         marker = 'doc: standard library directory not found:'
         assert old.count(marker) == 1

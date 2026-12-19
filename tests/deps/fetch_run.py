@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline end-to-end Git transport tests for qi fetch; never contact a real host."""
+"""Offline end-to-end Git transport tests for dopant fetch; never contact a real host."""
 from __future__ import annotations
 
 import json
@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-QI = ROOT / "build" / ("qi.exe" if sys.platform == "win32" else "qi")
+QI = ROOT / "build" / ("dopant.exe" if sys.platform == "win32" else "dopant")
 PREFIX = "https://github.com/qi-fetch-local/"
 REPO_PREFIX = "github.com/qi-fetch-local/"
 
@@ -30,9 +30,9 @@ def commit(path: Path, content: str, manifest: dict | None = None) -> str:
     git("init", "-q", path.as_posix())
     git("config", "user.name", "Qi Test", cwd=path)
     git("config", "user.email", "qi@example.invalid", cwd=path)
-    put(path / (path.name + ".qi"), content)
+    put(path / (path.name + ".dp"), content)
     if manifest is not None:
-        put(path / "qi.json", json.dumps(manifest))
+        put(path / "dopant.json", json.dumps(manifest))
     git("add", ".", cwd=path)
     git("commit", "-qm", "test fixture", cwd=path)
     return git("rev-parse", "HEAD", cwd=path)
@@ -62,8 +62,8 @@ def main() -> None:
         )
         parent = tmp / "project"
         parent.mkdir()
-        put(parent / "qi.json", json.dumps(manifest(("alpha", alpha_rev))))
-        put(parent / "main.qi", 'import "alpha"\nfun main(): void { println(str(alpha.number())) }\n')
+        put(parent / "dopant.json", json.dumps(manifest(("alpha", alpha_rev))))
+        put(parent / "main.dp", 'import "alpha"\nfun main(): void { println(str(alpha.number())) }\n')
         env = os.environ.copy()
         env.update({
             "GIT_CONFIG_COUNT": "1",
@@ -74,28 +74,28 @@ def main() -> None:
         url = git("ls-remote", PREFIX + "alpha", "HEAD", env=env)
         assert url.startswith(alpha_rev), url
 
-        invoke(parent, "check", "main.qi", env=env, success=False, expect="missing cached dependency")
-        invoke(parent, "fetch", env=env, expect="qi fetch: OK (2 repositories)")
-        cache = parent / ".qi" / "pkg" / "github.com" / "qi-fetch-local"
+        invoke(parent, "check", "main.dp", env=env, success=False, expect="missing cached dependency")
+        invoke(parent, "fetch", env=env, expect="dopant fetch: OK (2 repositories)")
+        cache = parent / ".dopant" / "pkg" / "github.com" / "qi-fetch-local"
         alpha = cache / ("alpha@" + alpha_rev)
         child = cache / ("child@" + child_rev)
         assert alpha.is_dir() and child.is_dir()
         assert git("rev-parse", "HEAD", cwd=alpha) == alpha_rev
         assert git("rev-parse", "HEAD", cwd=child) == child_rev
-        assert not (alpha / ".qi-incomplete").exists()
-        invoke(parent, "check", "main.qi", env=env, expect="OK")
+        assert not (alpha / ".dopant-incomplete").exists()
+        invoke(parent, "check", "main.dp", env=env, expect="OK")
         invoke(parent, "fetch", env=env, expect="cached " + REPO_PREFIX + "alpha@")
         print("PASS Git pinned revisions, nested manifests, offline check and cache hits")
 
         # Prevent Git access by unsetting PATH; compilation must still succeed.
         no_git = dict(env, PATH="")
-        invoke(parent, "check", "main.qi", env=no_git, expect="OK")
+        invoke(parent, "check", "main.dp", env=no_git, expect="OK")
         print("PASS check stays offline without Git on PATH")
 
-        put(alpha / ".qi-incomplete", "incomplete\n")
-        invoke(parent, "check", "main.qi", env=env, success=False, expect="fetch incomplete")
+        put(alpha / ".dopant-incomplete", "incomplete\n")
+        invoke(parent, "check", "main.dp", env=env, success=False, expect="fetch incomplete")
         invoke(parent, "fetch", env=env, expect="fetched " + REPO_PREFIX + "alpha@")
-        invoke(parent, "check", "main.qi", env=env, expect="OK")
+        invoke(parent, "check", "main.dp", env=env, expect="OK")
         print("PASS interrupted cache rejected and recovered")
 
         git("checkout", "--detach", "--quiet", "HEAD~0", cwd=alpha)
@@ -109,15 +109,15 @@ def main() -> None:
 
         # Cross-manifest conflicting revisions cannot silently replace a pinned checkout.
         alt = remotes / "child"
-        put(alt / "child.qi", "pub fun number(): i64 { ret 99 }\n")
+        put(alt / "child.dp", "pub fun number(): i64 { ret 99 }\n")
         git("add", ".", cwd=alt)
         git("commit", "-qm", "second revision", cwd=alt)
         next_rev = git("rev-parse", "HEAD", cwd=alt)
-        put(parent / "qi.json", json.dumps(manifest(("alpha", alpha_rev), ("child", next_rev))))
+        put(parent / "dopant.json", json.dumps(manifest(("alpha", alpha_rev), ("child", next_rev))))
         invoke(parent, "fetch", env=env, success=False, expect="conflicting dependency revisions")
         print("PASS transitive pin conflict is rejected")
 
-    print("PASS qi fetch native Git integration")
+    print("PASS dopant fetch native Git integration")
 
 
 if __name__ == "__main__":

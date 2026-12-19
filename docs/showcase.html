@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Qi（契）— 为全自动 AI 时代而生的原生编程语言</title>
+<title>Dopant— 为全自动 AI 时代而生的原生编程语言</title>
 <style>
   :root {
     --paper: #F7F5F0;
@@ -300,7 +300,7 @@
     color: var(--ink-soft);
   }
 
-  /* ── Why Qi (3-column cards) ── */
+  /* ── Why Dopant (3-column cards) ── */
   .cards-3 {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -452,16 +452,16 @@
   .fn { color: var(--syn-fn); }
   .cm { color: var(--syn-com); font-style: italic; }
 
-  /* ── Go / Qi error propagation comparison ── */
+  /* ── Go / Dopant error propagation comparison ── */
   .error-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
   .error-panel { border-radius: 10px; overflow: hidden; border: 1px solid var(--code-border); background: var(--code-bg); }
-  .error-panel.qi { border-color: var(--jade); }
+  .error-panel.dp { border-color: var(--jade); }
   .error-panel-head { padding: 12px 18px; display: flex; justify-content: space-between; gap: 8px; font: 600 13px var(--mono); color: var(--code-fg); background: var(--code-surface); }
   .error-panel-head span { color: var(--code-muted); font-size: 11px; font-weight: 400; }
   .error-panel pre { margin: 0; padding: 20px 18px; font: 13px/1.75 var(--mono); color: var(--code-fg); white-space: pre; overflow-x: auto; }
   .error-footnote { margin-top: 17px; font-size: 13px; color: var(--ink-soft); }
 
-  /* ── Append-only import: output of real qi check/fmt/build commands ── */
+  /* ── Append-only import: output of real dopant check/fmt/build commands ── */
   .append-proof { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 9px 22px; padding: 17px 19px; margin-top: 18px; border: 1px solid var(--line); border-radius: 10px; }
   .append-proof code { font: 12px/1.6 var(--mono); overflow-wrap: anywhere; color: var(--ink); }
   .append-proof strong { font: 700 12px/1.6 var(--mono); color: var(--jade); }
@@ -804,8 +804,8 @@
 <header>
   <div class="wrap nav">
     <a class="brand" href="#">
-      <div class="seal-mark">契</div>
-      <span class="brand-name">qi-lang</span>
+      <div class="seal-mark">D</div>
+      <span class="brand-name">dopant</span>
       <span class="brand-tag">self-hosted · Win/Linux x64</span>
     </a>
     <nav class="nav-links">
@@ -832,7 +832,7 @@
         <p class="hero-lead">
           过去 70 年，编程语言都在讨好人类的手指——省打字、加语法糖、搞隐式魔法。
           但 AI Agent <strong>不怕多敲字，只怕隐式黑箱、空指针暗雷和三分钟一次的编译反馈</strong>。
-          <strong>Qi（契）</strong> 把 Go 的极简直白、ML/Rust 的无 <code>null</code> 强护栏、开放错误 <code>!T</code>、零拷贝 <code>view[T]</code>、双端自动 GC 和不到 1 秒的单文件原生编译焊在一起。
+          <strong>Dopant</strong> 把 Go 的极简直白、ML/Rust 的无 <code>null</code> 强护栏、开放错误 <code>!T</code>、零拷贝 <code>view[T]</code>、双端自动 GC 和不到 1 秒的单文件原生编译焊在一起。
         </p>
         <div class="hero-actions">
           <a class="btn btn-primary" href="#playground">看 6 段真实代码与 AI 裁判 →</a>
@@ -846,21 +846,21 @@
           <div class="term-dots"><span></span><span></span><span></span></div>
           <span>shell — my-app</span>
         </div>
-        <div class="term-body"><span class="t-prompt">$</span> <span class="t-cmd">qi check app</span>
+        <div class="term-body"><span class="t-prompt">$</span> <span class="t-cmd">dopant check app</span>
 <span class="t-ok">OK</span>
 
-<span class="t-prompt">$</span> <span class="t-cmd">qi doc std/fs</span>
+<span class="t-prompt">$</span> <span class="t-cmd">dopant doc std/fs</span>
 <span class="t-dim">pub fun open(path: str, mode: Mode): !File</span>
 <span class="t-dim">pub fun read_all(path: str): !list[u8]</span>
 
-<span class="t-prompt">$</span> <span class="t-cmd">qi fmt --check app &amp;&amp; qi lint app</span>
+<span class="t-prompt">$</span> <span class="t-cmd">dopant fmt --check app &amp;&amp; dopant lint app</span>
 <span class="t-ok">OK</span>
 
-<span class="t-prompt">$</span> <span class="t-cmd">qi test app</span>
+<span class="t-prompt">$</span> <span class="t-cmd">dopant test app</span>
 <span class="t-ok">  PASS</span>  load config &amp; round-trip gzip
 <span class="t-ok">1 passed, 0 failed</span>
 
-<span class="t-prompt">$</span> <span class="t-cmd">qi build --target linux -o app-linux app</span>
+<span class="t-prompt">$</span> <span class="t-cmd">dopant build --target linux -o app-linux app</span>
 <span class="t-ok">app-linux  (41 KB static ELF64, zero libc)</span></div>
       </div>
     </div>
@@ -870,7 +870,7 @@
   <div class="metrics">
     <div class="metric">
       <div class="metric-val">~1 <span class="unit">MB</span></div>
-      <div class="metric-label">单个 <code>qi.exe</code>（&lt; 1 MiB）包含完整前端、泛型、DCE、Linter、格式化器、x64 汇编器、双端 GC 与 PE/ELF 写入器（独立分发 ZIP 仅 ~340 KB）</div>
+      <div class="metric-label">单个 <code>dopant.exe</code>（&lt; 1 MiB）包含完整前端、泛型、DCE、Linter、格式化器、x64 汇编器、双端 GC 与 PE/ELF 写入器（独立分发 ZIP 仅 ~340 KB）</div>
     </div>
     <div class="metric">
       <div class="metric-val">&lt; 1 <span class="unit">s</span></div>
@@ -908,7 +908,7 @@
           <h3>自包含的编译期裁判（Self-Contained Verifier）</h3>
           <p>
             不要 <code>null</code>，也不要让 AI 读完报错后再来回 <code>read_file</code> / <code>rg</code> 翻定义。
-            <code>qi check</code> 通过即返回一个 <code>OK</code>；报错则以紧凑纯文本一次性附带<strong>原样源码行、<code>at:</code> 精确出错片段、关联 <code>def:</code> 声明与修复 <code>hint</code></strong>（砍掉对 BPE 分词器不友好的二维空格 <code>^^^</code> 对齐，并保留可选 <code>--error-format=json</code> 供脚本集成）。
+            <code>dopant check</code> 通过即返回一个 <code>OK</code>；报错则以紧凑纯文本一次性附带<strong>原样源码行、<code>at:</code> 精确出错片段、关联 <code>def:</code> 声明与修复 <code>hint</code></strong>（砍掉对 BPE 分词器不友好的二维空格 <code>^^^</code> 对齐，并保留可选 <code>--error-format=json</code> 供脚本集成）。
           </p>
           <div class="vs">vs 传统报错 / 冗长 JSON：零语法税、零多余工具调用，AI 读完直接一轮改对</div>
         </div>
@@ -927,9 +927,9 @@
           <div class="card-num">PRINCIPLE 03</div>
           <h3>小到能一口气读完的原生工具链</h3>
           <p>
-            不是套壳转译 C，也不是 2 GB 的 LLVM 前端。一个约 1 MB 的单文件二进制搞定 <code>qi check</code>、<code>qi test</code>（自带防 <code>exit(0)</code> 假绿校验）、<code>qi build</code> 与 <code>qi fmt</code>（无损幂等格式化），内置双端保守式 GC 并零依赖直出 Windows PE32+ 与 Linux 静态 ELF64。
+            不是套壳转译 C，也不是 2 GB 的 LLVM 前端。一个约 1 MB 的单文件二进制搞定 <code>dopant check</code>、<code>dopant test</code>（自带防 <code>exit(0)</code> 假绿校验）、<code>dopant build</code> 与 <code>dopant fmt</code>（无损幂等格式化），内置双端保守式 GC 并零依赖直出 Windows PE32+ 与 Linux 静态 ELF64。
           </p>
-          <div class="vs">AI 可以先输出完整函数，最后追加 <code>import</code>；<code>qi fmt</code> 自动将它移回文件顶部。无需回头改已生成的代码。</div>
+          <div class="vs">AI 可以先输出完整函数，最后追加 <code>import</code>；<code>dopant fmt</code> 自动将它移回文件顶部。无需回头改已生成的代码。</div>
         </div>
       </div>
     </div>
@@ -940,7 +940,7 @@
     <div class="wrap">
       <div class="sec-head">
         <div class="sec-kicker">02 / Live Taste</div>
-        <h2>6 段真实可编译的 Qi 代码</h2>
+        <h2>6 段真实可编译的 Dopant 代码</h2>
         <p class="sec-desc">
           不是 PPT 伪代码——从开放错误 <code>!T</code>、尾部 <code>import</code> 自动归位，到零拷贝 <code>view[T]</code>、显式 GC 控制与自包含 <code>TEXT/JSON</code> 裁判，每段均由当前自举编译器实测通过。
         </p>
@@ -949,7 +949,7 @@
       <div class="play-shell">
         <div class="play-tabs" id="playTabs">
           <button class="play-tab active" data-key="result">01 · !T 开放错误</button>
-          <button class="play-tab" data-key="tailimport">02 · 尾部 import &amp; qi fmt</button>
+          <button class="play-tab" data-key="tailimport">02 · 尾部 import &amp; dopant fmt</button>
           <button class="play-tab" data-key="enum">03 · 递归 enum &amp; 无 null</button>
           <button class="play-tab" data-key="m4">04 · view、for..in 与契约</button>
           <button class="play-tab" data-key="pkgmap">05 · std/gc、defer 与 map</button>
@@ -959,7 +959,7 @@
           <div class="play-code" id="playCode"></div>
           <div class="play-out">
             <div class="play-out-head">
-              <span id="playCmd">$ qi test m2_app.qi</span>
+              <span id="playCmd">$ dopant test m2_app.dp</span>
               <div class="fmt-switch" id="fmtSwitch" style="display:none;">
                 <button class="fmt-btn active" data-fmt="text">TEXT（默认）</button>
                 <button class="fmt-btn" data-fmt="json">JSON</button>
@@ -1053,7 +1053,7 @@
       <div class="kw-panel">
         <div class="kw-panel-head">
           <h3>20 个有效保留关键字——几乎全部是 LL(1) 前导引导词</h3>
-          <span class="kw-panel-meta">Qi 20 · Go 25 · Python 35 · Rust 38+ · C++ 90+</span>
+          <span class="kw-panel-meta">Dopant 20 · Go 25 · Python 35 · Rust 38+ · C++ 90+</span>
         </div>
         <div class="kw-groups">
           <div>
@@ -1148,7 +1148,7 @@
           </div>
         </div>
         <p class="kw-foot">
-          <strong>逐步披露 + 原生系统逃生舱：</strong> 文件与 OS 能力全部归口 <code>std/fs</code>、<code>std/os</code>（按需 <code>qi doc std/&lt;pkg&gt;</code> 查精确签名与契约），全局只保留最小核心内建与底层布局/指针查询（<code>sizeof</code> / <code>alignof</code> / <code>offsetof</code> / <code>ptr</code>）。需要摸底层时两端各有直通门——Windows 用 <code>extern "user32.dll"</code> 零头文件直写 PE IAT，Linux 静态 ELF64 用 <code>syscall(nr, a1..a6)</code> 直出 <code>syscall</code> 指令（<code>os.platform()</code> 区分平台）。
+          <strong>逐步披露 + 原生系统逃生舱：</strong> 文件与 OS 能力全部归口 <code>std/fs</code>、<code>std/os</code>（按需 <code>dopant doc std/&lt;pkg&gt;</code> 查精确签名与契约），全局只保留最小核心内建与底层布局/指针查询（<code>sizeof</code> / <code>alignof</code> / <code>offsetof</code> / <code>ptr</code>）。需要摸底层时两端各有直通门——Windows 用 <code>extern "user32.dll"</code> 零头文件直写 PE IAT，Linux 静态 ELF64 用 <code>syscall(nr, a1..a6)</code> 直出 <code>syscall</code> 指令（<code>os.platform()</code> 区分平台）。
         </p>
       </div>
 
@@ -1168,7 +1168,7 @@
               <span class="tok-pill">add(int a, int b)</span>
             </div>
             <div class="tok-row">
-              <span class="tok-tag tok-tag-good">Qi 逐步揭示</span>
+              <span class="tok-tag tok-tag-good">Dopant 逐步揭示</span>
               <span class="tok-pill">fun<em>先定声明</em></span>
               <span class="tok-arr">→</span>
               <span class="tok-pill">add<em>定用途</em></span>
@@ -1178,7 +1178,7 @@
               <span class="tok-pill">: i64<em>最后定返回</em></span>
             </div>
             <div class="tok-row">
-              <span class="tok-tag tok-tag-good">Qi 显式报错</span>
+              <span class="tok-tag tok-tag-good">Dopant 显式报错</span>
               <span class="tok-pill">err<em>直接进入错误分支</em></span>
               <span class="tok-arr">→</span>
               <span class="tok-pill">CalcErr<em>选错误枚举</em></span>
@@ -1187,7 +1187,7 @@
             </div>
           </div>
           <p>
-            <strong>同时克制不造“外星语法”：</strong> 理论上把 <code>a = b + c</code> 倒写成 <code>assign b + c =&gt; a</code> 也许更符合先算值再命名，但会和万亿级预训练语料迎头相撞。Qi 的原则是<strong>只在既有高语料语法中精挑细选、一锅烩出对 LLM 最顺手的组合</strong>。
+            <strong>同时克制不造“外星语法”：</strong> 理论上把 <code>a = b + c</code> 倒写成 <code>assign b + c =&gt; a</code> 也许更符合先算值再命名，但会和万亿级预训练语料迎头相撞。Dopant 的原则是<strong>只在既有高语料语法中精挑细选、一锅烩出对 LLM 最顺手的组合</strong>。
           </p>
         </div>
 
@@ -1198,15 +1198,15 @@
             高局部性不等于高模块化。文件大小和抽象层数不是目标；关键在于局部代码与显式契约能否充分说明行为、必要依赖能否准确追踪、修改是否波及无关代码。
           </p>
           <p>
-            包组织与显式 <code>import</code> / <code>pub</code> 是需要接受高局部性检验的机制，而非原则本身。当前实现中，单文件与目录统一作模块：无扩展名的 <code>import "path/name"</code> 自动解析 <code>path/name.qi</code> 或目录 <code>path/name/</code>（同在必报 <code>E0505</code>）；外部只能看见显式标了 <code>pub</code> 的类型、枚举、函数、常量与方法。
+            包组织与显式 <code>import</code> / <code>pub</code> 是需要接受高局部性检验的机制，而非原则本身。当前实现中，单文件与目录统一作模块：无扩展名的 <code>import "path/name"</code> 自动解析 <code>path/name.dp</code> 或目录 <code>path/name/</code>（同在必报 <code>E0505</code>）；外部只能看见显式标了 <code>pub</code> 的类型、枚举、函数、常量与方法。
           </p>
           <div class="pkg-tree">app/
-├─ main.qi       <span class="cm"># import "geom"（默认直接用目录名；仅重名冲突时用 as 消歧）</span>
-├─ helper.qi     <span class="cm"># 同包私有，main.qi 直接可用</span>
-├─ app_test.qi   <span class="cm"># qi test 自动跑，qi build 自动跳过</span>
+├─ main.dp       <span class="cm"># import "geom"（默认直接用目录名；仅重名冲突时用 as 消歧）</span>
+├─ helper.dp     <span class="cm"># 同包私有，main.dp 直接可用</span>
+├─ app_test.dp   <span class="cm"># dopant test 自动跑，dopant build 自动跳过</span>
 └─ geom/
-   ├─ point.qi   <span class="cm"># pub type Point · 私有 scale_factor()</span>
-   └─ shape.qi   <span class="cm"># pub enum Shape · 共享同包 scale_factor()</span></div>
+   ├─ point.dp   <span class="cm"># pub type Point · 私有 scale_factor()</span>
+   └─ shape.dp   <span class="cm"># pub enum Shape · 共享同包 scale_factor()</span></div>
           <ul class="pkg-rules">
             <li><strong>显式边界：</strong>跨包引用强制带包名（<code>geom.Point</code> / <code>geom.Shape.Rect</code>），绝不出现“不知从哪冒出来的全局符号”；大模型读完整包名往往只占 1 个 token，不需要为了省字造 <code>g</code> 之类难读缩写。</li>
             <li><strong>编译期强护栏：</strong>误调私有符号报 <code>E0504</code> 并附原声明 <code>def:</code>；循环导入报 <code>E0501</code> 并打印完整依赖环；不同包同名私有类型零冲突。</li>
@@ -1221,9 +1221,9 @@
     <div class="wrap">
       <div class="sec-head">
         <div class="sec-kicker">04 / Positioning</div>
-        <h2>路人必问：已经有 Go / Rust / Python 了，Qi 站在哪？</h2>
+        <h2>路人必问：已经有 Go / Rust / Python 了，Dopant 站在哪？</h2>
         <p class="sec-desc">
-          Qi 不打算取代 C++ 写 CUDA 算子，也不打算跟 Rust 拼极限裸机控制。它瞄准的是<strong>“全自动 AI 写系统工具、CLI、后端服务与 Agent 运行时”</strong>的甜蜜区间。
+          Dopant 不打算取代 C++ 写 CUDA 算子，也不打算跟 Rust 拼极限裸机控制。它瞄准的是<strong>“全自动 AI 写系统工具、CLI、后端服务与 Agent 运行时”</strong>的甜蜜区间。
         </p>
       </div>
       <div class="table-wrap">
@@ -1234,7 +1234,7 @@
               <th>Python</th>
               <th>Go</th>
               <th>Rust</th>
-              <th class="col-qi">Qi（契）</th>
+              <th class="col-qi">Dopant</th>
             </tr>
           </thead>
           <tbody>
@@ -1257,7 +1257,7 @@
               <td>动态类型易藏隐性 bug</td>
               <td>低（显式直白）</td>
               <td>生命周期 / Trait 体操易陷入死循环</td>
-              <td class="col-qi">极低（~60 行 <code>AI_SPEC</code> + <code>qi doc</code> + 双端 GC）</td>
+              <td class="col-qi">极低（~60 行 <code>AI_SPEC</code> + <code>dopant doc</code> + 双端 GC）</td>
             </tr>
             <tr>
               <td>AI 诊断舒适度</td>
@@ -1286,11 +1286,11 @@
         <div class="sec-kicker">05 / Zero-Dependency Pipeline</div>
         <h2>一条肉眼就能看穿的编译管线</h2>
         <p class="sec-desc">
-          整个自举编译器只有 20 个模块化 <code>.qi</code> 文件（含单态化 <code>mono</code>、链接期死码消除 <code>dce</code> 与 <code>lint</code>），内置 x86-64 汇编器与 PE32+/ELF64 二进制写入器，并把两套 OS 运行时通过 <code>embed()</code> 编进自身。
+          整个自举编译器只有 20 个模块化 <code>.dp</code> 文件（含单态化 <code>mono</code>、链接期死码消除 <code>dce</code> 与 <code>lint</code>），内置 x86-64 汇编器与 PE32+/ELF64 二进制写入器，并把两套 OS 运行时通过 <code>embed()</code> 编进自身。
         </p>
       </div>
       <div class="pipe-box">
-        <svg viewBox="0 0 980 210" width="100%" height="auto" role="img" aria-label="Qi compiler pipeline">
+        <svg viewBox="0 0 980 210" width="100%" height="auto" role="img" aria-label="Dopant compiler pipeline">
           <defs>
             <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 1 L 10 5 L 0 9 z" fill="#76767F"/>
@@ -1303,7 +1303,7 @@
           <!-- Boxes -->
           <g font-family="Consolas, monospace" font-size="13" text-anchor="middle">
             <rect x="10" y="75" width="96" height="54" rx="8" fill="#EFECE4" stroke="#17171A" stroke-width="1.4"/>
-            <text x="58" y="100" font-weight="700" fill="#17171A">.qi 源码</text>
+            <text x="58" y="100" font-weight="700" fill="#17171A">.dp 源码</text>
             <text x="58" y="118" font-size="11" fill="#52525B">UTF-8 / LF</text>
 
             <line x1="106" y1="102" x2="142" y2="102" stroke="#76767F" stroke-width="1.5" marker-end="url(#arr)"/>
@@ -1318,10 +1318,10 @@
             <text x="390" y="96" font-weight="700" fill="#C63B29">sema 契约裁判</text>
             <text x="390" y="116" font-size="11" fill="#4B4B52">无 null · 穷尽 · binding_id</text>
 
-            <!-- Top branch: qi check -->
+            <!-- Top branch: dopant check -->
             <path d="M 390 68 L 390 34 L 540 34" fill="none" stroke="#C63B29" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#arr-red)"/>
             <rect x="546" y="10" width="224" height="46" rx="8" fill="#141619"/>
-            <text x="658" y="31" font-weight="700" fill="#FF7B6B">qi check (OK / 自包含文本)</text>
+            <text x="658" y="31" font-weight="700" fill="#FF7B6B">dopant check (OK / 自包含文本)</text>
             <text x="658" y="47" font-size="11" fill="#A7F3D0">源码行 + at: + def: (可选 JSON)</text>
 
             <!-- Main branch: codegen + asm -->
@@ -1342,10 +1342,10 @@
             <text x="875" y="145" font-weight="700" fill="#1F6E58">Linux 静态 ELF64</text>
             <text x="875" y="162" font-size="11" fill="#52525B">纯 raw syscall · 零 libc</text>
 
-            <!-- qi test badge -->
+            <!-- dopant test badge -->
             <path d="M 595 129 L 595 178 L 540 178" fill="none" stroke="#76767F" stroke-width="1.4"/>
             <rect x="310" y="156" width="230" height="42" rx="8" fill="#EFECE4" stroke="#DED9CE" stroke-width="1.2"/>
-            <text x="425" y="175" font-weight="700" fill="#17171A">qi test 原生运行器</text>
+            <text x="425" y="175" font-weight="700" fill="#17171A">dopant test 原生运行器</text>
             <text x="425" y="190" font-size="11" fill="#52525B">独占临时文件 · 防 exit(0) 假绿</text>
           </g>
         </svg>
@@ -1359,16 +1359,16 @@
       <div class="sec-head">
         <div class="sec-kicker">06 / Try It Locally</div>
         <h2>30 秒在你的机器上亲眼看它自举</h2>
-        <p class="sec-desc">可直接从 <a href="https://github.com/picasso250/qi-lang/releases" target="_blank" rel="noopener" style="text-decoration:underline;color:var(--seal);">GitHub Releases</a> 下载 334 KB 独立分发包零安装开跑；源码冷启动也只需要系统自带的 Python 3.10+（仅标准库，不装任何 pip 包或 C 编译器）。</p>
+        <p class="sec-desc">可直接从 <a href="https://github.com/picasso250/dopant/releases" target="_blank" rel="noopener" style="text-decoration:underline;color:var(--seal);">GitHub Releases</a> 下载 334 KB 独立分发包零安装开跑；源码冷启动也只需要系统自带的 Python 3.10+（仅标准库，不装任何 pip 包或 C 编译器）。</p>
       </div>
       <div class="qs-box">
-        <pre class="qs-pre" id="qsCmds">git clone https://github.com/picasso250/qi-lang.git
-cd qi-lang
+        <pre class="qs-pre" id="qsCmds">git clone https://github.com/picasso250/dopant.git
+cd dopant
 python verify.py                                          # 自举并证明 gen2 == gen3 逐字节不动点
 python test.py                                            # 跑全套语言、编译器与 std/ 测试
-./build/qi check examples/00_hello_world.qi               # 通过直接返回 OK
-./build/qi doc std/fs                                     # 实时提取标准库公开签名
-./build/qi build --target linux -o hello-linux examples/00_hello_world.qi</pre>
+./build/dopant check examples/00_hello_world.dp               # 通过直接返回 OK
+./build/dopant doc std/fs                                     # 实时提取标准库公开签名
+./build/dopant build --target linux -o hello-linux examples/00_hello_world.dp</pre>
         <button class="copy-btn" id="copyBtn">复制命令</button>
       </div>
     </div>
@@ -1377,15 +1377,15 @@ python test.py                                            # 跑全套语言、�
 
 <div class="wrap">
   <footer>
-    <span>Qi (契) · MIT License · github.com/picasso250/qi-lang</span>
-    <span>Docs: <a href="stdlib.html" style="text-decoration:underline;">stdlib.html</a> · <a href="AI_SPEC.md" style="text-decoration:underline;">AI_SPEC.md</a> · <a href="UNSAFE_FFI.md" style="text-decoration:underline;">UNSAFE_FFI.md</a> · <a href="https://github.com/picasso250/qi-lang/blob/master/DESIGN.md" target="_blank" rel="noopener" style="text-decoration:underline;">DESIGN.md</a></span>
+    <span>Dopant · MIT License · github.com/picasso250/dopant</span>
+    <span>Docs: <a href="stdlib.html" style="text-decoration:underline;">stdlib.html</a> · <a href="AI_SPEC.md" style="text-decoration:underline;">AI_SPEC.md</a> · <a href="UNSAFE_FFI.md" style="text-decoration:underline;">UNSAFE_FFI.md</a> · <a href="https://github.com/picasso250/dopant/blob/master/DESIGN.md" target="_blank" rel="noopener" style="text-decoration:underline;">DESIGN.md</a></span>
   </footer>
 </div>
 
 <script>
 const EXAMPLES = {
   result: {
-    cmd: "$ qi test examples/showcase_open_error.qi",
+    cmd: "$ dopant test examples/showcase_open_error.dp",
     hasFmt: false,
     code: `<span class="kw">import</span> <span class="st">"std/fs"</span>
 <span class="kw">import</span> <span class="st">"std/encoding/json"</span>
@@ -1418,37 +1418,37 @@ const EXAMPLES = {
 <span class="t-dim">    if err := json.Unmarshal(data, &amp;v); err != nil { return nil, err }</span>
 <span class="t-dim">    return v, nil</span>
 <span class="t-dim">}</span>`,
-    note: `<strong>看点：</strong> <code>!T</code> 是仅限返回契约的开放错误（不可静默丢弃），每个 <code>?</code> 保留原始类型与惰性 <code>str(e)</code>；需要局部兜底时可写 <code>read(p)? { fs.Error.NotFound =&gt; "{}" }</code>，未匹配变体继续传播。真实源码见 <code>examples/showcase_open_error.qi</code>。`
+    note: `<strong>看点：</strong> <code>!T</code> 是仅限返回契约的开放错误（不可静默丢弃），每个 <code>?</code> 保留原始类型与惰性 <code>str(e)</code>；需要局部兜底时可写 <code>read(p)? { fs.Error.NotFound =&gt; "{}" }</code>，未匹配变体继续传播。真实源码见 <code>examples/showcase_open_error.dp</code>。`
   },
   tailimport: {
-    cmd: "$ qi check &amp;&amp; qi fmt --stdout examples/showcase_tail_import.qi",
+    cmd: "$ dopant check &amp;&amp; dopant fmt --stdout examples/showcase_tail_import.dp",
     hasFmt: false,
     code: `<span class="cm"># AI 流式生成：先写完逻辑，最后顺手追加 import，无需回头改第一行</span>
 <span class="kw">fun</span> <span class="fn">main</span>(): <span class="ty">void</span> {
     <span class="kw">let</span> body = bytes.<span class="fn">new_buffer</span>()
-    body.<span class="fn">append</span>(<span class="fn">view</span>(<span class="st">"Hello, Qi!"</span>))
+    body.<span class="fn">append</span>(<span class="fn">view</span>(<span class="st">"Hello, Dopant!"</span>))
     <span class="fn">println</span>(body.<span class="fn">to_text</span>())
 }
 
 <span class="kw">import</span> <span class="st">"std/bytes"</span>`,
-    out: `<span class="t-prompt">$</span> qi check examples/showcase_tail_import.qi
+    out: `<span class="t-prompt">$</span> dopant check examples/showcase_tail_import.dp
 <span class="t-ok">OK</span>
 
-<span class="t-prompt">$</span> qi fmt --stdout examples/showcase_tail_import.qi
+<span class="t-prompt">$</span> dopant fmt --stdout examples/showcase_tail_import.dp
 <span class="kw">import</span> <span class="st">"std/bytes"</span>
 
 <span class="kw">fun</span> <span class="fn">main</span>(): <span class="ty">void</span> {
     <span class="kw">let</span> body = bytes.<span class="fn">new_buffer</span>()
-    body.<span class="fn">append</span>(<span class="fn">view</span>(<span class="st">"Hello, Qi!"</span>))
+    body.<span class="fn">append</span>(<span class="fn">view</span>(<span class="st">"Hello, Dopant!"</span>))
     <span class="fn">println</span>(body.<span class="fn">to_text</span>())
 }
 
 <span class="t-prompt">$</span> ./showcase_tail_import
-<span class="t-ok">Hello, Qi!</span>`,
-    note: `<strong>看点：</strong> AI 生成代码时经常写到一半才知道要引入哪个库。Qi 允许文件级 <code>import</code> 出现在末尾，<code>qi check</code> 直接接受，<code>qi fmt</code> 自动无损上移到顶部。真实源码见 <code>examples/showcase_tail_import.qi</code>。`
+<span class="t-ok">Hello, Dopant!</span>`,
+    note: `<strong>看点：</strong> AI 生成代码时经常写到一半才知道要引入哪个库。Dopant 允许文件级 <code>import</code> 出现在末尾，<code>dopant check</code> 直接接受，<code>dopant fmt</code> 自动无损上移到顶部。真实源码见 <code>examples/showcase_tail_import.dp</code>。`
   },
   enum: {
-    cmd: "$ qi test expr_option.qi",
+    cmd: "$ dopant test expr_option.dp",
     hasFmt: false,
     code: `<span class="kw">enum</span> <span class="ty">Expr</span> {
     Zero
@@ -1491,7 +1491,7 @@ const EXAMPLES = {
     note: `<strong>看点：</strong> <code>enum</code> 采用堆引用布局，递归 AST 天然有限大小，编译器按需生成深层值相等；普通 <code>Node</code> 100% 非空，全字段构造 + 穷尽 <code>match</code> 彻底堵死空指针暗雷。`
   },
   pkgmap: {
-    cmd: "$ qi test gc_defer_map.qi",
+    cmd: "$ dopant test gc_defer_map.dp",
     hasFmt: false,
     code: `<span class="kw">import</span> <span class="st">"std/gc"</span>
 
@@ -1521,11 +1521,11 @@ const EXAMPLES = {
     note: `<strong>看点：</strong> <code>gc.set_auto(false)</code> 暂停阈值自动回收、返回旧状态并用 <code>defer</code> 恢复，适合低延迟热路径与短命批处理；<code>map[K, V]</code> 统一用 <code>m[k]</code>/<code>m[k] = v</code> 读写，键仅允许不可变类型。`
   },
   m4: {
-    cmd: "$ qi test modern_demo.qi",
+    cmd: "$ dopant test modern_demo.dp",
     hasFmt: false,
     code: `<span class="kw">import</span> <span class="st">"std/strings"</span>
 
-<span class="cm"># 现代 Qi：view[T]、for..in、中括号 map、??、if 表达式、运行期契约与闭包</span>
+<span class="cm"># 现代 Dopant：view[T]、for..in、中括号 map、??、if 表达式、运行期契约与闭包</span>
 <span class="kw">fun</span> <span class="fn">score</span>(words: <span class="ty">view</span>[<span class="ty">str</span>], bonus: <span class="ty">i64</span>): <span class="ty">i64</span>
     pre bonus &gt;= <span class="nu">0</span>
     post result &gt;= bonus
@@ -1556,8 +1556,8 @@ const EXAMPLES = {
     <span class="kw">ret</span> <span class="kw">fun</span>(x: <span class="ty">i64</span>): <span class="ty">i64</span> { <span class="kw">ret</span> x + base }
 }
 
-<span class="kw">test</span> <span class="st">"modern Qi surface"</span> {
-    <span class="kw">let</span> words = [<span class="st">"  qi "</span>, <span class="st">"契"</span>, <span class="st">"core"</span>]
+<span class="kw">test</span> <span class="st">"modern Dopant surface"</span> {
+    <span class="kw">let</span> words = [<span class="st">"  dp "</span>, <span class="st">"dopant"</span>, <span class="st">"core"</span>]
     <span class="fn">assert</span>(<span class="fn">score</span>(<span class="fn">view</span>(words), <span class="nu">30</span>) == <span class="nu">39</span>, <span class="st">"view + for..in + trim"</span>)
     <span class="kw">let</span> counts = <span class="fn">tally</span>(<span class="st">"a, b ,a,,c"</span>)
     <span class="fn">assert</span>(counts.len == <span class="nu">3</span> &amp;&amp; counts[<span class="st">"a"</span>] == <span class="fn">some</span>(<span class="nu">2</span>), <span class="st">"map index + split"</span>)
@@ -1571,18 +1571,18 @@ const EXAMPLES = {
     }
     total += bump
     <span class="fn">assert</span>(total == <span class="nu">42</span>, <span class="st">"+= / ?? / parse_i64"</span>)
-    <span class="fn">assert</span>(<span class="st">"qi"</span>[<span class="nu">0</span>] == <span class="nu">113</span> &amp;&amp; strings.<span class="fn">contains</span>(<span class="st">"qi-lang"</span>, <span class="st">"lang"</span>), <span class="st">"str index + contains"</span>)
+    <span class="fn">assert</span>(<span class="st">"qi"</span>[<span class="nu">0</span>] == <span class="nu">113</span> &amp;&amp; strings.<span class="fn">contains</span>(<span class="st">"dopant"</span>, <span class="st">"lang"</span>), <span class="st">"str index + contains"</span>)
     <span class="fn">assert</span>(<span class="st">"a"</span> &lt; <span class="st">"b"</span> &amp;&amp; strings.<span class="fn">trim</span>(<span class="st">" a "</span>) == <span class="st">"a"</span>, <span class="st">"str ordering + trim"</span>)
 }`,
-    out: `  RUN   modern Qi surface
-  PASS  modern Qi surface
+    out: `  RUN   modern Dopant surface
+  PASS  modern Dopant surface
 
 1 passed, 0 failed
 <span class="t-dim">exit code: 0  (view + for..in + m[k] + ?? + if expr + string library + contracts)</span>`,
-    note: `<strong>看点：</strong> <code>view(words)</code> 显式传只读视图、零拷贝且跟随扩容；<code>counts[key] ?? 0</code> 短路兜底彻底省掉冗长 <code>match</code>；<code>for x in coll</code> 逐轮快照支持体内 <code>push</code>；<code>pre</code>/<code>post</code> 在运行期自动插桩，<code>qi fmt</code> 统一标准风格。`
+    note: `<strong>看点：</strong> <code>view(words)</code> 显式传只读视图、零拷贝且跟随扩容；<code>counts[key] ?? 0</code> 短路兜底彻底省掉冗长 <code>match</code>；<code>for x in coll</code> 逐轮快照支持体内 <code>push</code>；<code>pre</code>/<code>post</code> 在运行期自动插桩，<code>dopant fmt</code> 统一标准风格。`
   },
   verifier: {
-    cmd: "$ qi check broken.qi",
+    cmd: "$ dopant check broken.dp",
     hasFmt: true,
     code: `<span class="kw">type</span> <span class="ty">Item</span> {
     label: <span class="ty">str</span>
@@ -1602,37 +1602,37 @@ const EXAMPLES = {
         <span class="ty">Color</span>.Red =&gt; <span class="nu">1</span>
     }
 }`,
-    outText: `error[E0204] broken.qi:13:13: missing field 'label' in 'Item' literal
+    outText: `error[E0204] broken.dp:13:13: missing field 'label' in 'Item' literal
   13 |     let a = Item { value: 10 }
   at: Item
   expected: label: str, found: missing
-  def: type Item { label: str, value: i64 } (broken.qi:1)
+  def: type Item { label: str, value: i64 } (broken.dp:1)
   hint: add 'label: &lt;str&gt;' to the literal
 
-error[E0403] broken.qi:14:13: cannot infer type of 'none'
+error[E0403] broken.dp:14:13: cannot infer type of 'none'
   14 |     let x = none
   at: none
   expected: option[T] context, found: none
   hint: add a type annotation like 'let x: option[i64] = none'
 
-error[E0401] broken.qi:15:9: non-exhaustive match: missing Color.Green, Color.Rgb(i64)
+error[E0401] broken.dp:15:9: non-exhaustive match: missing Color.Green, Color.Rgb(i64)
   15 |     ret match c {
   at: match
   expected: all variants handled, found: missing: Color.Green, Color.Rgb(i64)
-  def: enum Color { Red, Green, Rgb(i64) } (broken.qi:6)
+  def: enum Color { Red, Green, Rgb(i64) } (broken.dp:6)
   hint: add arm(s) for Color.Green, Color.Rgb(i64)`,
     outJson: `[
   {
     "code": "E0204",
-    "file": "broken.qi", "line": 13, "col": 13,
+    "file": "broken.dp", "line": 13, "col": 13,
     "message": "missing field 'label' in 'Item' literal",
     "expected": "label: str", "found": "missing",
-    "def": "type Item { label: str, value: i64 } (broken.qi:1)",
+    "def": "type Item { label: str, value: i64 } (broken.dp:1)",
     "hint": "add 'label: &lt;str&gt;' to the literal"
   },
   {
     "code": "E0403",
-    "file": "broken.qi", "line": 14, "col": 13,
+    "file": "broken.dp", "line": 14, "col": 13,
     "message": "cannot infer type of 'none'",
     "expected": "option[T] context", "found": "none",
     "def": "",
@@ -1640,11 +1640,11 @@ error[E0401] broken.qi:15:9: non-exhaustive match: missing Color.Green, Color.Rg
   },
   {
     "code": "E0401",
-    "file": "broken.qi", "line": 15, "col": 9,
+    "file": "broken.dp", "line": 15, "col": 9,
     "message": "non-exhaustive match: missing Color.Green, Color.Rgb(i64)",
     "expected": "all variants handled",
     "found": "missing: Color.Green, Color.Rgb(i64)",
-    "def": "enum Color { Red, Green, Rgb(i64) } (broken.qi:6)",
+    "def": "enum Color { Red, Green, Rgb(i64) } (broken.dp:6)",
     "hint": "add arm(s) for Color.Green, Color.Rgb(i64)"
   }
 ]`,
@@ -1668,8 +1668,8 @@ function renderPlay() {
   if (ex.hasFmt) {
     fmtSwitch.style.display = "inline-flex";
     cmdEl.textContent = currentFmt === "json"
-      ? "$ qi check --error-format=json broken.qi"
-      : "$ qi check broken.qi";
+      ? "$ dopant check --error-format=json broken.dp"
+      : "$ dopant check broken.dp";
     outEl.innerHTML = currentFmt === "json" ? ex.outJson : ex.outText;
   } else {
     fmtSwitch.style.display = "none";

@@ -23,8 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tests" / "mcp_probe"))
 import run as mcp
 
-COMPILER = ROOT / "build" / ("qi.exe" if os.name == "nt" else "qi")
-SOURCE = ROOT / "examples" / "mcp_shell_server.qi"
+COMPILER = ROOT / "build" / ("dopant.exe" if os.name == "nt" else "dopant")
+SOURCE = ROOT / "examples" / "mcp_shell_server.dp"
 TOTAL_RESPONSES = 160
 
 

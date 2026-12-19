@@ -13,7 +13,7 @@ import zipfile
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 ROOT = Path(__file__).resolve().parents[2]
 B64 = lambda b: base64.b64encode(b).decode("ascii")
 
@@ -87,7 +87,7 @@ def main():
         folder=Path(folder)
         for target in ("windows","linux"):
             exe=folder/("zip.exe" if target=="windows" else "zip")
-            r=subprocess.run([str(compiler),"build","--target",target,"-o",str(exe),str(Path(__file__).with_name("zip_cli.qi"))],cwd=ROOT,capture_output=True,timeout=60)
+            r=subprocess.run([str(compiler),"build","--target",target,"-o",str(exe),str(Path(__file__).with_name("zip_cli.dp"))],cwd=ROOT,capture_output=True,timeout=60)
             assert r.returncode==0,(r.stdout,r.stderr)
             if target==host:native=exe
         worker = stack.enter_context(BatchClient(native, ROOT))

@@ -1,0 +1,286 @@
+# End-to-end coverage for std/encoding/base64, run in-process with `dopant test`.
+# Kept in the package folder as `base64_test.dp` so `dopant test std/encoding/base64`
+# picks it up and `dopant build` on a consumer never sees it. Every assertion goes
+# through the public API. Expected strings are fixed RFC 4648 / Python
+# `base64` answers, never values produced by this codec.
+
+fun bytes_text(data: list[u8]): str {
+    if data.len == 0 {
+        ret ""
+    }
+    ret str(view(data))
+}
+
+fun ok_bytes(decoder: fun(str): !list[u8], text: str): list[u8] {
+    match decoder(text) {
+        ok(v) => ret v
+        err(e) => panic("unexpected error for " + text + ": " + str(e))
+    }
+}
+
+fun bad_error(decoder: fun(str): !list[u8], text: str): Error {
+    match decoder(text) {
+        ok(_) => panic("decoder accepted invalid text: " + text)
+        err(e) => ret (e.as (Error) ?? panic("unexpected error payload"))
+    }
+}
+
+test "padded standard keeps its RFC 4648 vectors and decode_text" {
+    assert(encode(view("")) == "")
+    assert(encode(view("f")) == "Zg==")
+    assert(encode(view("fo")) == "Zm8=")
+    assert(encode(view("foo")) == "Zm9v")
+    assert(encode(view("foob")) == "Zm9vYg==")
+    assert(encode(view("fooba")) == "Zm9vYmE=")
+    assert(encode(view("foobar")) == "Zm9vYmFy")
+    assert(bytes_text(ok_bytes(decode, "Zg==")) == "f")
+    assert(bytes_text(ok_bytes(decode, "Zm8=")) == "fo")
+    assert(bytes_text(ok_bytes(decode, "Zm9v")) == "foo")
+    assert(bytes_text(ok_bytes(decode, "Zm9vYg==")) == "foob")
+    assert(bytes_text(ok_bytes(decode, "Zm9vYmE=")) == "fooba")
+    assert(bytes_text(ok_bytes(decode, "Zm9vYmFy")) == "foobar")
+    assert(ok_bytes(decode, "").len == 0)
+    assert((decode_text("") ?? panic("empty")) == "")
+    assert((decode_text("Zm9vYmFy") ?? panic("text")) == "foobar")
+}
+
+test "all four encoders match Python base64" {
+    assert(encode(view("f")) == "Zg==")
+    assert(encode_url(view("f")) == "Zg==")
+    assert(encode_raw(view("f")) == "Zg")
+    assert(encode_raw_url(view("f")) == "Zg")
+    assert(encode(view("fo")) == "Zm8=")
+    assert(encode_url(view("fo")) == "Zm8=")
+    assert(encode_raw(view("fo")) == "Zm8")
+    assert(encode_raw_url(view("fo")) == "Zm8")
+    assert(encode(view("foo")) == "Zm9v")
+    assert(encode_url(view("foo")) == "Zm9v")
+    assert(encode_raw(view("foo")) == "Zm9v")
+    assert(encode_raw_url(view("foo")) == "Zm9v")
+
+    let plus_slash: list[u8] = [u8(251), u8(255)]
+    assert(encode(view(plus_slash)) == "+/8=")
+    assert(encode_url(view(plus_slash)) == "-_8=")
+    assert(encode_raw(view(plus_slash)) == "+/8")
+    assert(encode_raw_url(view(plus_slash)) == "-_8")
+
+    let binary: list[u8] = [u8(255), u8(0), u8(128), u8(10), u8(16), u8(39), u8(255)]
+    assert(encode(view(binary)) == "/wCAChAn/w==")
+    assert(encode_url(view(binary)) == "_wCAChAn_w==")
+    assert(encode_raw(view(binary)) == "/wCAChAn/w")
+    assert(encode_raw_url(view(binary)) == "_wCAChAn_w")
+
+    let empty: list[u8] = []
+    assert(encode(view(empty)) == "")
+    assert(encode_url(view(empty)) == "")
+    assert(encode_raw(view(empty)) == "")
+    assert(encode_raw_url(view(empty)) == "")
+}
+
+test "all four decoders read their own spelling" {
+    let expected = str(view([u8(251), u8(255)]))
+    assert(bytes_text(ok_bytes(decode, "+/8=")) == expected)
+    assert(bytes_text(ok_bytes(decode_url, "-_8=")) == expected)
+    assert(bytes_text(ok_bytes(decode_raw, "+/8")) == expected)
+    assert(bytes_text(ok_bytes(decode_raw_url, "-_8")) == expected)
+    assert(ok_bytes(decode_url, "").len == 0)
+    assert(ok_bytes(decode_raw, "").len == 0)
+    assert(ok_bytes(decode_raw_url, "").len == 0)
+}
+
+test "every byte value round-trips through all four variants" {
+    let data: list[u8] = []
+    for i in 0..256 {
+        push(data, u8(i))
+    }
+    # These four strings are Python base64.b64encode / urlsafe_b64encode
+    # results for bytes(range(256)), with '=' stripped for the raw variants.
+    assert(encode(view(data)) == "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/w==")
+    assert(encode_url(view(data)) == "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn-AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq-wsbKztLW2t7i5uru8vb6_wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t_g4eLj5OXm5-jp6uvs7e7v8PHy8_T19vf4-fr7_P3-_w==")
+    assert(encode_raw(view(data)) == "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0+P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn+AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq+wsbKztLW2t7i5uru8vb6/wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t/g4eLj5OXm5+jp6uvs7e7v8PHy8/T19vf4+fr7/P3+/w")
+    assert(encode_raw_url(view(data)) == "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8gISIjJCUmJygpKissLS4vMDEyMzQ1Njc4OTo7PD0-P0BBQkNERUZHSElKS0xNTk9QUVJTVFVWV1hZWltcXV5fYGFiY2RlZmdoaWprbG1ub3BxcnN0dXZ3eHl6e3x9fn-AgYKDhIWGh4iJiouMjY6PkJGSk5SVlpeYmZqbnJ2en6ChoqOkpaanqKmqq6ytrq-wsbKztLW2t7i5uru8vb6_wMHCw8TFxsfIycrLzM3Oz9DR0tPU1dbX2Nna29zd3t_g4eLj5OXm5-jp6uvs7e7v8PHy8_T19vf4-fr7_P3-_w")
+
+    let a = ok_bytes(decode, encode(view(data)))
+    let b = ok_bytes(decode_url, encode_url(view(data)))
+    let c = ok_bytes(decode_raw, encode_raw(view(data)))
+    let d = ok_bytes(decode_raw_url, encode_raw_url(view(data)))
+    for back in [a, b, c, d] {
+        assert(back.len == data.len)
+        for i in 0..256 {
+            assert(back[i] == data[i])
+        }
+    }
+}
+
+test "wrong lengths report InvalidLength with offset -1" {
+    let e = bad_error(decode, "Zg")
+    match e {
+        Error.InvalidLength { length } => {
+            assert(length == 2)
+            assert(e.offset() == -1)
+            assert(str(e) == "invalid base64 length 2")
+        }
+        _ => panic("wrong variant")
+    }
+    let u = bad_error(decode_url, "Zg=")
+    match u {
+        Error.InvalidLength { length } => assert(length == 3)
+        _ => panic("wrong variant")
+    }
+    let r = bad_error(decode_raw, "Z")
+    match r {
+        Error.InvalidLength { length } => {
+            assert(length == 1)
+            assert(r.offset() == -1)
+            assert(str(r) == "invalid base64 length 1")
+        }
+        _ => panic("wrong variant")
+    }
+    let ru = bad_error(decode_raw_url, "Zg===")
+    match ru {
+        Error.InvalidLength { length } => assert(length == 5)
+        _ => panic("wrong variant")
+    }
+}
+
+test "each decoder rejects the other alphabet and mixed alphabets" {
+    let e = bad_error(decode, "-_8=")
+    match e {
+        Error.InvalidCharacter { offset, byte } => {
+            assert(offset == 0)
+            assert(byte == 45)
+            assert(e.offset() == 0)
+            assert(str(e) == "invalid base64 character (byte 45) at offset 0")
+        }
+        _ => panic("wrong variant")
+    }
+    let u = bad_error(decode_url, "+/8=")
+    match u {
+        Error.InvalidCharacter { offset, byte } => {
+            assert(offset == 0)
+            assert(byte == 43)
+        }
+        _ => panic("wrong variant")
+    }
+    let mixed = bad_error(decode, "A-AA")
+    match mixed {
+        Error.InvalidCharacter { offset, byte } => {
+            assert(offset == 1)
+            assert(byte == 45)
+        }
+        _ => panic("wrong variant")
+    }
+    let mixed_raw = bad_error(decode_raw_url, "+_8")
+    match mixed_raw {
+        Error.InvalidCharacter { offset, byte } => {
+            assert(offset == 0)
+            assert(byte == 43)
+        }
+        _ => panic("wrong variant")
+    }
+    let mixed_url = bad_error(decode_raw, "-_8")
+    match mixed_url {
+        Error.InvalidCharacter { offset } => assert(offset == 0)
+        _ => panic("wrong variant")
+    }
+}
+
+test "padding is only accepted where it belongs" {
+    let e = bad_error(decode_raw, "Zg==")
+    match e {
+        Error.InvalidCharacter { offset, byte } => {
+            assert(offset == 2)
+            assert(byte == 61)
+        }
+        _ => panic("wrong variant")
+    }
+    let u = bad_error(decode_raw_url, "Zg==")
+    match u {
+        Error.InvalidCharacter { offset } => assert(offset == 2)
+        _ => panic("wrong variant")
+    }
+    let middle = bad_error(decode, "Zg=8")
+    match middle {
+        Error.InvalidPadding { offset } => {
+            assert(offset == 3)
+            assert(middle.offset() == 3)
+            assert(str(middle) == "invalid base64 padding at offset 3")
+        }
+        _ => panic("wrong variant")
+    }
+    let too_much = bad_error(decode_url, "A===")
+    match too_much {
+        Error.InvalidPadding { offset } => assert(offset == 1)
+        _ => panic("wrong variant")
+    }
+    let only_pad = bad_error(decode, "====")
+    match only_pad {
+        Error.InvalidPadding { offset } => assert(offset == 0)
+        _ => panic("wrong variant")
+    }
+}
+
+test "whitespace is never skipped" {
+    let e = bad_error(decode, " Zg==")
+    match e {
+        Error.InvalidLength { length } => assert(length == 5)
+        _ => panic("wrong variant")
+    }
+    let u = bad_error(decode_url, "Zg==\n")
+    match u {
+        Error.InvalidLength { length } => assert(length == 5)
+        _ => panic("wrong variant")
+    }
+    let r = bad_error(decode_raw, "Zg\n")
+    match r {
+        Error.InvalidCharacter { offset, byte } => {
+            assert(offset == 2)
+            assert(byte == 10)
+        }
+        _ => panic("wrong variant")
+    }
+    let ru = bad_error(decode_raw_url, "Z g")
+    match ru {
+        Error.InvalidCharacter { offset, byte } => {
+            assert(offset == 1)
+            assert(byte == 32)
+        }
+        _ => panic("wrong variant")
+    }
+}
+
+test "non-canonical trailing bits are rejected in every mode" {
+    let e = bad_error(decode, "Zh==")
+    match e {
+        Error.NonZeroTrailingBits { offset } => {
+            assert(offset == 1)
+            assert(e.offset() == 1)
+            assert(str(e) == "non-zero trailing bits at offset 1")
+        }
+        _ => panic("wrong variant")
+    }
+    let u = bad_error(decode_url, "Zh==")
+    match u {
+        Error.NonZeroTrailingBits { offset } => assert(offset == 1)
+        _ => panic("wrong variant")
+    }
+    let r = bad_error(decode_raw, "Zh")
+    match r {
+        Error.NonZeroTrailingBits { offset } => assert(offset == 1)
+        _ => panic("wrong variant")
+    }
+    let ru = bad_error(decode_raw_url, "Zm9")
+    match ru {
+        Error.NonZeroTrailingBits { offset } => assert(offset == 2)
+        _ => panic("wrong variant")
+    }
+    assert(bytes_text(ok_bytes(decode, "Zg==")) == "f")
+    assert(bytes_text(ok_bytes(decode_raw, "Zg")) == "f")
+}
+
+test "decode_text still propagates decode errors" {
+    match decode_text("Zg") {
+        ok(_) => panic("expected an error")
+        err(e) => assert(str(e) == "invalid base64 length 2")
+    }
+}

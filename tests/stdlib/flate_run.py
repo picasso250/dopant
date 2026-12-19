@@ -10,7 +10,7 @@ import tempfile
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -122,7 +122,7 @@ def main():
         for target in ("windows", "linux"):
             exe = folder / ("flate.exe" if target == "windows" else "flate")
             r = subprocess.run([str(compiler), "build", "--target", target,
-                                "-o", str(exe), str(Path(__file__).with_name("flate_cli.qi"))],
+                                "-o", str(exe), str(Path(__file__).with_name("flate_cli.dp"))],
                                cwd=ROOT,capture_output=True,timeout=60)
             assert r.returncode == 0, (r.stdout,r.stderr)
             if target == host:
@@ -262,7 +262,7 @@ def main():
             elif not ref.unused_data:
                 assert decode(data,4096)==(len(data),out),data.hex()
         print(f"PASS flate: {count} zlib streams (all block types), {len(samples)} Qi streams independently decoded, multi-block/prefix, limits and {len(malformed)} malformed/random inputs")
-        for name,data in [("repetitive",b"abc"*100000),("random",random.Random(1).randbytes(300000)),("source", (ROOT/"src/qi.qi").read_bytes())]:
+        for name,data in [("repetitive",b"abc"*100000),("random",random.Random(1).randbytes(300000)),("source", (ROOT/"src/dopant.dp").read_bytes())]:
             packed=base64.b64decode(call("compress",data)[0],validate=True)
             assert zlib.decompress(packed,-15)==data
             print(f"  {name}: {len(data)} -> {len(packed)} bytes; zlib level 6: {len(raw(data))}")

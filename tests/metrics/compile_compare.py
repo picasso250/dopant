@@ -26,9 +26,9 @@ import time
 ROOT = Path(__file__).resolve().parents[2]
 DIR = ROOT / 'build' / 'metrics' / 'cross-compiler-inputs'
 REPORT = ROOT / 'build' / 'metrics' / 'cross-compiler.json'
-QI = ROOT / 'build' / ('qi.exe' if sys.platform == 'win32' else 'qi')
-LANGS = ('c', 'go', 'rust', 'qi')
-EXT = {'c': 'c', 'go': 'go', 'rust': 'rs', 'qi': 'qi'}
+QI = ROOT / 'build' / ('dopant.exe' if sys.platform == 'win32' else 'dopant')
+LANGS = ('c', 'go', 'rust', 'dopant')
+EXT = {'c': 'c', 'go': 'go', 'rust': 'rs', 'dopant': 'dp'}
 NL = chr(92) + 'n'  # literal backslash-n in a generated C string
 
 
@@ -46,7 +46,7 @@ def source(task: str, lang: str, n: int | None = None) -> Path:
                     '  return 0;\n}\n')
             result.write_text(code, 'utf8')
         else:
-            original = ROOT / 'tests' / 'metrics' / 'cases' / 'even_sum' / {'qi': 'qi.qi', 'rust': 'rust.rs', 'go': 'go.go'}[lang]
+            original = ROOT / 'tests' / 'metrics' / 'cases' / 'even_sum' / {'dopant': 'dopant.dp', 'rust': 'rust.rs', 'go': 'go.go'}[lang]
             shutil.copyfile(original, result)
     else:
         if n % 100 or n <= 0:
@@ -150,7 +150,7 @@ def main() -> None:
         'host': platform.platform(), 'git_revision': sha.stdout.strip(),
         'versions': versions,
         'modes': {'c': 'gcc -O0 -g0', 'go': 'go build (fresh main package, cached stdlib)',
-                  'rust': 'rustc -C opt-level=0 -C debuginfo=0', 'qi': 'qi build (no cache)'},
+                  'rust': 'rustc -C opt-level=0 -C debuginfo=0', 'dopant': 'dopant build (no cache)'},
         'note': 'Process launch, compilation and linking included; warm filesystem caches; synthetic functions are not representative of full compiler complexity.',
         'cases': {},
     }

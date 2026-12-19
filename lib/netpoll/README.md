@@ -26,11 +26,11 @@ caller can update its deadline and continue without crashing the server.
 
 ```powershell
 python build.py
-.\build\qi.exe build -o build\http_coop.exe examples\http_coop_server.qi
+.\build\dopant.exe build -o build\http_coop.exe examples\http_coop_server.dp
 .\build\http_coop.exe 8081
 # Another terminal: curl http://127.0.0.1:8081/health
 python tests/netpoll/run.py
-# This suite also builds tests/netpoll/would_block.qi for both targets and
+# This suite also builds tests/netpoll/would_block.dp for both targets and
 # executes it on the host against real loopback TCP sockets.
 ```
 

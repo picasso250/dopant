@@ -40,9 +40,9 @@ def git(*args: str) -> bytes:
 def classify(path: str) -> str | None:
     if path.startswith(('stage0/', 'bootstrap/')) and path.endswith('.py'):
         return 'stage0_python'
-    if path.startswith('src/') and path.endswith('.qi'):
+    if path.startswith('src/') and path.endswith(('.dp', '.qi')):
         return 'stage2_qi'
-    if path.startswith('runtime/') and (path.endswith('.asm') or path.endswith('.qi')):
+    if path.startswith('runtime/') and path.endswith(('.asm', '.dp', '.qi')):
         return 'stage2_runtime'
     if path == 'docs/AI_SPEC.md':
         return 'ai_spec'
@@ -59,7 +59,7 @@ def count_lines(text: str, path: str) -> dict[str, int]:
     """
     lines = text.splitlines()
     # Qi comments use #, private assembly uses ;. Markdown has no Qi code LOC.
-    prefix = ';' if path.endswith('.asm') else ('#' if path.endswith(('.qi', '.py')) else None)
+    prefix = ';' if path.endswith('.asm') else ('#' if path.endswith(('.dp', '.qi', '.py')) else None)
     blank = sum(not line.strip() for line in lines)
     comments = sum(line.lstrip().startswith(prefix) for line in lines if line.strip()) if prefix else 0
     return {'physical': len(lines), 'nonblank': len(lines) - blank,
@@ -95,7 +95,7 @@ def count_tree(files: dict[str, bytes], encoder) -> dict:
         for key, value in line_counts.items():
             rows[group][key] += value
     if totals['stage2_qi'] == 0:
-        raise RuntimeError('no Stage 2 .qi source in this revision')
+        raise RuntimeError('no Stage 2 .dp/.qi source in this revision')
     if totals['ai_spec'] == 0:
         raise RuntimeError('no AI_SPEC.md in this revision')
     return {'tokens': totals, 'bytes': sizes, 'lines': rows, 'file_lines': per_file_lines,
@@ -208,7 +208,7 @@ def main() -> int:
     if args.working_tree:
         points.append(working(encoder))
     report = {'schema': 1, 'tokenizer': ENCODING, 'tiktoken_version': tiktoken.__version__,
-              'scope': 'stage0 or bootstrap Python, stage2 src/*.qi and runtime/*, docs/AI_SPEC.md; frozen stage1/ separately',
+              'scope': 'stage0 or bootstrap Python, stage2 src/*.dp (and historical *.qi) and runtime/*, docs/AI_SPEC.md; frozen stage1/ separately',
               'commits': points}
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
     OUTPUT.write_text(json.dumps(report, indent=2, ensure_ascii=False) + '\n', 'utf8')

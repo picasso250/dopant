@@ -5,11 +5,11 @@ cooperative serving) the experimental `lib/netpoll`; it adds no compiler
 builtins, additional language syntax, or stage-1 changes.
 The example also imports `std/encoding/json` for a local POST echo endpoint. Both the
 Windows PE executable and Linux static ELF executable compile from the same
-`examples/http_server.qi` source.
+`examples/http_server.dp` source.
 
 ```powershell
 python build.py
-.\build\qi.exe build -o build\http_server.exe examples\http_server.qi
+.\build\dopant.exe build -o build\http_server.exe examples\http_server.dp
 .\build\http_server.exe 8080
 # In another terminal: curl -i http://127.0.0.1:8080/health
 python tests/http/run.py
@@ -100,7 +100,7 @@ malformed input, HTTP status codes, CRLF framing and EOF/close semantics.
 A second **pure Qi** example exercises the HTTP JSON-RPC seam with zero tools:
 
 ```powershell
-.\build\qi.exe build -o build\mcp_probe.exe examples\mcp_probe_server.qi
+.\build\dopant.exe build -o build\mcp_probe.exe examples\mcp_probe_server.dp
 .\build\mcp_probe.exe 0
 python tests/mcp_probe/run.py
 python tests/http_coop/run.py   # 100 stalled POST clients + malformed/aborted peers

@@ -13,7 +13,7 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parents[1]
 ROOT = TESTS.parent
 sys.path.insert(0, str(TESTS))
-import qi_runner
+import dopant_runner
 
 
 MULTI_ERROR_SRC = """type Point {
@@ -82,7 +82,7 @@ fun sum_nums(xs: list[i64]): i64 {
     ret acc
 }
 
-fun __qi_test_0(): i64 {
+fun __dp_test_0(): i64 {
     ret 77
 }
 
@@ -92,7 +92,7 @@ test "bool and unary ops" {
     assert(!false, "!false should be true")
     assert(abs_val(-7) == 7, "abs(-7) == 7")
     assert(abs_val(5) == 5)
-    assert(__qi_test_0() == 77, "user __qi_test_0 does not collide")
+    assert(__dp_test_0() == 77, "user __dp_test_0 does not collide")
 }
 
 test "list direct indexing and nested lists" {
@@ -232,7 +232,7 @@ def run_qi(compiler: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess
 
 
 def main() -> int:
-    compiler = qi_runner.compiler_path()
+    compiler = dopant_runner.compiler_path()
     is_linux = sys.platform.startswith("linux")
     cross_target = "windows" if is_linux else "linux"
     cross_magic = b"MZ" if is_linux else b"\x7fELF"
@@ -241,10 +241,10 @@ def main() -> int:
         work = Path(tmp)
 
         # 1. Exact multi-error JSON diagnostics (no spurious extras)
-        (work / "multi_err.qi").write_text(MULTI_ERROR_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "--error-format=json", "multi_err.qi")
+        (work / "multi_err.dp").write_text(MULTI_ERROR_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "--error-format=json", "multi_err.dp")
         if res.returncode == 0:
-            print("  FAIL  multi_err.qi unexpectedly passed qi check")
+            print("  FAIL  multi_err.dp unexpectedly passed dopant check")
             return 1
         diags = json.loads(res.stdout)
         codes = [d["code"] for d in diags]
@@ -256,64 +256,64 @@ def main() -> int:
         if "x, y" not in field_diag["hint"]:
             print(f"  FAIL  E0309 hint did not list available fields: {field_diag}")
             return 1
-        print("  PASS  qi check --error-format=json collected exact 5 diagnostics with spans & hints")
+        print("  PASS  dopant check --error-format=json collected exact 5 diagnostics with spans & hints")
 
         # 2. Clean library check (default text returns OK; json returns [])
-        (work / "lib.qi").write_text(VALID_LIB_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "lib.qi")
+        (work / "lib.dp").write_text(VALID_LIB_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "lib.dp")
         if res.returncode != 0 or res.stdout.strip() != "OK":
             print(f"  FAIL  valid library text check failed: rc={res.returncode} out={res.stdout!r}")
             return 1
-        res = run_qi(compiler, work, "check", "--error-format=json", "lib.qi")
+        res = run_qi(compiler, work, "check", "--error-format=json", "lib.dp")
         if res.returncode != 0 or json.loads(res.stdout) != []:
             print(f"  FAIL  valid library json check failed: rc={res.returncode} out={res.stdout!r}")
             return 1
-        print("  PASS  qi check returns OK (text) and [] (json) on main-less library")
+        print("  PASS  dopant check returns OK (text) and [] (json) on main-less library")
 
         # 2b. Default self-contained text diagnostics: source line, at: slice, def:, and truncation
-        res = run_qi(compiler, work, "check", "multi_err.qi")
+        res = run_qi(compiler, work, "check", "multi_err.dp")
         if res.returncode == 0:
-            print("  FAIL  multi_err.qi unexpectedly passed default text check")
+            print("  FAIL  multi_err.dp unexpectedly passed default text check")
             return 1
         must_contain = [
-            "error[E0309] multi_err.qi:13:",
+            "error[E0309] multi_err.dp:13:",
             "13 |     let v = p.z",
-            "def: type Point { x: i64, y: i64 } (multi_err.qi:1)",
-            "error[E0311] multi_err.qi:14:",
+            "def: type Point { x: i64, y: i64 } (multi_err.dp:1)",
+            "error[E0311] multi_err.dp:14:",
             '14 |     let n = add("oops", 2)',
             'at: "oops"',
-            "def: fun add(a: i64, b: i64): i64 (multi_err.qi:6)",
+            "def: fun add(a: i64, b: i64): i64 (multi_err.dp:6)",
         ]
         for needle in must_contain:
             if needle not in res.stdout:
                 print(f"  FAIL  default text diagnostic missing {needle!r}:\n{res.stdout}")
                 return 1
         many_lines = ["fun spam(): void {"] + [f"    let v{i} = missing_{i}" for i in range(20)] + ["}", ""]
-        (work / "many_err.qi").write_text("\n".join(many_lines), encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "many_err.qi")
+        (work / "many_err.dp").write_text("\n".join(many_lines), encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "many_err.dp")
         if res.returncode == 0 or "... and 5 more error(s)" not in res.stdout:
             print(f"  FAIL  default text diagnostic did not cap at 15 errors:\n{res.stdout}")
             return 1
         print("  PASS  default text diagnostics include source line, at: slice, def:, and 15-error cap")
 
-        # 3. `qi test` exercises P0 list indexing, list[bool], nested lists, shadowing, and __qi_test_0
-        (work / "app.qi").write_text(BUILD_AND_TEST_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "test", "app.qi")
+        # 3. `dopant test` exercises P0 list indexing, list[bool], nested lists, shadowing, and __dp_test_0
+        (work / "app.dp").write_text(BUILD_AND_TEST_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "test", "app.dp")
         if res.returncode != 0 or "4 passed, 0 failed" not in res.stdout:
-            print(f"  FAIL  qi test failed: rc={res.returncode}\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  dopant test failed: rc={res.returncode}\n{res.stdout}\n{res.stderr}")
             return 1
-        leftovers = list(work.glob(".qi_test_*"))
+        leftovers = list(work.glob(".dopant_test_*"))
         if leftovers:
-            print(f"  FAIL  qi test left temp files behind: {leftovers}")
+            print(f"  FAIL  dopant test left temp files behind: {leftovers}")
             return 1
-        print("  PASS  qi test verified list[T] indexing, nested lists, block shadowing, and cleanup")
+        print("  PASS  dopant test verified list[T] indexing, nested lists, block shadowing, and cleanup")
 
         # 4. Out-of-bounds list index fails cleanly at runtime
-        (work / "oob.qi").write_text(OOB_SRC, encoding="utf-8", newline="\n")
+        (work / "oob.dp").write_text(OOB_SRC, encoding="utf-8", newline="\n")
         oob_exe = work / ("oob" if is_linux else "oob.exe")
-        res = run_qi(compiler, work, "build", "-o", str(oob_exe), "oob.qi")
+        res = run_qi(compiler, work, "build", "-o", str(oob_exe), "oob.dp")
         if res.returncode != 0:
-            print(f"  FAIL  oob.qi failed to compile: {res.stdout}")
+            print(f"  FAIL  oob.dp failed to compile: {res.stdout}")
             return 1
         oob_run = subprocess.run([str(oob_exe)], cwd=work, capture_output=True, text=True, timeout=5)
         if oob_run.returncode == 0 or "list index out of bounds" not in oob_run.stdout:
@@ -321,53 +321,53 @@ def main() -> int:
             return 1
         print("  PASS  out-of-bounds list indexing trapped cleanly at runtime")
 
-        # 5. `qi test --filter` match & zero-match failure
-        res = run_qi(compiler, work, "test", "--filter", "alpha", "app.qi")
+        # 5. `dopant test --filter` match & zero-match failure
+        res = run_qi(compiler, work, "test", "--filter", "alpha", "app.dp")
         if res.returncode != 0 or "1 passed, 0 failed" not in res.stdout:
-            print(f"  FAIL  qi test --filter alpha failed: rc={res.returncode}\n{res.stdout}")
+            print(f"  FAIL  dopant test --filter alpha failed: rc={res.returncode}\n{res.stdout}")
             return 1
-        res = run_qi(compiler, work, "test", "--filter", "no-such-test", "app.qi")
+        res = run_qi(compiler, work, "test", "--filter", "no-such-test", "app.dp")
         if res.returncode == 0:
-            print(f"  FAIL  qi test --filter zero-match falsely succeeded: {res.stdout}")
+            print(f"  FAIL  dopant test --filter zero-match falsely succeeded: {res.stdout}")
             return 1
-        print("  PASS  qi test --filter passed on match and failed on zero-match")
+        print("  PASS  dopant test --filter passed on match and failed on zero-match")
 
         # 6. Early exit(0) inside a test must NOT produce a false green pass
-        (work / "early_exit.qi").write_text(EARLY_EXIT_TEST_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "test", "early_exit.qi")
+        (work / "early_exit.dp").write_text(EARLY_EXIT_TEST_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "test", "early_exit.dp")
         if res.returncode == 0 or "exited early" not in res.stdout:
             print(f"  FAIL  early exit(0) in test was not caught: rc={res.returncode}\n{res.stdout}")
             return 1
-        if list(work.glob(".qi_test_*")):
+        if list(work.glob(".dopant_test_*")):
             print("  FAIL  early_exit test left temp files behind")
             return 1
-        print("  PASS  qi test caught early exit(0) false-green escape")
+        print("  PASS  dopant test caught early exit(0) false-green escape")
 
         # 7. Failing assert exits non-zero and prints source location + message
-        (work / "fail_test.qi").write_text(FAILING_TEST_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "test", "fail_test.qi")
+        (work / "fail_test.dp").write_text(FAILING_TEST_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "test", "fail_test.dp")
         if res.returncode == 0 or "ASSERTION FAILED" not in res.stdout or "boom: math mismatch" not in res.stdout:
             print(f"  FAIL  failing assert did not report cleanly: rc={res.returncode}\n{res.stdout}")
             return 1
         print("  PASS  failing assert reported file:line + message and exited non-zero")
 
-        # 8. Cross-target `qi test` rejected without --emit-only, succeeds with --emit-only
-        res = run_qi(compiler, work, "test", "--target", cross_target, "app.qi")
+        # 8. Cross-target `dopant test` rejected without --emit-only, succeeds with --emit-only
+        res = run_qi(compiler, work, "test", "--target", cross_target, "app.dp")
         if res.returncode == 0:
-            print("  FAIL  cross-target qi test without --emit-only should fail")
+            print("  FAIL  cross-target dopant test without --emit-only should fail")
             return 1
         cross_test_bin = work / "cross_test_bin"
-        res = run_qi(compiler, work, "test", "--target", cross_target, "--emit-only", "-o", str(cross_test_bin), "app.qi")
+        res = run_qi(compiler, work, "test", "--target", cross_target, "--emit-only", "-o", str(cross_test_bin), "app.dp")
         if res.returncode != 0 or not cross_test_bin.read_bytes().startswith(cross_magic):
-            print(f"  FAIL  cross-target qi test --emit-only failed: rc={res.returncode}\n{res.stdout}")
+            print(f"  FAIL  cross-target dopant test --emit-only failed: rc={res.returncode}\n{res.stdout}")
             return 1
-        print(f"  PASS  cross-target qi test guarded execution and emitted valid {cross_target} binary with --emit-only")
+        print(f"  PASS  cross-target dopant test guarded execution and emitted valid {cross_target} binary with --emit-only")
 
         # 9. `type error`, `void == void`, extern arg type, str() arg type, and direct `main()` call
-        (work / "type_safety.qi").write_text(TYPE_SAFETY_REGRESS_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "--error-format=json", "type_safety.qi")
+        (work / "type_safety.dp").write_text(TYPE_SAFETY_REGRESS_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "--error-format=json", "type_safety.dp")
         if res.returncode == 0:
-            print("  FAIL  type_safety.qi unexpectedly passed check")
+            print("  FAIL  type_safety.dp unexpectedly passed check")
             return 1
         ts_codes = [d["code"] for d in json.loads(res.stdout)]
         if ts_codes != ["E0305", "E0313", "E0311", "E0304", "E0311"]:
@@ -376,36 +376,36 @@ def main() -> int:
         print("  PASS  user 'type error', void==void, extern/str types, and main() calls all caught")
 
         # 10. Multi-file check inspects main() regardless of input order
-        (work / "entry_bad.qi").write_text("fun main(): void {\n    let z = ghost_var\n}\n", encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "--error-format=json", "lib.qi", "entry_bad.qi")
+        (work / "entry_bad.dp").write_text("fun main(): void {\n    let z = ghost_var\n}\n", encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "--error-format=json", "lib.dp", "entry_bad.dp")
         if res.returncode == 0 or [d["code"] for d in json.loads(res.stdout)] != ["E0306"]:
-            print(f"  FAIL  check lib.qi entry_bad.qi missed main error: rc={res.returncode}\n{res.stdout}")
+            print(f"  FAIL  check lib.dp entry_bad.dp missed main error: rc={res.returncode}\n{res.stdout}")
             return 1
-        print("  PASS  qi check inspects secondary-file main() independent of argument order")
+        print("  PASS  dopant check inspects secondary-file main() independent of argument order")
 
         # 11. Output write failure must fail (no false green on missing parent dir)
-        res = run_qi(compiler, work, "build", "-o", "no_such_dir/out.exe", "app.qi")
+        res = run_qi(compiler, work, "build", "-o", "no_such_dir/out.exe", "app.dp")
         if res.returncode == 0:
-            print("  FAIL  qi build -o nonexistent dir falsely returned 0")
+            print("  FAIL  dopant build -o nonexistent dir falsely returned 0")
             return 1
         good_exe = work / ("good" if is_linux else "good.exe")
-        res = run_qi(compiler, work, "build", "--asm", "no_such_dir/out.asm", "-o", str(good_exe), "app.qi")
+        res = run_qi(compiler, work, "build", "--asm", "no_such_dir/out.asm", "-o", str(good_exe), "app.dp")
         if res.returncode == 0:
-            print("  FAIL  qi build --asm nonexistent dir falsely returned 0")
+            print("  FAIL  dopant build --asm nonexistent dir falsely returned 0")
             return 1
         print("  PASS  failed executable / --asm writes exit non-zero")
 
         # 12. Parser recovery (missing '}' does not swallow next function) & incomplete `let x =`
-        (work / "recovery.qi").write_text(RECOVERY_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "--error-format=json", "recovery.qi")
+        (work / "recovery.dp").write_text(RECOVERY_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "--error-format=json", "recovery.dp")
         rec_diags = json.loads(res.stdout)
         rec_msgs = " ".join(d["message"] for d in rec_diags)
         if "missing_in_b" not in rec_msgs or "missing_in_c" not in rec_msgs:
             print(f"  FAIL  parser recovery swallowed next function errors: {res.stdout}")
             return 1
 
-        (work / "incomplete_let.qi").write_text(INCOMPLETE_LET_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "--error-format=json", "incomplete_let.qi")
+        (work / "incomplete_let.dp").write_text(INCOMPLETE_LET_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "--error-format=json", "incomplete_let.dp")
         inc_codes = [d["code"] for d in json.loads(res.stdout)]
         if "E0301" in inc_codes:
             print(f"  FAIL  incomplete 'let x =' caused spurious E0301 on 'if x': {res.stdout}")
@@ -413,31 +413,31 @@ def main() -> int:
         print("  PASS  parser recovery preserves following functions and avoids spurious let errors")
 
         # 13. Char literal newline line-number fidelity + NUL lossless JSON + non-ASCII filename UTF-8 JSON
-        (work / "char_nl.qi").write_text(CHAR_NEWLINE_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "--error-format=json", "char_nl.qi")
+        (work / "char_nl.dp").write_text(CHAR_NEWLINE_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "--error-format=json", "char_nl.dp")
         cnl_diags = json.loads(res.stdout)
         undef_diag = next((d for d in cnl_diags if d["code"] == "E0306"), None)
         if undef_diag is None or undef_diag["line"] != 3:
             print(f"  FAIL  char literal newline corrupted line tracking: {res.stdout}")
             return 1
 
-        (work / "nul_dup.qi").write_text(NUL_DUP_TEST_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "--error-format=json", "nul_dup.qi")
+        (work / "nul_dup.dp").write_text(NUL_DUP_TEST_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "--error-format=json", "nul_dup.dp")
         nul_diags = json.loads(res.stdout)
         if len(nul_diags) != 1 or "a\x00b" not in nul_diags[0]["message"]:
             print(f"  FAIL  NUL byte was not losslessly preserved in JSON diagnostic: {res.stdout}")
             return 1
 
-        non_ascii = work / "utf中.qi"
+        non_ascii = work / "utf中.dp"
         non_ascii.write_text("fun f(): void {\n    let x = bad_sym\n}\n", encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "--error-format=json", "utf中.qi")
+        res = run_qi(compiler, work, "check", "--error-format=json", "utf中.dp")
         na_diags = json.loads(res.stdout)
         if [d["code"] for d in na_diags] != ["E0306"]:
             print(f"  FAIL  non-ASCII path broke strict UTF-8 JSON diagnostics: {res.stdout}")
             return 1
         # Astral-plane code points use a UTF-16 surrogate pair on Windows;
         # neither the argv parser nor file-opening boundary may corrupt them.
-        astral_path = "utf\U0001f680.qi"
+        astral_path = "utf\U0001f680.dp"
         (work / astral_path).write_text("fun f(): void {\n    let x = bad_sym\n}\n", encoding="utf-8", newline="\n")
         res = run_qi(compiler, work, "check", "--error-format=json", astral_path)
         astral_diags = json.loads(res.stdout)
@@ -446,22 +446,22 @@ def main() -> int:
             return 1
         print("  PASS  JSON diagnostics preserve NUL, Unicode paths (BMP/non-BMP), and exact lines")
 
-        # 14. `qi build` strips test blocks and compiles native app + cross target
+        # 14. `dopant build` strips test blocks and compiles native app + cross target
         exe_out = work / ("app" if is_linux else "app.exe")
-        res = run_qi(compiler, work, "build", "-o", str(exe_out), "app.qi")
+        res = run_qi(compiler, work, "build", "-o", str(exe_out), "app.dp")
         if res.returncode != 0 or not exe_out.is_file():
-            print(f"  FAIL  qi build failed: rc={res.returncode}\n{res.stdout}")
+            print(f"  FAIL  dopant build failed: rc={res.returncode}\n{res.stdout}")
             return 1
         run_app = subprocess.run([str(exe_out)], cwd=work, capture_output=True, text=True, timeout=5)
         if run_app.returncode != 0 or run_app.stdout.strip() != "42":
             print(f"  FAIL  built app output unexpected: rc={run_app.returncode} out={run_app.stdout!r}")
             return 1
         cross_out = work / "app_cross"
-        res = run_qi(compiler, work, "build", "--target", cross_target, "-o", str(cross_out), "app.qi")
+        res = run_qi(compiler, work, "build", "--target", cross_target, "-o", str(cross_out), "app.dp")
         if res.returncode != 0 or not cross_out.read_bytes().startswith(cross_magic):
-            print(f"  FAIL  qi build --target {cross_target} failed: rc={res.returncode}\n{res.stdout}")
+            print(f"  FAIL  dopant build --target {cross_target} failed: rc={res.returncode}\n{res.stdout}")
             return 1
-        print(f"  PASS  qi build stripped tests, ran native app (42), and cross-compiled {cross_target}")
+        print(f"  PASS  dopant build stripped tests, ran native app (42), and cross-compiled {cross_target}")
 
     return 0
 

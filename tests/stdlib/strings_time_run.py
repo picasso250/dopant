@@ -7,9 +7,9 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 ROOT = Path(__file__).resolve().parents[2]
-SRC = Path(__file__).with_name("strings_time.qi")
+SRC = Path(__file__).with_name("strings_time.dp")
 
 
 def main():
@@ -29,7 +29,7 @@ def main():
         rows.append(f'    assert((time.format_rfc3339({ms}) ?? panic("format")) == "{canonical}")')
     with tempfile.TemporaryDirectory(dir=ROOT / "build", ignore_cleanup_errors=True) as folder:
         folder = Path(folder)
-        oracle = folder / "oracle.qi"
+        oracle = folder / "oracle.dp"
         oracle.write_text('import "std/time"\nfun main(): void {\n' + '\n'.join(rows) + '\n    println("QI_TIME_ORACLE_OK")\n}\n', encoding="utf8")
         for source, expected in ((SRC, b"QI_STRINGS_TIME_OK"), (oracle, b"QI_TIME_ORACLE_OK")):
             for target in ("windows", "linux"):

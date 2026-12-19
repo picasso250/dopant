@@ -1,0 +1,2075 @@
+# Expression, call, method, match, closure and error-operator typechecking.
+fun sema_push_cap(ctx: SemaCtx, name: str, typ: str, depth: i64): i64 {
+    ctx.next_binding_id = ctx.next_binding_id + 1
+    let loc = SemaLocal {
+        name: name,
+        typ: typ,
+        depth: depth,
+        binding_id: ctx.next_binding_id,
+        is_capture: 1,
+    }
+    push(ctx.locals, loc)
+    ret loc.binding_id
+}
+fun sema_revive_cap(ctx: SemaCtx, cap: AstCapture, depth: i64): i64 {
+    if sema_binding_index(ctx, cap.local_binding_id) >= 0 {
+        ret cap.local_binding_id
+    }
+    let loc = SemaLocal {
+        name: cap.name,
+        typ: cap.type_name,
+        depth: depth,
+        binding_id: cap.local_binding_id,
+        is_capture: 1,
+    }
+    push(ctx.locals, loc)
+    ret cap.local_binding_id
+}
+fun sema_binding_index(ctx: SemaCtx, binding_id: i64): i64 {
+    let i = ctx.locals.len
+    for i > 0 {
+        i = i - 1
+        if ctx.locals.data[i].binding_id == binding_id {
+            ret i
+        }
+    }
+    ret 0 - 1
+}
+fun sema_closure_index(program: AstProgram, id: i64): i64 {
+    let i = 0
+    for i < program.closures.len {
+        if program.closures.data[i].id == id {
+            ret i
+        }
+        i = i + 1
+    }
+    ret 0 - 1
+}
+fun sema_is_builtin_value(name: str): i64 {
+    if is_float_builtin(name) == 1 || sema_is_int(name) == 1 || name == "list_fill" || name == "print" || name == "println" || name == "eprint" || name == "eprintln" || name == "exit" || name == "assert" || name == "push" || name == "extend" || name == "pop" || name == "truncate" || name == "str" || name == "error" {
+        ret 1
+    }
+    if name == "view" || name == "bytes" || name == "parse_i64" || name == "__str_new" || name == "__fs_exists" || name == "__fs_read_file" || name == "__fs_write_file" {
+        ret 1
+    }
+    if name == "__net_tcp_listen" || name == "__net_tcp_connect" || name == "__net_tcp_accept" || name == "__net_tcp_local_port" || name == "__net_tcp_recv" || name == "__net_tcp_send" || name == "__net_tcp_close" {
+        ret 1
+    }
+    if name == "__os_args" || name == "__os_platform" || name == "embed" || name == "__os_pid" || name == "__os_run" || name == "__fs_remove" || name == "__fs_is_dir" || name == "__fs_list_dir" || name == "__fs_list_dir_checked" || name == "syscall" || name == "__os_getenv" || name == "__os_cwd" || name == "__os_chdir" || name == "__os_mkdir" || name == "__os_sleep_ms" || name == "__os_unix_ms" || name == "__os_envp" || name == "__os_stdin_read" || name == "__gc_collect" || name == "__gc_set_auto" || name == "__gc_stat" {
+        ret 1
+    }
+    if name == "some" || name == "ok" || name == "none" {
+        ret 1
+    }
+    if name == "panic" || name == "ptr" || name == "ref" || name == "sizeof" || name == "alignof" || name == "offsetof" {
+        ret 1
+    }
+    ret 0
+}
+fun sema_is_main_fn(fn: AstFunDef): i64 {
+    if fn.symbol_name == "main" || fn.name == "main" {
+        ret 1
+    }
+    if fn.name.len >= 6 {
+        let i = fn.name.len - 6
+        if __str_new(fn.name.data + i, 6) == "::main" {
+            ret 1
+        }
+    }
+    ret 0
+}
+fun sema_copy_params(params: AstParam[]): AstParam[] {
+    let out: list[AstParam] = []
+    let i = 0
+    for i < params.len {
+        let src = params.data[i]
+        let p = AstParam {
+            name: src.name,
+            type_name: src.type_name,
+            binding_id: 0,
+            file: src.file,
+            line: src.line,
+            col: src.col,
+            end_col: src.end_col,
+        }
+        push(out, p)
+        i = i + 1
+    }
+    ret out
+}
+fun sema_fn_type_of_params(params: AstParam[], ret_t: str): str {
+    let parts: list[str] = []
+    let i = 0
+    for i < params.len {
+        push(parts, params.data[i].type_name)
+        i = i + 1
+    }
+    ret sema_fn_join(parts, ret_t)
+}
+fun sema_wrap_func(ctx: SemaCtx, expr: AstExpr, fn: AstFunDef): str {
+    let cl_id = ctx.program.closures.len
+    let target = fn.symbol_name
+    if target.len == 0 {
+        target = fn.name
+    }
+    let params = sema_copy_params(fn.params)
+    let fn_t = sema_fn_type_of_params(params, fn.type_name)
+    let cl = AstClosure {
+        id: cl_id,
+        symbol: "$fnwrap$" + str(cl_id),
+        mode: "wrap",
+        target: target,
+        params: params,
+        ret_type: fn.type_name,
+        captures: [],
+        body: ast_block_empty(),
+        fn_type: fn_t,
+        file: expr.file,
+        line: expr.line,
+        col: expr.col,
+        end_col: expr.end_col,
+    }
+    push(ctx.program.closures, cl)
+    expr.kind = ExprKind.Closure
+    expr.binding_id = cl.id
+    expr.name = cl.symbol
+    ret cl.fn_type
+}
+fun sema_fn_value_error(ctx: SemaCtx, expr: AstExpr, pkg: str, name: str): str {
+    if sema_is_builtin_value(name) == 1 {
+        let d = sema_err_expr(ctx, "E0311", expr, "cannot use builtin '" + name + "' as a function value")
+        diag_detail(d, "user function", name, "wrap the call in an explicit closure")
+        ret "<error>"
+    }
+    let eidx = sema_find_extern(ctx.program, pkg, name)
+    if eidx >= 0 {
+        let d = sema_err_expr(ctx, "E0311", expr, "cannot use extern '" + name + "' as a function value")
+        diag_detail(d, "dopant function", "extern " + name, "call the extern directly, or wrap it in a closure")
+        ret "<error>"
+    }
+    ret ""
+}
+fun sema_use_func_value(ctx: SemaCtx, expr: AstExpr, fn: AstFunDef, need_pub: i64): str {
+    if sema_is_main_fn(fn) == 1 {
+        let d = sema_err_expr(ctx, "E0311", expr, "cannot use entry function 'main' as a function value")
+        diag_detail(d, "ordinary function", "main", "extract shared logic into a helper function")
+        ret "<error>"
+    }
+    if fn.recv_type.len > 0 {
+        let d = sema_err_expr(ctx, "E0311", expr, "cannot use method '" + fn.name + "' as a function value")
+        diag_detail(d, "free function", "method", "call the method on a value, or wrap it in a closure")
+        ret "<error>"
+    }
+    if need_pub == 1 && fn.pkg != ctx.current_pkg && fn.is_pub == 0 {
+        let d = sema_err_expr(ctx, "E0504", expr, "function '" + sema_display_name(fn.name) + "' is private to package '" + fn.pkg + "'")
+        diag_detail(d, "pub fun", "private fun", "mark it 'pub' in package '" + fn.pkg + "' to export it")
+        diag_def(d, sema_fmt_func_def(fn))
+        ret "<error>"
+    }
+    ret sema_wrap_func(ctx, expr, fn)
+}
+fun sema_capture_by_name(cl: AstClosure, name: str): i64 {
+    let i = 0
+    for i < cl.captures.len {
+        if cl.captures.data[i].name == name {
+            ret i
+        }
+        i = i + 1
+    }
+    ret 0 - 1
+}
+fun sema_activate_capture(ctx: SemaCtx, frame: SemaCapFrame, cap: AstCapture): i64 {
+    sema_revive_cap(ctx, cap, frame.min_depth)
+    ret sema_binding_index(ctx, cap.local_binding_id)
+}
+fun sema_frame_capture(ctx: SemaCtx, frame_index: i64, src: SemaLocal): i64 {
+    let frame = ctx.cap_frames.data[frame_index]
+    let cl = ctx.program.closures.data[frame.index]
+    let existing = sema_capture_by_name(cl, src.name)
+    if existing >= 0 {
+        let cap = cl.captures.data[existing]
+        sema_activate_capture(ctx, frame, cap)
+        ret cap.local_binding_id
+    }
+    let outer_id = src.binding_id
+    if frame_index > 0 {
+        let parent = ctx.cap_frames.data[frame_index - 1]
+        if src.depth < parent.min_depth {
+            outer_id = sema_frame_capture(ctx, frame_index - 1, src)
+        }
+    }
+    let local_id = sema_push_cap(ctx, src.name, src.typ, frame.min_depth)
+    let cap = AstCapture {
+        name: src.name,
+        type_name: src.typ,
+        outer_binding_id: outer_id,
+        local_binding_id: local_id,
+    }
+    push(cl.captures, cap)
+    ret local_id
+}
+fun sema_resolve_var(ctx: SemaCtx, name: str): i64 {
+    if ctx.cap_frames.len == 0 {
+        ret sema_lookup_local_index(ctx, name)
+    }
+    let frame_i = ctx.cap_frames.len - 1
+    let frame = ctx.cap_frames.data[frame_i]
+    let i = ctx.locals.len
+    for i > 0 {
+        i = i - 1
+        if ctx.locals.data[i].name == name && ctx.locals.data[i].depth >= frame.min_depth {
+            ret i
+        }
+    }
+    let cl = ctx.program.closures.data[frame.index]
+    let cap_i = sema_capture_by_name(cl, name)
+    if cap_i >= 0 {
+        ret sema_activate_capture(ctx, frame, cl.captures.data[cap_i])
+    }
+    i = ctx.locals.len
+    for i > 0 {
+        i = i - 1
+        if ctx.locals.data[i].name == name {
+            let src = ctx.locals.data[i]
+            let bound = sema_frame_capture(ctx, frame_i, src)
+            ret sema_binding_index(ctx, bound)
+        }
+    }
+    ret 0 - 1
+}
+fun sema_check_indirect_call(ctx: SemaCtx, expr: AstExpr, callee: AstExpr): str {
+    let ft = callee.resolved_type
+    if ft.len == 0 {
+        ft = sema_check_expr(ctx, callee)
+    }
+    if sema_is_err(ft) == 1 {
+        let i = 0
+        for i < expr.args.len {
+            sema_check_expr(ctx, expr.args.data[i])
+            i = i + 1
+        }
+        expr.kind = ExprKind.IndirectCall
+        expr_set_object(expr, callee)
+        ret "<error>"
+    }
+    if sema_is_fn(ft) == 0 {
+        let i = 0
+        for i < expr.args.len {
+            sema_check_expr(ctx, expr.args.data[i])
+            i = i + 1
+        }
+        let d = sema_err_expr(ctx, "E0311", expr, "cannot call value of type '" + sema_fmt_type(ft) + "'")
+        diag_detail(d, "fun(...)", sema_fmt_type(ft), "")
+        expr.kind = ExprKind.IndirectCall
+        expr_set_object(expr, callee)
+        ret "<error>"
+    }
+    let params = sema_fn_params(ft)
+    if expr.args.len != params.len {
+        let d = sema_err_expr(ctx, "E0311", expr, "function expects " + str(params.len) + " argument(s), got " + str(expr.args.len))
+        diag_detail(d, str(params.len) + " args", str(expr.args.len) + " args", "")
+    }
+    let i = 0
+    for i < expr.args.len {
+        let param_t = ""
+        if i < params.len {
+            param_t = params.data[i]
+        }
+        let arg_t = sema_check_expr_expect(ctx, expr.args.data[i], param_t)
+        if param_t.len > 0 && sema_types_compat(param_t, arg_t) == 0 {
+            let d = sema_err_expr(ctx, "E0311", expr.args.data[i], "argument " + str(i + 1) + " has wrong type")
+            diag_detail(d, sema_fmt_type(param_t), sema_fmt_type(arg_t), "")
+        }
+        i = i + 1
+    }
+    expr.kind = ExprKind.IndirectCall
+    expr_set_object(expr, callee)
+    expr.name = ""
+    ret sema_fn_ret(ft)
+}
+fun sema_check_call(ctx: SemaCtx, expr: AstExpr, expected: str): str {
+    if expr.name.len == 0 {
+        ret sema_check_indirect_call(ctx, expr, expr_object(expr))
+    }
+    let vidx = sema_resolve_var(ctx, expr.name)
+    if vidx >= 0 {
+        let loc = ctx.locals.data[vidx]
+        let v = ast_expr(ExprKind.Var)
+        v.name = expr.name
+        v.file = expr.file
+        v.line = expr.line
+        v.col = expr.col
+        v.end_col = expr.end_col
+        v.binding_id = loc.binding_id
+        v.resolved_type = loc.typ
+        ret sema_check_indirect_call(ctx, expr, v)
+    }
+    # A[i](x) remains a call through an indexed function value when A is
+    # a local variable rather than a declared generic function.
+    let ix = mono_args(expr.name)
+    if ix.len == 1 && mono_bracket(ix.data[0]) < 0 && sema_resolve_var(ctx, mono_head(expr.name)) >= 0 {
+        let array = ast_expr(ExprKind.Var)
+        array.name = mono_head(expr.name)
+        array.file = expr.file
+        array.line = expr.line
+        array.col = expr.col
+        array.end_col = expr.end_col
+        let index = ast_expr(ExprKind.Var)
+        index.name = ix.data[0]
+        index.file = expr.file
+        index.line = expr.line
+        index.col = expr.col
+        index.end_col = expr.end_col
+        let sub = ast_expr(ExprKind.Subscript)
+        sub.file = expr.file
+        sub.line = expr.line
+        sub.col = expr.col
+        sub.end_col = expr.end_col
+        expr_set_base(sub, array)
+        expr_set_index(sub, index)
+        ret sema_check_indirect_call(ctx, expr, sub)
+    }
+    # For ambiguous name[type](...) syntax, a local indexed callable wins
+    # over any generic function sharing its base name.
+    let builtin_ret = sema_check_builtin_call(ctx, expr, expected)
+    if builtin_ret.len > 0 {
+        ret builtin_ret
+    }
+    if expr.name == "main" {
+        let i = 0
+        for i < expr.args.len {
+            sema_check_expr(ctx, expr.args.data[i])
+            i = i + 1
+        }
+        let d = sema_err_expr(ctx, "E0311", expr, "cannot call entry function 'main' directly")
+        diag_detail(d, "ordinary function", "main", "extract shared logic into a helper function")
+        ret "<error>"
+    }
+    let ext_ret = sema_bind_extern_call(ctx, expr, ctx.current_pkg)
+    if ext_ret.len > 0 {
+        ret ext_ret
+    }
+    let qname = sema_qualify_name(ctx.current_pkg, sema_resolve_generic_name(ctx.program, ctx.current_file, expr.name))
+    let fidx = sema_find_func(ctx.program, qname)
+    if fidx < 0 {
+        let i = 0
+        for i < expr.args.len {
+            sema_check_expr(ctx, expr.args.data[i])
+            i = i + 1
+        }
+        let d = sema_err_expr(ctx, "E0311", expr, "undefined function '" + expr.name + "'")
+        diag_detail(d, "declared function", expr.name, "check function name spelling or declaration")
+        ret "<error>"
+    }
+    sema_check_generic_arg_visibility(ctx, expr, expr.name)
+    let fn = ctx.program.funcs.data[fidx]
+    if fn.symbol_name.len > 0 {
+        expr.name = fn.symbol_name
+    }
+    let fn_def = sema_fmt_func_def(fn)
+    if expr.args.len != fn.params.len {
+        let d = sema_err_expr(ctx, "E0311", expr, "function '" + sema_display_name(fn.name) + "' expects " + str(fn.params.len) + " argument(s), got " + str(expr.args.len))
+        diag_detail(d, str(fn.params.len) + " args", str(expr.args.len) + " args", "")
+        diag_def(d, fn_def)
+    }
+    let i = 0
+    for i < expr.args.len {
+        let param_t = ""
+        if i < fn.params.len {
+            param_t = fn.params.data[i].type_name
+        }
+        let arg_t = sema_check_expr_expect(ctx, expr.args.data[i], param_t)
+        if param_t.len > 0 && sema_types_compat(param_t, arg_t) == 0 {
+            let d = sema_err_expr(ctx, "E0311", expr.args.data[i], "argument " + str(i + 1) + " of '" + sema_display_name(fn.name) + "' has wrong type")
+            diag_detail(d, sema_fmt_type(param_t), sema_fmt_type(arg_t), "parameter '" + fn.params.data[i].name + "' expects " + sema_fmt_type(param_t))
+            diag_def(d, fn_def)
+        }
+        i = i + 1
+    }
+    ret fn.type_name
+}
+fun sema_check_enum_tuple_on(ctx: SemaCtx, en: AstEnumDef, expr: AstExpr): str {
+    if en.pkg != ctx.current_pkg && en.is_pub == 0 {
+        let d = sema_err_expr(ctx, "E0504", expr, "enum '" + sema_display_name(en.name) + "' is private to package '" + en.pkg + "'")
+        diag_detail(d, "pub enum", "private enum", "mark 'enum' with 'pub' in package '" + en.pkg + "' to export it")
+        diag_def(d, sema_fmt_enum_def(en))
+    }
+    let vidx = sema_find_variant(en, expr.name)
+    if vidx < 0 {
+        let d = sema_err_expr(ctx, "E0309", expr, "unknown variant '" + expr.name + "' on enum '" + sema_display_name(en.name) + "'")
+        diag_detail(d, "variant of " + sema_display_name(en.name), expr.name, "")
+        diag_def(d, sema_fmt_enum_def(en))
+        ret "<error>"
+    }
+    let v = en.variants.data[vidx]
+    let v_def = sema_fmt_enum_variant(en.name, v) + sema_fmt_loc(v.file, v.line)
+    if v.kind != "Tuple" {
+        let d = sema_err_expr(ctx, "E0311", expr, "variant '" + sema_display_name(en.name) + "." + v.name + "' is not a tuple variant")
+        diag_detail(d, v.kind + " variant", "tuple construction", "")
+        diag_def(d, v_def)
+        ret en.name
+    }
+    if expr.args.len != 1 {
+        let d = sema_err_expr(ctx, "E0311", expr, "variant '" + sema_display_name(en.name) + "." + v.name + "' expects 1 argument, got " + str(expr.args.len))
+        diag_detail(d, sema_fmt_type(v.payload_type), str(expr.args.len) + " args", "")
+        diag_def(d, v_def)
+        ret en.name
+    }
+    let vt = sema_check_expr_expect(ctx, expr.args.data[0], v.payload_type)
+    if sema_types_compat(v.payload_type, vt) == 0 {
+        let d = sema_err_expr(ctx, "E0304", expr.args.data[0], "payload type mismatch for '" + sema_display_name(en.name) + "." + v.name + "'")
+        diag_detail(d, sema_fmt_type(v.payload_type), sema_fmt_type(vt), "")
+        diag_def(d, v_def)
+    }
+    expr.kind = ExprKind.EnumTuple
+    expr.type_name = en.name
+    expr.binding_id = v.tag
+    expr_set_right(expr, expr.args.data[0])
+    ret en.name
+}
+fun sema_check_method_or_enum_tuple(ctx: SemaCtx, expr: AstExpr): str {
+    if expr_object(expr).kind == ExprKind.Var && sema_lookup_local_index(ctx, expr_object(expr).name) < 0 {
+        let alias_pkg = sema_find_import_pkg(ctx.program, ctx.current_file, expr_object(expr).name)
+        if alias_pkg.len > 0 {
+            let fidx = sema_find_func(ctx.program, sema_qualify_name(alias_pkg, sema_resolve_generic_name(ctx.program, ctx.current_file, expr.name)))
+            if fidx < 0 {
+                let ext_ret = sema_bind_extern_call(ctx, expr, alias_pkg)
+                if ext_ret.len > 0 {
+                    ret ext_ret
+                }
+                let i = 0
+                for i < expr.args.len {
+                    sema_check_expr(ctx, expr.args.data[i])
+                    i = i + 1
+                }
+                let d = sema_err_expr(ctx, "E0311", expr, "package '" + alias_pkg + "' has no function '" + expr.name + "'")
+                diag_detail(d, "function in package " + alias_pkg, expr.name, "")
+                ret "<error>"
+            }
+            sema_check_generic_arg_visibility(ctx, expr, expr.name)
+            let fn = ctx.program.funcs.data[fidx]
+            let fn_def = sema_fmt_func_def(fn)
+            if fn.pkg != ctx.current_pkg && fn.is_pub == 0 {
+                let d = sema_err_expr(ctx, "E0504", expr, "function '" + sema_display_name(fn.name) + "' is private to package '" + fn.pkg + "'")
+                diag_detail(d, "pub fun", "private fun", "mark it 'pub' in package '" + fn.pkg + "' to export it")
+                diag_def(d, fn_def)
+            }
+            if expr.args.len != fn.params.len {
+                let d = sema_err_expr(ctx, "E0311", expr, "function '" + sema_display_name(fn.name) + "' expects " + str(fn.params.len) + " argument(s), got " + str(expr.args.len))
+                diag_detail(d, str(fn.params.len) + " args", str(expr.args.len) + " args", "")
+                diag_def(d, fn_def)
+            }
+            let i = 0
+            for i < expr.args.len {
+                let param_t = ""
+                if i < fn.params.len {
+                    param_t = fn.params.data[i].type_name
+                }
+                let arg_t = sema_check_expr_expect(ctx, expr.args.data[i], param_t)
+                if param_t.len > 0 && sema_types_compat(param_t, arg_t) == 0 {
+                    let d = sema_err_expr(ctx, "E0311", expr.args.data[i], "argument " + str(i + 1) + " of '" + sema_display_name(fn.name) + "' has wrong type")
+                    diag_detail(d, sema_fmt_type(param_t), sema_fmt_type(arg_t), "parameter '" + fn.params.data[i].name + "' expects " + sema_fmt_type(param_t))
+                    diag_def(d, fn_def)
+                }
+                i = i + 1
+            }
+            expr.kind = ExprKind.Call
+            if fn.symbol_name.len > 0 {
+                expr.name = fn.symbol_name
+            } else {
+                expr.name = fn.name
+            }
+            ret fn.type_name
+        }
+        let eidx = sema_find_enum(ctx.program, sema_qualify_name(ctx.current_pkg, expr_object(expr).name))
+        if eidx >= 0 {
+            ret sema_check_enum_tuple_on(ctx, ctx.program.enums.data[eidx], expr)
+        }
+    }
+    if expr_object(expr).kind == ExprKind.FieldAccess && expr_object(expr_object(expr)).kind == ExprKind.Var && sema_lookup_local_index(ctx, expr_object(expr_object(expr)).name) < 0 {
+        let alias_pkg = sema_find_import_pkg(ctx.program, ctx.current_file, expr_object(expr_object(expr)).name)
+        if alias_pkg.len > 0 {
+            let eidx = sema_find_enum(ctx.program, sema_qualify_name(alias_pkg, expr_object(expr).name))
+            if eidx < 0 {
+                let i = 0
+                for i < expr.args.len {
+                    sema_check_expr(ctx, expr.args.data[i])
+                    i = i + 1
+                }
+                let d = sema_err_expr(ctx, "E0203", expr, "unknown enum '" + expr_object(expr_object(expr)).name + "." + expr_object(expr).name + "'")
+                diag_detail(d, "declared enum in " + alias_pkg, expr_object(expr).name, "")
+                ret "<error>"
+            }
+            ret sema_check_enum_tuple_on(ctx, ctx.program.enums.data[eidx], expr)
+        }
+    }
+    let obj_t = sema_check_expr(ctx, expr_object(expr))
+    if sema_is_err(obj_t) == 1 {
+        let i = 0
+        for i < expr.args.len {
+            sema_check_expr(ctx, expr.args.data[i])
+            i = i + 1
+        }
+        ret "<error>"
+    }
+    if obj_t == "error" {
+        expr.kind = ExprKind.ErrorMethod
+        if expr.name == "is" || expr.name == "as" {
+            if expr.args.len != 1 {
+                let d = sema_err_expr(ctx, "E0311", expr, "error." + expr.name + " expects one type name")
+                diag_detail(d, "error." + expr.name + "(Type)", str(expr.args.len) + " arguments", "")
+                ret "<error>"
+            }
+            let arg = expr.args.data[0]
+            let raw = ""
+            if arg.kind == ExprKind.Var {
+                raw = arg.name
+            } else if arg.kind == ExprKind.FieldAccess && expr_object(arg).kind == ExprKind.Var {
+                raw = expr_object(arg).name + "." + arg.name
+            }
+            let typ = sema_resolve_type(ctx.program, ctx.current_file, raw)
+            if raw.len == 0 || sema_type_exists(ctx.program, typ, 0) == 0 || typ == "error" || typ == "void" {
+                let d = sema_err_expr(ctx, "E0203", arg, "error." + expr.name + " requires a named, concrete type")
+                diag_detail(d, "ErrorType", raw, "pass a type name, not an expression")
+                ret "<error>"
+            }
+            let hidden = sema_first_private_type(ctx.program, ctx.current_pkg, typ)
+            if hidden.len > 0 {
+                let d = sema_err_expr(ctx, "E0504", arg, "error type '" + sema_display_name(hidden) + "' is private")
+                diag_detail(d, "public type", sema_display_name(hidden), "")
+            }
+            expr.type_name = typ
+            if expr.name == "is" {
+                ret "bool"
+            }
+            ret "option[" + typ + "]"
+        }
+        let d = sema_err_expr(ctx, "E0311", expr, "unknown error method '" + expr.name + "'")
+        diag_detail(d, "as | is; use str(e) for text", expr.name, "")
+        diag_def(d, builtin_error_doc())
+        ret "<error>"
+    }
+    if sema_is_map(obj_t) == 1 {
+        let kt = sema_map_key(obj_t)
+        let mdef = "map " + sema_fmt_type(obj_t) + ": " + builtin_map_doc()
+        expr.kind = ExprKind.MapMethod
+        expr.type_name = obj_t
+        if expr.name == "get" || expr.name == "set" {
+            let hint = "use m[k] instead"
+            if expr.name == "set" { hint = "use m[k] = v instead" }
+            let d = sema_err_expr(ctx, "E0311", expr, "map." + expr.name + " was removed")
+            diag_detail(d, "map indexing", expr.name, hint)
+            diag_def(d, mdef)
+            ret "<error>"
+        }
+        if expr.name == "has" || expr.name == "del" {
+            let ret_t = "bool"
+            if expr.args.len != 1 {
+                let d = sema_err_expr(ctx, "E0311", expr, "map." + expr.name + " expects 1 argument, got " + str(expr.args.len))
+                diag_detail(d, "(" + sema_fmt_type(kt) + ")", str(expr.args.len) + " args", "")
+                diag_def(d, mdef)
+                ret ret_t
+            }
+            let at0 = sema_check_expr_expect(ctx, expr.args.data[0], kt)
+            if sema_types_compat(kt, at0) == 0 {
+                let d = sema_err_expr(ctx, "E0311", expr.args.data[0], "map." + expr.name + " key type mismatch")
+                diag_detail(d, sema_fmt_type(kt), sema_fmt_type(at0), "")
+                diag_def(d, mdef)
+            }
+            ret ret_t
+        }
+        if expr.name == "keys" {
+            if expr.args.len != 0 {
+                let d = sema_err_expr(ctx, "E0311", expr, "map.keys expects 0 arguments, got " + str(expr.args.len))
+                diag_detail(d, "()", str(expr.args.len) + " args", "")
+                diag_def(d, mdef)
+            }
+            ret sema_list_type(kt)
+        }
+        let i = 0
+        for i < expr.args.len {
+            sema_check_expr(ctx, expr.args.data[i])
+            i = i + 1
+        }
+        let d = sema_err_expr(ctx, "E0311", expr, "type '" + sema_fmt_type(obj_t) + "' has no method '" + expr.name + "'")
+        diag_detail(d, "has | del | keys", expr.name, "")
+        diag_def(d, mdef)
+        ret "<error>"
+    }
+    let sidx_fn = sema_find_struct(ctx.program, obj_t)
+    if sidx_fn >= 0 {
+        let st_fn = ctx.program.structs.data[sidx_fn]
+        let ffi = 0
+        for ffi < st_fn.fields.len {
+            if st_fn.fields.data[ffi].name == expr.name && sema_is_fn(st_fn.fields.data[ffi].type_name) == 1 {
+                let fa = ast_expr(ExprKind.FieldAccess)
+                expr_set_object(fa, expr_object(expr))
+                fa.name = expr.name
+                fa.file = expr.file
+                fa.line = expr.line
+                fa.col = expr.col
+                fa.end_col = expr.end_col
+                fa.resolved_type = st_fn.fields.data[ffi].type_name
+                ret sema_check_indirect_call(ctx, expr, fa)
+            }
+            ffi = ffi + 1
+        }
+    }
+    let midx = sema_find_method(ctx.program, obj_t, expr.name)
+    if midx < 0 {
+        let i = 0
+        for i < expr.args.len {
+            sema_check_expr(ctx, expr.args.data[i])
+            i = i + 1
+        }
+        let d = sema_err_expr(ctx, "E0311", expr, "type '" + sema_fmt_type(obj_t) + "' has no method '" + expr.name + "'")
+        diag_detail(d, "method of " + sema_fmt_type(obj_t), expr.name, "")
+        diag_def(d, sema_fmt_type_methods_or_def(ctx.program, obj_t))
+        ret "<error>"
+    }
+    let fn = ctx.program.funcs.data[midx]
+    let fn_def = sema_fmt_func_def(fn)
+    if fn.pkg != ctx.current_pkg && fn.is_pub == 0 {
+        let d = sema_err_expr(ctx, "E0504", expr, "method '" + fn.name + "' on '" + sema_display_name(obj_t) + "' is private to package '" + fn.pkg + "'")
+        diag_detail(d, "pub method", "private method", "mark it 'pub' in package '" + fn.pkg + "' to export it")
+        diag_def(d, fn_def)
+    }
+    expr.type_name = fn.symbol_name
+    if expr.args.len != fn.params.len {
+        let d = sema_err_expr(ctx, "E0311", expr, "method '" + obj_t + "." + fn.name + "' expects " + str(fn.params.len) + " argument(s), got " + str(expr.args.len))
+        diag_detail(d, str(fn.params.len) + " args", str(expr.args.len) + " args", "")
+        diag_def(d, fn_def)
+    }
+    let i = 0
+    for i < expr.args.len {
+        let param_t = ""
+        if i < fn.params.len {
+            param_t = fn.params.data[i].type_name
+        }
+        let arg_t = sema_check_expr_expect(ctx, expr.args.data[i], param_t)
+        if param_t.len > 0 && sema_types_compat(param_t, arg_t) == 0 {
+            let d = sema_err_expr(ctx, "E0311", expr.args.data[i], "argument " + str(i + 1) + " of method '" + fn.name + "' has wrong type")
+            diag_detail(d, sema_fmt_type(param_t), sema_fmt_type(arg_t), "")
+            diag_def(d, fn_def)
+        }
+        i = i + 1
+    }
+    ret fn.type_name
+}
+fun sema_check_match(ctx: SemaCtx, expr: AstExpr, expected: str, discard: i64): str {
+    let cond_t = ""
+    if expr.kind == ExprKind.IfExpr {
+        cond_t = "bool"
+    }
+    let scrut_t = sema_check_consumed_expr(ctx, expr_left(expr), cond_t)
+    if sema_is_err(scrut_t) == 1 {
+        ret "<error>"
+    }
+    if expr.kind == ExprKind.IfExpr && scrut_t != "bool" {
+        let d = sema_err_expr(ctx, "E0301", expr_left(expr), "if condition must be bool")
+        diag_detail(d, "bool", sema_fmt_type(scrut_t), "")
+        ret "<error>"
+    }
+    let kind = ""
+    let eidx = sema_find_enum(ctx.program, scrut_t)
+    let total_cases = 0
+    if eidx >= 0 {
+        kind = "enum"
+        total_cases = ctx.program.enums.data[eidx].variants.len
+    } else if sema_is_option(scrut_t) == 1 {
+        kind = "option"
+        total_cases = 2
+    } else if sema_is_result(scrut_t) == 1 {
+        kind = "result"
+        total_cases = 2
+    } else if scrut_t == "bool" {
+        kind = "bool"
+        total_cases = 2
+    } else {
+        let d = sema_err_expr(ctx, "E0401", expr_left(expr), "cannot match on value of type '" + sema_fmt_type(scrut_t) + "'")
+        diag_detail(d, "enum | option | !T | bool", sema_fmt_type(scrut_t), "")
+        ret "<error>"
+    }
+    let covered = list_fill(total_cases, 0)
+    let typed_errors: map[str, bool] = {}
+    let has_wild = 0
+    let result_t = ""
+    let arms_all_return = 1
+    let i = 0
+    for i < expr.arms.len {
+        let arm = expr.arms.data[i]
+        if has_wild == 1 {
+            let d = diag_new("E0402", arm.file, arm.line, arm.col)
+            diag_msg(d, arm.end_col, "unreachable match arm after wildcard '_'")
+            diag_push(ctx.bag, d)
+        }
+        let mark = ctx.locals.len
+        ctx.depth = ctx.depth + 1
+        if arm.pat_kind == "Wild" {
+            has_wild = 1
+        } else if kind == "bool" {
+            if arm.pat_kind != "Bool" {
+                let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                diag_msg(d, arm.end_col, "expected bool pattern ('true' or 'false')")
+                diag_push(ctx.bag, d)
+            } else {
+                let idx = arm.bool_val
+                if covered.data[idx] == 1 {
+                    let d = diag_new("E0402", arm.file, arm.line, arm.col)
+                    diag_msg(d, arm.end_col, "duplicate bool pattern in match")
+                    diag_push(ctx.bag, d)
+                }
+                covered.data[idx] = 1
+            }
+        } else if kind == "option" {
+            let inner_t = sema_option_inner(scrut_t)
+            if arm.pat_kind != "Builtin" || (arm.variant_name != "some" && arm.variant_name != "none") {
+                let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                diag_msg(d, arm.end_col, "expected 'some(x)' or 'none' pattern for " + sema_fmt_type(scrut_t))
+                diag_push(ctx.bag, d)
+            } else if arm.variant_name == "none" {
+                if covered.data[0] == 1 {
+                    let d = diag_new("E0402", arm.file, arm.line, arm.col)
+                    diag_msg(d, arm.end_col, "duplicate 'none' pattern in match")
+                    diag_push(ctx.bag, d)
+                }
+                covered.data[0] = 1
+            } else {
+                if covered.data[1] == 1 {
+                    let d = diag_new("E0402", arm.file, arm.line, arm.col)
+                    diag_msg(d, arm.end_col, "duplicate 'some' pattern in match")
+                    diag_push(ctx.bag, d)
+                }
+                covered.data[1] = 1
+                if arm.bindings.len == 1 {
+                    let b = arm.bindings.data[0]
+                    b.resolved_type = inner_t
+                    if b.name != "_" {
+                        b.binding_id = sema_add_local(ctx, b.name, inner_t)
+                    }
+                }
+            }
+        } else if kind == "result" {
+            let ok_t = sema_result_ok(scrut_t)
+            let err_t = sema_result_err(scrut_t)
+            if arm.pat_kind == "TypedErr" {
+                let typ = sema_resolve_type(ctx.program, ctx.current_file, arm.enum_name)
+                if err_t != "error" {
+                    let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                    diag_msg(d, arm.end_col, "typed error patterns require open !T")
+                    diag_push(ctx.bag, d)
+                } else if typ == "error" || sema_type_exists(ctx.program, typ, 0) == 0 {
+                    let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                    diag_msg(d, arm.end_col, "typed error pattern requires a concrete non-void error type")
+                    diag_push(ctx.bag, d)
+                } else {
+                    let hidden = sema_first_private_type(ctx.program, ctx.current_pkg, typ)
+                    if hidden.len > 0 {
+                        let d = diag_new("E0504", arm.file, arm.line, arm.col)
+                        diag_msg(d, arm.end_col, "error type '" + sema_display_name(hidden) + "' is private")
+                        diag_push(ctx.bag, d)
+                    }
+                    if covered.data[1] == 1 || (typed_errors[typ] ?? false) {
+                        let d = diag_new("E0402", arm.file, arm.line, arm.col)
+                        diag_msg(d, arm.end_col, "duplicate or unreachable typed error pattern for '" + sema_fmt_type(typ) + "'")
+                        diag_push(ctx.bag, d)
+                    }
+                    typed_errors[typ] = true
+                    arm.enum_name = typ
+                    let b = arm.bindings.data[0]
+                    b.resolved_type = typ
+                    if b.name != "_" {
+                        b.binding_id = sema_add_local(ctx, b.name, typ)
+                    }
+                }
+            } else if arm.pat_kind != "Builtin" || (arm.variant_name != "ok" && arm.variant_name != "err") {
+                let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                diag_msg(d, arm.end_col, "expected 'ok(v)' or 'err(e)' pattern for " + sema_fmt_type(scrut_t))
+                diag_push(ctx.bag, d)
+            } else if arm.variant_name == "ok" {
+                if covered.data[0] == 1 {
+                    let d = diag_new("E0402", arm.file, arm.line, arm.col)
+                    diag_msg(d, arm.end_col, "duplicate 'ok' pattern in match")
+                    diag_push(ctx.bag, d)
+                }
+                covered.data[0] = 1
+                if arm.bindings.len == 1 {
+                    let b = arm.bindings.data[0]
+                    b.resolved_type = ok_t
+                    if b.name != "_" && ok_t != "void" {
+                        b.binding_id = sema_add_local(ctx, b.name, ok_t)
+                    }
+                }
+            } else {
+                if covered.data[1] == 1 {
+                    let d = diag_new("E0402", arm.file, arm.line, arm.col)
+                    diag_msg(d, arm.end_col, "duplicate 'err' pattern in match")
+                    diag_push(ctx.bag, d)
+                }
+                covered.data[1] = 1
+                if arm.bindings.len == 1 {
+                    let b = arm.bindings.data[0]
+                    b.resolved_type = err_t
+                    if b.name != "_" {
+                        b.binding_id = sema_add_local(ctx, b.name, err_t)
+                    }
+                }
+            }
+        } else if kind == "enum" {
+            let en = ctx.program.enums.data[eidx]
+            if en.pkg != ctx.current_pkg && en.is_pub == 0 {
+                let d = diag_new("E0504", arm.file, arm.line, arm.col)
+                diag_msg(d, arm.end_col, "enum '" + sema_display_name(en.name) + "' is private to package '" + en.pkg + "'")
+                diag_detail(d, "pub enum or wildcard '_'", "private enum pattern", "mark the enum 'pub' or match it with '_'")
+                diag_def(d, sema_fmt_enum_def(en))
+                diag_push(ctx.bag, d)
+            }
+            let arm_en = sema_resolve_type(ctx.program, ctx.current_file, arm.enum_name)
+            if arm.pat_kind != "Enum" || arm_en != en.name {
+                let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                diag_msg(d, arm.end_col, "expected pattern for enum '" + sema_display_name(en.name) + "'")
+                diag_def(d, sema_fmt_enum_def(en))
+                diag_push(ctx.bag, d)
+            } else {
+                let vidx = sema_find_variant(en, arm.variant_name)
+                if vidx < 0 {
+                    let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                    diag_msg(d, arm.end_col, "unknown variant '" + arm.variant_name + "' on enum '" + en.name + "'")
+                    diag_def(d, sema_fmt_enum_def(en))
+                    diag_push(ctx.bag, d)
+                } else {
+                    if covered.data[vidx] == 1 {
+                        let d = diag_new("E0402", arm.file, arm.line, arm.col)
+                        diag_msg(d, arm.end_col, "duplicate variant '" + en.name + "." + arm.variant_name + "' in match")
+                        diag_push(ctx.bag, d)
+                    }
+                    covered.data[vidx] = 1
+                    let v = en.variants.data[vidx]
+                    if arm.alternatives.len > 0 {
+                        if v.kind != "Unit" {
+                            let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                            diag_msg(d, arm.end_col, "pattern alternatives require unit enum variants")
+                            diag_push(ctx.bag, d)
+                        }
+                        let ai = 0
+                        for ai < arm.alternatives.len {
+                            let alt = arm.alternatives.data[ai]
+                            let alt_en = sema_resolve_type(ctx.program, ctx.current_file, alt.enum_name)
+                            let vi = sema_find_variant(en, alt.variant_name)
+                            if alt_en != en.name || vi < 0 {
+                                let d = diag_new("E0401", arm.file, alt.line, alt.col)
+                                diag_msg(d, alt.end_col, "expected variant of enum '" + sema_display_name(en.name) + "'")
+                                diag_def(d, sema_fmt_enum_def(en))
+                                diag_push(ctx.bag, d)
+                            } else if en.variants.data[vi].kind != "Unit" {
+                                let d = diag_new("E0401", arm.file, alt.line, alt.col)
+                                diag_msg(d, alt.end_col, "pattern alternatives require unit enum variants")
+                                diag_push(ctx.bag, d)
+                            } else {
+                                if covered.data[vi] == 1 {
+                                    let d = diag_new("E0402", arm.file, alt.line, alt.col)
+                                    diag_msg(d, alt.end_col, "duplicate variant '" + en.name + "." + alt.variant_name + "' in match")
+                                    diag_push(ctx.bag, d)
+                                }
+                                covered.data[vi] = 1
+                            }
+                            ai = ai + 1
+                        }
+                    }
+                    let v_def = sema_fmt_enum_variant(en.name, v) + sema_fmt_loc(v.file, v.line)
+                    if v.kind == "Unit" {
+                        if arm.bindings.len != 0 {
+                            let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                            diag_msg(d, arm.end_col, "unit variant '" + en.name + "." + v.name + "' takes no bindings")
+                            diag_def(d, v_def)
+                            diag_push(ctx.bag, d)
+                        }
+                    } else if v.kind == "Tuple" {
+                        if arm.bindings.len != 1 || arm.bindings.data[0].field_name.len != 0 {
+                            let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                            diag_msg(d, arm.end_col, "tuple variant '" + en.name + "." + v.name + "' expects 1 positional binding")
+                            diag_def(d, v_def)
+                            diag_push(ctx.bag, d)
+                        } else {
+                            let b = arm.bindings.data[0]
+                            b.resolved_type = v.payload_type
+                            if b.name != "_" {
+                                b.binding_id = sema_add_local(ctx, b.name, v.payload_type)
+                            }
+                        }
+                    } else if v.kind == "Struct" {
+                        let bi = 0
+                        for bi < arm.bindings.len {
+                            let b = arm.bindings.data[bi]
+                            let fidx = 0 - 1
+                            let fi = 0
+                            for fi < v.fields.len {
+                                if v.fields.data[fi].name == b.field_name {
+                                    fidx = fi
+                                }
+                                fi = fi + 1
+                            }
+                            if fidx < 0 {
+                                let d = diag_new("E0309", b.file, b.line, b.col)
+                                diag_msg(d, b.end_col, "unknown field '" + b.field_name + "' in pattern for '" + en.name + "." + v.name + "'")
+                                diag_detail(d, "field of " + v.name, b.field_name, sema_fields_hint(v.name, v.fields))
+                                diag_def(d, v_def)
+                                diag_push(ctx.bag, d)
+                            } else {
+                                let ft = v.fields.data[fidx].type_name
+                                b.resolved_type = ft
+                                if b.name != "_" {
+                                    b.binding_id = sema_add_local(ctx, b.name, ft)
+                                }
+                            }
+                            bi = bi + 1
+                        }
+                    }
+                }
+            }
+        }
+        let arm_t = "void"
+        let exp_arm = expected
+        if exp_arm.len == 0 {
+            exp_arm = result_t
+        }
+        let arm_returns = 0
+        if discard == 1 && arm.expr.kind == ExprKind.EmptyMap && sema_is_map(exp_arm) == 0 {
+            arm.is_block = 1
+            arm.body = ast_block()
+        }
+        if arm.is_block == 1 {
+            arm_returns = sema_check_block(ctx, arm.body)
+        } else {
+            if discard == 1 {
+                arm_t = sema_check_discarded_expr(ctx, arm.expr, exp_arm)
+            } else {
+                arm_t = sema_check_expr_expect(ctx, arm.expr, exp_arm)
+            }
+            if arm.expr.diverges == 1 {
+                arm_returns = 1
+            }
+        }
+        if arm_returns == 0 {
+            arms_all_return = 0
+            if exp_arm.len > 0 && sema_types_compat(exp_arm, arm_t) == 0 {
+                let d = diag_new("E0304", arm.file, arm.line, arm.col)
+                diag_msg(d, arm.end_col, "branch type mismatch")
+                diag_detail(d, sema_fmt_type(exp_arm), sema_fmt_type(arm_t), "")
+                diag_push(ctx.bag, d)
+            }
+            if expected.len > 0 {
+                result_t = expected
+            } else if result_t.len == 0 {
+                result_t = arm_t
+            }
+        }
+        ctx.depth = ctx.depth - 1
+        ctx.locals.len = mark
+        i = i + 1
+    }
+    if has_wild == 0 && expr.op != "invalid_arm" {
+        let missing: list[u8] = []
+        let miss_count = 0
+        let k = 0
+        for k < total_cases {
+            if covered.data[k] == 0 {
+                if miss_count > 0 {
+                    extend(missing, ", ")
+                }
+                if kind == "bool" {
+                    if k == 0 {
+                        extend(missing, "false")
+                    } else {
+                        extend(missing, "true")
+                    }
+                } else if kind == "option" {
+                    if k == 0 {
+                        extend(missing, "none")
+                    } else {
+                        extend(missing, "some(_)")
+                    }
+                } else if kind == "result" {
+                    if k == 0 {
+                        extend(missing, "ok(_)")
+                    } else {
+                        extend(missing, "err(_)")
+                    }
+                } else {
+                    let en = ctx.program.enums.data[eidx]
+                    extend(missing, sema_fmt_enum_variant(en.name, en.variants.data[k]))
+                }
+                miss_count = miss_count + 1
+            }
+            k = k + 1
+        }
+        if miss_count > 0 {
+            let mstr = __str_new(missing.data, missing.len)
+            let d = sema_err_expr(ctx, "E0401", expr, "non-exhaustive match: missing " + mstr)
+            diag_detail(d, "all variants handled", "missing: " + mstr, "add arm(s) for " + mstr)
+            if kind == "enum" {
+                diag_def(d, sema_fmt_enum_def(ctx.program.enums.data[eidx]))
+            } else if kind == "option" {
+                diag_def(d, sema_fmt_type(scrut_t) + " { some(" + sema_fmt_type(sema_option_inner(scrut_t)) + "), none }")
+            } else if kind == "result" {
+                diag_def(d, sema_fmt_type(scrut_t) + " { ok(" + sema_fmt_type(sema_result_ok(scrut_t)) + "), err(" + sema_fmt_type(sema_result_err(scrut_t)) + ") }")
+            }
+        }
+    }
+    if expr.op == "invalid_arm" {
+        ret "<error>"
+    }
+    let exhaustive = 0
+    if has_wild == 1 {
+        exhaustive = 1
+    } else if total_cases > 0 {
+        let all_cov = 1
+        let kk = 0
+        for kk < total_cases {
+            if covered.data[kk] == 0 {
+                all_cov = 0
+            }
+            kk = kk + 1
+        }
+        if all_cov == 1 {
+            exhaustive = 1
+        }
+    }
+    if expr.arms.len == 0 {
+        arms_all_return = 0
+    }
+    if exhaustive == 1 && arms_all_return == 1 {
+        expr.diverges = 1
+        if expected.len > 0 {
+            ret expected
+        }
+        ret "<never>"
+    }
+    if result_t.len == 0 {
+        ret "void"
+    }
+    ret result_t
+}
+fun sema_is_comparable(program: AstProgram, t: str): i64 {
+    ret sema_is_comparable_rec(program.structs, program.enums, t, [], 1)
+}
+fun sema_is_comparable_rec(structs: AstStructDef[], enums: AstEnumDef[], t: str, visited: str[], allow_float: i64): i64 {
+    if sema_is_err(t) == 1 {
+        ret 1
+    }
+    if sema_is_fn(t) == 1 {
+        ret 0
+    }
+    if is_float_type(t) == 1 {
+        ret allow_float
+    }
+    if sema_is_int(t) == 1 || t == "bool" || t == "str" {
+        ret 1
+    }
+    if sema_is_any_ptr(t) == 1 {
+        ret 1
+    }
+    if t == "void" || sema_is_array(t) == 1 || sema_is_map(t) == 1 || sema_is_slice(t) == 1 {
+        ret 0
+    }
+    if sema_is_option(t) == 1 {
+        ret sema_is_comparable_rec(structs, enums, sema_option_inner(t), visited, allow_float)
+    }
+    if sema_is_result(t) == 1 { ret 0 }
+    if sema_visited_has(visited, t) == 1 {
+        ret 1
+    }
+    let sidx = find_struct_decl(structs, t)
+    if sidx >= 0 {
+        push(visited, t)
+        let st = structs.data[sidx]
+        let ok = 1
+        let i = 0
+        for i < st.fields.len {
+            if sema_is_comparable_rec(structs, enums, st.fields.data[i].type_name, visited, allow_float) == 0 {
+                ok = 0
+            }
+            i = i + 1
+        }
+        visited.len = visited.len - 1
+        ret ok
+    }
+    let eidx = find_enum_decl(enums, t)
+    if eidx >= 0 {
+        push(visited, t)
+        let en = enums.data[eidx]
+        let ok = 1
+        let i = 0
+        for i < en.variants.len {
+            let v = en.variants.data[i]
+            if v.kind == "Tuple" {
+                if sema_is_comparable_rec(structs, enums, v.payload_type, visited, allow_float) == 0 {
+                    ok = 0
+                }
+            } else if v.kind == "Struct" {
+                let j = 0
+                for j < v.fields.len {
+                    if sema_is_comparable_rec(structs, enums, v.fields.data[j].type_name, visited, allow_float) == 0 {
+                        ok = 0
+                    }
+                    j = j + 1
+                }
+            }
+            i = i + 1
+        }
+        visited.len = visited.len - 1
+        ret ok
+    }
+    ret 1
+}
+fun sema_check_binary(ctx: SemaCtx, expr: AstExpr, expected: str): str {
+    let hint = ""
+    if is_float_type(expected) == 1 {
+        hint = expected
+    }
+    let lt = sema_check_expr_expect(ctx, expr_left(expr), hint)
+    let peer = lt
+    if peer == "<never>" {
+        peer = ""
+    }
+    let rt = sema_check_expr_expect(ctx, expr_right(expr), peer)
+    if lt == "<never>" {
+        lt = rt
+    }
+    let op = expr.op
+    if op == "&&" || op == "||" {
+        if sema_is_err(lt) == 0 && lt != "bool" {
+            let d = sema_err_expr(ctx, "E0302", expr_left(expr), "operator '" + op + "' requires bool operand")
+            diag_detail(d, "bool", sema_fmt_type(lt), "")
+        }
+        if sema_is_err(rt) == 0 && rt != "bool" {
+            let d = sema_err_expr(ctx, "E0302", expr_right(expr), "operator '" + op + "' requires bool operand")
+            diag_detail(d, "bool", sema_fmt_type(rt), "")
+        }
+        ret "bool"
+    }
+    if is_float_type(lt) == 1 || is_float_type(rt) == 1 {
+        if lt == rt || rt == "<never>" {
+            if op == "+" || op == "-" || op == "*" || op == "/" {
+                ret lt
+            }
+            if op == "==" || op == "!=" || op == "<" || op == "<=" || op == ">" || op == ">=" {
+                ret "bool"
+            }
+        }
+        if sema_is_err(lt) == 0 && sema_is_err(rt) == 0 {
+            let d = sema_err_expr(ctx, "E0313", expr, "invalid floating operands for '" + op + "'")
+            diag_detail(d, "matching float types for arithmetic or comparison", lt + " " + op + " " + rt, "convert explicitly with f32(...) or f64(...)")
+        }
+        ret "<error>"
+    }
+    if op == "==" || op == "!=" {
+        if sema_is_comparable(ctx.program, lt) == 0 || sema_is_comparable(ctx.program, rt) == 0 {
+            let d = sema_err_expr(ctx, "E0313", expr, "cannot compare non-comparable value with '" + op + "'")
+            diag_detail(d, "comparable value", sema_fmt_type(lt) + " " + op + " " + sema_fmt_type(rt), "")
+            ret "bool"
+        }
+        if sema_is_err(lt) == 0 && sema_is_err(rt) == 0 && sema_types_compat(lt, rt) == 0 && sema_types_compat(rt, lt) == 0 {
+            let d = sema_err_expr(ctx, "E0313", expr, "cannot compare incompatible types with '" + op + "'")
+            diag_detail(d, sema_fmt_type(lt), sema_fmt_type(rt), "")
+        }
+        ret "bool"
+    }
+    if op == "<" || op == "<=" || op == ">" || op == ">=" {
+        if lt == "str" && rt == "str" { ret "bool" }
+        if sema_is_err(lt) == 0 && sema_is_err(rt) == 0 && rt != "<never>" {
+            if sema_is_int(lt) == 0 || sema_is_int(rt) == 0 {
+                let d = sema_err_expr(ctx, "E0313", expr, "ordering requires integer operands or two strings")
+                diag_detail(d, "i64 | i32 | u8 | u16 | u32, or str with str", sema_fmt_type(lt) + " " + op + " " + sema_fmt_type(rt), "")
+            }
+        }
+        ret "bool"
+    }
+    if op == "+" {
+        if lt == "str" && rt == "str" {
+            ret "str"
+        }
+        if sema_is_any_ptr(lt) == 1 && sema_is_int(rt) == 1 {
+            ret lt
+        }
+        if sema_is_err(lt) == 0 && sema_is_err(rt) == 0 && (sema_is_int(lt) == 0 || sema_is_int(rt) == 0) {
+            let d = sema_err_expr(ctx, "E0313", expr, "operator '+' cannot be applied to " + sema_fmt_type(lt) + " and " + sema_fmt_type(rt))
+            diag_detail(d, "matching int or str", sema_fmt_type(lt) + " + " + sema_fmt_type(rt), "")
+            ret "<error>"
+        }
+        ret "i64"
+    }
+    if op == "-" || op == "*" || op == "/" || op == "%" || op == "&" || op == "^" || op == "|" || op == "<<" || op == ">>" {
+        if sema_is_err(lt) == 0 && sema_is_int(lt) == 0 {
+            let d = sema_err_expr(ctx, "E0313", expr_left(expr), "operator '" + op + "' requires integer operand")
+            diag_detail(d, "i64 | i32 | u8 | u16 | u32", sema_fmt_type(lt), "")
+            ret "<error>"
+        }
+        if sema_is_err(rt) == 0 && sema_is_int(rt) == 0 {
+            let d = sema_err_expr(ctx, "E0313", expr_right(expr), "operator '" + op + "' requires integer operand")
+            diag_detail(d, "i64 | i32 | u8 | u16 | u32", sema_fmt_type(rt), "")
+            ret "<error>"
+        }
+        ret "i64"
+    }
+    ret "i64"
+}
+fun sema_set_type(expr: AstExpr, typ: str): str {
+    # Eager evaluation carries a child's control transfer into its parent.
+    if expr.kind == ExprKind.Call && (expr.name == "exit" || expr.name == "panic") {
+        expr.diverges = 1
+    }
+    # `??` evaluates the fallback only when the left side is empty, so a transferring RHS does not diverge the expression.
+    if expr.kind == ExprKind.Coalesce {
+        if expr_left(expr).diverges == 1 {
+            expr.diverges = 1
+        }
+        expr.resolved_type = typ
+        ret typ
+    }
+    let i = 0
+    for i < expr.kids.len {
+        if i == 1 && (expr.op == "&&" || expr.op == "||") {
+            break
+        }
+        if expr.kids.data[i].diverges == 1 {
+            expr.diverges = 1
+        }
+        i = i + 1
+    }
+    i = 0
+    for i < expr.args.len {
+        if i == 1 && expr.kind == ExprKind.Call && expr.name == "assert" {
+            break
+        }
+        if expr.args.data[i].diverges == 1 {
+            expr.diverges = 1
+        }
+        i = i + 1
+    }
+    i = 0
+    for i < expr.field_inits.len {
+        if expr.field_inits.data[i].value.diverges == 1 {
+            expr.diverges = 1
+        }
+        i = i + 1
+    }
+    expr.resolved_type = typ
+    ret typ
+}
+fun sema_check_closure(ctx: SemaCtx, expr: AstExpr): str {
+    let cidx = sema_closure_index(ctx.program, expr.binding_id)
+    if cidx < 0 {
+        ret "<error>"
+    }
+    let cl = ctx.program.closures.data[cidx]
+    if cl.mode == "wrap" {
+        ret cl.fn_type
+    }
+    cl.ret_type = sema_resolve_type(ctx.program, ctx.current_file, cl.ret_type)
+    if sema_is_err(cl.ret_type) == 0 && sema_type_exists(ctx.program, cl.ret_type, 1) == 0 {
+        let d = sema_err_expr(ctx, "E0203", expr, "unknown return type '" + cl.ret_type + "' on closure")
+        diag_detail(d, "known type or void", cl.ret_type, "")
+        cl.ret_type = "<error>"
+    } else if sema_is_err(cl.ret_type) == 0 {
+        let priv_t = sema_first_private_type(ctx.program, ctx.current_pkg, cl.ret_type)
+        if priv_t.len > 0 {
+            let d = sema_err_expr(ctx, "E0504", expr, "type '" + sema_display_name(priv_t) + "' is private")
+            diag_detail(d, "pub type", sema_display_name(priv_t), "mark the type with 'pub' to export it")
+        }
+        let bad_k = sema_first_bad_map_key(ctx.program, cl.ret_type)
+        if bad_k.len > 0 {
+            let d = sema_err_expr(ctx, "E0316", expr, "type '" + sema_fmt_type(bad_k) + "' cannot be used as map key")
+            sema_report_bad_map_key(d, bad_k)
+        }
+    }
+    let saved_len = ctx.locals.len
+    let saved_depth = ctx.depth
+    let saved_ret = ctx.current_ret_type
+    let saved_name = ctx.current_fn_name
+    let saved_def = ctx.current_fn_def
+    let saved_loop = ctx.loop_depth
+    ctx.depth = saved_depth + 1
+    ctx.loop_depth = 0
+    let frame = SemaCapFrame { min_depth: ctx.depth, index: cidx }
+    push(ctx.cap_frames, frame)
+    let pi = 0
+    for pi < cl.params.len {
+        let p = cl.params.data[pi]
+        p.type_name = sema_resolve_type(ctx.program, ctx.current_file, p.type_name)
+        if sema_has_local_in_depth(ctx, p.name, ctx.depth) == 1 {
+            let d = sema_err_at(ctx, "E0202", p.file, p.line)
+            d.col = p.col
+            diag_msg(d, p.end_col, "duplicate parameter '" + p.name + "' in closure")
+        } else if sema_type_exists(ctx.program, p.type_name, 0) == 0 {
+            let d = sema_err_at(ctx, "E0203", p.file, p.line)
+            d.col = p.col
+            diag_msg(d, p.end_col, "unknown parameter type '" + p.type_name + "' for '" + p.name + "'")
+            diag_detail(d, "known type", p.type_name, "")
+            p.binding_id = sema_add_local(ctx, p.name, "<error>")
+        } else {
+            let priv_t = sema_first_private_type(ctx.program, ctx.current_pkg, p.type_name)
+            let bad_k = sema_first_bad_map_key(ctx.program, p.type_name)
+            if priv_t.len > 0 {
+                let d = sema_err_at(ctx, "E0504", p.file, p.line)
+                d.col = p.col
+                diag_msg(d, p.end_col, "type '" + sema_display_name(priv_t) + "' is private")
+                diag_detail(d, "pub type", sema_display_name(priv_t), "mark the type with 'pub' to export it")
+                p.binding_id = sema_add_local(ctx, p.name, "<error>")
+            } else if bad_k.len > 0 {
+                let d = sema_err_at(ctx, "E0316", p.file, p.line)
+                d.col = p.col
+                diag_msg(d, p.end_col, "type '" + sema_fmt_type(bad_k) + "' cannot be used as map key")
+                sema_report_bad_map_key(d, bad_k)
+                p.binding_id = sema_add_local(ctx, p.name, "<error>")
+            } else {
+                p.binding_id = sema_add_local(ctx, p.name, p.type_name)
+            }
+        }
+        pi = pi + 1
+    }
+    if sema_is_err(cl.ret_type) == 1 {
+        cl.fn_type = "<error>"
+    } else {
+        cl.fn_type = sema_fn_type_of_params(cl.params, cl.ret_type)
+    }
+    ctx.current_ret_type = cl.ret_type
+    ctx.current_fn_name = "closure"
+    ctx.current_fn_def = sema_fmt_type(cl.fn_type)
+    let always = sema_check_block(ctx, cl.body)
+    if cl.ret_type != "void" && sema_is_err(cl.ret_type) == 0 && sema_type_exists(ctx.program, cl.ret_type, 1) == 1 && always == 0 && cl.body.parse_errors == 0 {
+        let d = sema_err_at(ctx, "E0205", cl.file, cl.line)
+        d.col = cl.col
+        diag_msg(d, cl.end_col, "closure may exit without returning a value of type '" + sema_fmt_type(cl.ret_type) + "'")
+        diag_detail(d, "ret <" + sema_fmt_type(cl.ret_type) + ">", "fallthrough", "add an explicit 'ret' on all control paths")
+    }
+    ctx.locals.len = saved_len
+    ctx.depth = saved_depth
+    ctx.cap_frames.len = ctx.cap_frames.len - 1
+    ctx.current_ret_type = saved_ret
+    ctx.current_fn_name = saved_name
+    ctx.current_fn_def = saved_def
+    ctx.loop_depth = saved_loop
+    ret cl.fn_type
+}
+fun sema_check_expr(ctx: SemaCtx, expr: AstExpr): str {
+    ret sema_check_expr_expect(ctx, expr, "")
+}
+fun sema_check_try(ctx: SemaCtx, expr: AstExpr): str {
+    let op_t = sema_check_consumed_expr(ctx, expr_right(expr), "")
+    let ret_t = ctx.current_ret_type
+    let ret_opt = sema_is_option(ret_t)
+    let ret_res = sema_is_result(ret_t)
+    if ret_opt == 0 && ret_res == 0 {
+        let d = sema_err_expr(ctx, "E0405", expr, "'?' operator can only be used in a function returning option[T] or !T")
+        diag_detail(d, "option[T] or !T", sema_fmt_type(ret_t), "change the return type or handle the value with match")
+        diag_def(d, ctx.current_fn_def)
+        ret "<error>"
+    }
+    if sema_is_err(op_t) == 1 {
+        ret "<error>"
+    }
+    if ret_opt == 1 {
+        if sema_is_option(op_t) == 0 {
+            let hint = "operand must be option[T]"
+            if sema_is_result(op_t) == 1 {
+                hint = "use '?? ret none' or match to convert result to option"
+            }
+            let d = sema_err_expr(ctx, "E0406", expr, "'?' requires an option[T] operand")
+            diag_detail(d, "option[T]", sema_fmt_type(op_t), hint)
+            diag_def(d, ctx.current_fn_def)
+            ret "<error>"
+        }
+        ret sema_option_inner(op_t)
+    }
+    if sema_is_result(op_t) == 0 {
+        let hint = "operand must be !T"
+        if sema_is_option(op_t) == 1 {
+            hint = "use '?? err value' or match to convert option to result"
+        }
+        let d = sema_err_expr(ctx, "E0406", expr, "'?' requires a !T operand")
+        diag_detail(d, "!T", sema_fmt_type(op_t), hint)
+        ret "<error>"
+    }
+    ret sema_result_ok(op_t)
+}
+# Selective recovery is strictly for the open !T carrier. A handler
+# only owns the nominal variants it explicitly names; all other errors are
+# forwarded without touching the original open error object.
+fun sema_check_selective_try(ctx: SemaCtx, expr: AstExpr): str {
+    let value_t = sema_check_try(ctx, expr)
+    let source_t = expr_right(expr).resolved_type
+    if sema_is_result(source_t) == 0 || sema_result_err(source_t) != "error" || sema_is_result(ctx.current_ret_type) == 0 || sema_result_err(ctx.current_ret_type) != "error" {
+        let d = sema_err_expr(ctx, "E0406", expr, "selective '?' requires open !T operand and enclosing !T function")
+        diag_detail(d, "!T -> !T", sema_fmt_type(source_t) + " -> " + sema_fmt_type(ctx.current_ret_type), "use an open error return type or handle this result with match")
+        ret "<error>"
+    }
+    let covered: map[str, bool] = {}
+    let i = 0
+    for i < expr.arms.len {
+        let arm = expr.arms.data[i]
+        let mark = ctx.locals.len
+        ctx.depth = ctx.depth + 1
+        if arm.pat_kind != "Enum" {
+            let d = diag_new("E0401", arm.file, arm.line, arm.col)
+            diag_msg(d, arm.end_col, "selective '?' only accepts explicit nominal enum variant patterns")
+            diag_detail(d, "ErrorType.Variant", arm.variant_name, "all unhandled errors propagate automatically")
+            diag_push(ctx.bag, d)
+        } else {
+            let resolved = sema_resolve_type(ctx.program, ctx.current_file, arm.enum_name)
+            let eidx = sema_find_enum(ctx.program, resolved)
+            if eidx < 0 {
+                let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                diag_msg(d, arm.end_col, "unknown error enum '" + arm.enum_name + "' in selective '?'")
+                diag_push(ctx.bag, d)
+            } else {
+                let en = ctx.program.enums.data[eidx]
+                if en.pkg != ctx.current_pkg && en.is_pub == 0 {
+                    let d = diag_new("E0504", arm.file, arm.line, arm.col)
+                    diag_msg(d, arm.end_col, "error enum '" + arm.enum_name + "' is private to its package")
+                    diag_push(ctx.bag, d)
+                }
+                arm.enum_name = resolved
+                let vidx = sema_find_variant(en, arm.variant_name)
+                if vidx < 0 {
+                    let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                    diag_msg(d, arm.end_col, "unknown error variant '" + arm.variant_name + "'")
+                    diag_def(d, sema_fmt_enum_def(en))
+                    diag_push(ctx.bag, d)
+                } else {
+                    let key = resolved + "." + arm.variant_name
+                    if covered[key] ?? false {
+                        let d = diag_new("E0402", arm.file, arm.line, arm.col)
+                        diag_msg(d, arm.end_col, "duplicate selective error handler for '" + key + "'")
+                        diag_push(ctx.bag, d)
+                    }
+                    covered[key] = true
+                    let v = en.variants.data[vidx]
+                    if v.kind == "Unit" {
+                        if arm.bindings.len != 0 {
+                            let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                            diag_msg(d, arm.end_col, "unit error variant cannot bind a payload")
+                            diag_push(ctx.bag, d)
+                        }
+                    } else if v.kind == "Tuple" {
+                        if arm.bindings.len != 1 || arm.bindings.data[0].field_name.len != 0 {
+                            let d = diag_new("E0401", arm.file, arm.line, arm.col)
+                            diag_msg(d, arm.end_col, "tuple error variant requires one positional binding")
+                            diag_push(ctx.bag, d)
+                        } else {
+                            let b = arm.bindings.data[0]
+                            b.resolved_type = v.payload_type
+                            if b.name != "_" {
+                                b.binding_id = sema_add_local(ctx, b.name, v.payload_type)
+                            }
+                        }
+                    } else if v.kind == "Struct" {
+                        let bi = 0
+                        for bi < arm.bindings.len {
+                            let b = arm.bindings.data[bi]
+                            let fi = 0 - 1
+                            let j = 0
+                            for j < v.fields.len {
+                                if v.fields.data[j].name == b.field_name {
+                                    fi = j
+                                }
+                                j = j + 1
+                            }
+                            if fi < 0 {
+                                let d = diag_new("E0309", b.file, b.line, b.col)
+                                diag_msg(d, b.end_col, "unknown error payload field '" + b.field_name + "'")
+                                diag_push(ctx.bag, d)
+                            } else {
+                                b.resolved_type = v.fields.data[fi].type_name
+                                if b.name != "_" {
+                                    b.binding_id = sema_add_local(ctx, b.name, b.resolved_type)
+                                }
+                            }
+                            bi = bi + 1
+                        }
+                    }
+                }
+            }
+        }
+        if arm.is_block == 1 {
+            if sema_check_block(ctx, arm.body) == 0 {
+                let d = diag_new("E0304", arm.file, arm.line, arm.col)
+                diag_msg(d, arm.end_col, "selective error handler block must terminate with ret or err")
+                diag_detail(d, "terminating branch", "fallthrough", "return from the function or provide a fallback expression")
+                diag_push(ctx.bag, d)
+            }
+        } else {
+            let actual = sema_check_expr_expect(ctx, arm.expr, value_t)
+            if sema_is_err(actual) == 0 && actual != "<never>" && sema_types_compat(value_t, actual) == 0 {
+                let d = diag_new("E0304", arm.file, arm.line, arm.col)
+                diag_msg(d, arm.end_col, "selective error handler must produce successful value of type '" + sema_fmt_type(value_t) + "'")
+                diag_detail(d, sema_fmt_type(value_t), sema_fmt_type(actual), "")
+                diag_push(ctx.bag, d)
+            }
+        }
+        ctx.depth = ctx.depth - 1
+        ctx.locals.len = mark
+        i = i + 1
+    }
+    ret value_t
+}
+fun sema_check_coalesce_fallback(ctx: SemaCtx, expr: AstExpr, expected: str): i64 {
+    if expr.arms.len == 1 {
+        sema_check_block(ctx, expr.arms.data[0].body)
+        ret 0
+    }
+    sema_check_expr_expect(ctx, expr_right(expr), expected)
+    ret 0
+}
+fun sema_check_coalesce(ctx: SemaCtx, expr: AstExpr, expected: str): str {
+    let lt = sema_check_consumed_expr(ctx, expr_left(expr), "")
+    if sema_is_err(lt) == 1 {
+        sema_check_coalesce_fallback(ctx, expr, expected)
+        ret "<error>"
+    }
+    if sema_is_option(lt) == 0 && sema_is_result(lt) == 0 {
+        let d = sema_err_expr(ctx, "E0313", expr, "'??' requires an option[T] or !T left operand")
+        diag_detail(d, "option[T] | !T", sema_fmt_type(lt), "")
+        sema_check_coalesce_fallback(ctx, expr, expected)
+        ret "<error>"
+    }
+    let unwrapped = ""
+    if sema_is_option(lt) == 1 {
+        unwrapped = sema_option_inner(lt)
+    } else {
+        unwrapped = sema_result_ok(lt)
+    }
+    if expr.arms.len == 1 {
+        sema_check_block(ctx, expr.arms.data[0].body)
+        ret unwrapped
+    }
+    let rt = sema_check_expr_expect(ctx, expr_right(expr), unwrapped)
+    if sema_is_err(rt) == 1 {
+        ret "<error>"
+    }
+    if rt == "<never>" {
+        ret unwrapped
+    }
+    if sema_types_compat(unwrapped, rt) == 0 {
+        let d = sema_err_expr(ctx, "E0304", expr, "type mismatch in '??' fallback")
+        diag_detail(d, sema_fmt_type(unwrapped), sema_fmt_type(rt), "")
+        ret "<error>"
+    }
+    ret unwrapped
+}
+fun sema_literal_item(ctx: SemaCtx, item: AstExpr, typ: str): str {
+    let actual = sema_check_expr_expect(ctx, item, typ)
+    if actual == "void" || (typ.len > 0 && sema_types_compat(typ, actual) == 0) {
+        let d = sema_err_expr(ctx, "E0304", item, "invalid container literal element")
+        let wanted = "non-void value"
+        if typ.len > 0 {
+            wanted = sema_fmt_type(typ)
+        }
+        diag_detail(d, wanted, sema_fmt_type(actual), "")
+    } else if typ.len == 0 && sema_is_err(actual) == 0 && actual != "<never>" {
+        ret actual
+    }
+    ret typ
+}
+fun sema_container_literal(ctx: SemaCtx, expr: AstExpr, expected: str): str {
+    let errors = ctx.bag.error_count
+    let key = ""
+    let val = ""
+    if expr.kind == ExprKind.MapLit {
+        key = sema_map_key(expected)
+        val = sema_map_val(expected)
+    } else if sema_is_array(expected) == 1 {
+        val = sema_array_elem(expected)
+    }
+    let i = 0
+    for i < expr.args.len {
+        if expr.kind == ExprKind.MapLit {
+            key = sema_literal_item(ctx, expr.args.data[i], key)
+            i = i + 1
+        }
+        val = sema_literal_item(ctx, expr.args.data[i], val)
+        i = i + 1
+    }
+    if val.len == 0 || (expr.kind == ExprKind.MapLit && key.len == 0) {
+        if ctx.bag.error_count == errors {
+            let d = sema_err_expr(ctx, "E0403", expr, "cannot infer a container type from a diverging expression")
+            diag_detail(d, "list or map context", "no value", "add an explicit container type")
+        }
+        ret "<error>"
+    }
+    if expr.kind == ExprKind.MapLit {
+        if sema_is_hashable_rec(ctx.program, key, []) == 0 {
+            let d = sema_err_expr(ctx, "E0316", expr.args.data[0], "invalid map literal key type")
+            sema_report_bad_map_key(d, key)
+            ret "<error>"
+        }
+        expr.type_name = "map[" + key + "," + val + "]"
+        ret expr.type_name
+    }
+    expr.type_name = val
+    ret sema_list_type(val)
+}
+# `<never>` is the bottom type: a diverging expression fits any context while
+# still marking the statement as exiting (E0205 never fires for it).
+fun sema_check_expr_expect(ctx: SemaCtx, expr: AstExpr, expected: str): str {
+    let actual = sema_check_consumed_expr(ctx, expr, expected)
+    if sema_is_open_result(actual) {
+        let d = sema_err_expr(ctx, "E0422", expr, "unhandled !T result cannot be stored, passed or discarded")
+        diag_detail(d, "? | ?? | match | direct ret", sema_fmt_type(actual), "handle the result here; store the success value or error separately")
+        ret sema_set_type(expr, "<error>")
+    }
+    ret actual
+}
+fun sema_check_discarded_expr(ctx: SemaCtx, expr: AstExpr, expected: str): str {
+    ret sema_check_expr_expect(ctx, expr, expected)
+}
+# Only the immediate operand of an error-handling construct may have !T.
+# Its children are checked through the ordinary (non-consuming) entry point.
+fun sema_check_consumed_expr(ctx: SemaCtx, expr: AstExpr, expected: str): str {
+    let actual = sema_check_expr_expect_inner(ctx, expr, expected)
+    if actual == "<never>" && expected.len > 0 && sema_is_err(expected) == 0 {
+        ret sema_set_type(expr, expected)
+    }
+    ret actual
+}
+fun sema_check_expr_expect_inner(ctx: SemaCtx, expr: AstExpr, expected: str): str {
+    match expr.kind {
+        ExprKind.Empty | ExprKind.EnumTuple | ExprKind.EnumUnit | ExprKind.ErrorMethod | ExprKind.FnAddr | ExprKind.IndirectCall | ExprKind.MapMethod | ExprKind.OptNone | ExprKind.OptSome | ExprKind.RawPtrAddr => {
+            ret sema_set_type(expr, "<error>")
+        }
+        ExprKind.LayoutQuery => {
+            ret sema_set_type(expr, sema_layout_query(ctx, expr))
+        }
+        ExprKind.Float => {
+            let width = "f64"
+            if expected == "f32" {
+                width = "f32"
+            }
+            let bits = decimal_float_bits(expr.value, width)
+            if bits == 0 - 3 {
+                # The lexer already reported the malformed token at its full span.
+                ret sema_set_type(expr, "<error>")
+            }
+            if bits < 0 {
+                let message = "floating literal overflows " + width
+                if bits == 0 - 2 {
+                    message = "floating literal exceeds 2048 bytes"
+                }
+                sema_err_expr(ctx, "E0008", expr, message)
+                ret sema_set_type(expr, "<error>")
+            }
+            expr.type_name = str(bits)
+            ret sema_set_type(expr, width)
+        }
+        ExprKind.Literal => {
+            # A positive i64::MIN magnitude was kept by the lexer so `-9223372036854775808` can fold. Bare, it is still out of range.
+            if expr.value.len > 0 && expr.value.data[0] != 45 {
+                let hex = 0
+                if expr.value.len >= 2 && expr.value.data[0] == 48 && (expr.value.data[1] == 120 || expr.value.data[1] == 88) {
+                    hex = 1
+                }
+                if is_i64_min_magnitude(expr.value, hex) == 1 {
+                    let d = sema_err_expr(ctx, "E0005", expr, "integer literal is out of i64 range")
+                    diag_detail(d, "i64", expr.value, "for i64 minimum, write -9223372036854775808")
+                }
+            }
+            # Contextual literal typing is not a narrowing conversion.
+            if expected == "i32" {
+                let n = asm_number(expr.value)
+                if n >= -2147483648 && n <= 2147483647 { ret sema_set_type(expr, expected) }
+            }
+            if unsigned_width(expected) > 0 && (expr.value.len == 0 || expr.value.data[0] != 45) {
+                let n = asm_number(expr.value)
+                if n >= 0 && n <= unsigned_max(expected) {
+                    ret sema_set_type(expr, expected)
+                }
+            }
+            ret sema_set_type(expr, "i64")
+        }
+        ExprKind.Bool => {
+            ret sema_set_type(expr, "bool")
+        }
+        ExprKind.String => {
+            ret sema_set_type(expr, "str")
+        }
+        ExprKind.FString => {
+            let i = 0
+            for i < expr.args.len {
+                let part = expr.args.data[i]
+                let typ = sema_check_str_operand(ctx, part)
+                if typ != "str" && sema_is_err(typ) == 0 {
+                    let call = ast_expr(ExprKind.Call)
+                    call.file = part.file
+                    call.line = part.line
+                    call.col = part.col
+                    call.end_col = part.end_col
+                    call.name = "str"
+                    push(call.args, part)
+                    sema_set_type(call, sema_lower_str(ctx, call, part, typ))
+                    expr.args.data[i] = call
+                }
+                i = i + 1
+            }
+            ret sema_set_type(expr, "str")
+        }
+        ExprKind.Embed => {
+            ret sema_set_type(expr, "u8[]")
+        }
+        ExprKind.ListLit | ExprKind.MapLit => {
+            ret sema_set_type(expr, sema_container_literal(ctx, expr, expected))
+        }
+        ExprKind.EmptyList => {
+            if sema_is_err(expected) == 1 {
+                ret sema_set_type(expr, "<error>")
+            }
+            if sema_is_array(expected) == 0 {
+                let d = sema_err_expr(ctx, "E0403", expr, "cannot infer element type of empty list '[]'")
+                diag_detail(d, "list[T] context", "[]", "add a type annotation like 'let xs: list[i64] = []'")
+                ret sema_set_type(expr, "<error>")
+            }
+            expr.type_name = sema_array_elem(expected)
+            ret sema_set_type(expr, expected)
+        }
+        ExprKind.EmptyMap => {
+            if sema_is_err(expected) == 1 {
+                ret sema_set_type(expr, "<error>")
+            }
+            if sema_is_map(expected) == 0 {
+                let d = sema_err_expr(ctx, "E0403", expr, "cannot infer key/value types of empty map '{}'")
+                diag_detail(d, "map[K, V] context", "{}", "add a type annotation like 'let m: map[str, i64] = {}'")
+                ret sema_set_type(expr, "<error>")
+            }
+            expr.type_name = expected
+            ret sema_set_type(expr, expected)
+        }
+        ExprKind.Var => {
+            let lidx = sema_resolve_var(ctx, expr.name)
+            if lidx < 0 {
+                let gi = sema_find_global(ctx.program, sema_qualify_name(ctx.current_pkg, expr.name))
+                if gi >= 0 { ret sema_use_global(ctx, expr, gi) }
+            }
+            if lidx < 0 && expr.name == "none" {
+                if sema_is_err(expected) == 1 {
+                    ret sema_set_type(expr, "<error>")
+                }
+                if sema_is_option(expected) == 0 {
+                    let d = sema_err_expr(ctx, "E0403", expr, "cannot infer type of 'none'")
+                    diag_detail(d, "option[T] context", "none", "add a type annotation like 'let x: option[i64] = none'")
+                    ret sema_set_type(expr, "<error>")
+                }
+                expr.kind = ExprKind.OptNone
+                ret sema_set_type(expr, expected)
+            }
+            if lidx < 0 {
+                if expr.name == "main" {
+                    let d = sema_err_expr(ctx, "E0311", expr, "cannot use entry function 'main' as a function value")
+                    diag_detail(d, "ordinary function", "main", "extract shared logic into a helper function")
+                    ret sema_set_type(expr, "<error>")
+                }
+                let qname = sema_qualify_name(ctx.current_pkg, expr.name)
+                let fidx = sema_find_func(ctx.program, qname)
+                if fidx >= 0 {
+                    ret sema_set_type(expr, sema_use_func_value(ctx, expr, ctx.program.funcs.data[fidx], 0))
+                }
+                let bad = sema_fn_value_error(ctx, expr, ctx.current_pkg, expr.name)
+                if bad.len > 0 {
+                    ret sema_set_type(expr, bad)
+                }
+                let d = sema_err_expr(ctx, "E0306", expr, "undefined variable '" + expr.name + "'")
+                diag_detail(d, "declared variable", expr.name, "declare it with 'let " + expr.name + " = ...'")
+                ret sema_set_type(expr, "<error>")
+            }
+            let loc = ctx.locals.data[lidx]
+            expr.binding_id = loc.binding_id
+            ret sema_set_type(expr, loc.typ)
+        }
+        ExprKind.StructLit => {
+            let qname = sema_resolve_type(ctx.program, ctx.current_file, expr.name)
+            let sidx = sema_find_struct(ctx.program, qname)
+            if sidx < 0 {
+                let d = sema_err_expr(ctx, "E0203", expr, "unknown struct type '" + expr.name + "'")
+                diag_detail(d, "declared type", expr.name, "")
+                ret sema_set_type(expr, "<error>")
+            }
+            sema_check_generic_arg_visibility(ctx, expr, expr.name)
+            let st = ctx.program.structs.data[sidx]
+            expr.name = st.name
+            let prev_def = ctx.active_def
+            ctx.active_def = sema_fmt_struct_def(st)
+            sema_check_field_inits(ctx, sema_display_name(st.name), st.fields, expr)
+            ctx.active_def = prev_def
+            ret sema_set_type(expr, st.name)
+        }
+        ExprKind.EnumStructLit => {
+            if sema_find_dot(expr.type_name) < 0 {
+                let alias_pkg = sema_find_import_pkg(ctx.program, ctx.current_file, expr.type_name)
+                if alias_pkg.len > 0 {
+                    let sidx = sema_find_struct(ctx.program, sema_resolve_type(ctx.program, ctx.current_file, expr.type_name + "." + expr.name))
+                    if sidx < 0 {
+                        let d = sema_err_expr(ctx, "E0203", expr, "unknown struct type '" + expr.type_name + "." + expr.name + "'")
+                        diag_detail(d, "declared type in " + alias_pkg, expr.name, "")
+                        ret sema_set_type(expr, "<error>")
+                    }
+                    sema_check_generic_arg_visibility(ctx, expr, expr.name)
+                    let st = ctx.program.structs.data[sidx]
+                    if st.pkg != ctx.current_pkg && st.is_pub == 0 {
+                        let d = sema_err_expr(ctx, "E0504", expr, "type '" + sema_display_name(st.name) + "' is private to package '" + st.pkg + "'")
+                        diag_detail(d, "pub type", "private type", "mark 'type' with 'pub' in package '" + st.pkg + "' to export it")
+                        diag_def(d, sema_fmt_struct_def(st))
+                    }
+                    expr.kind = ExprKind.StructLit
+                    expr.name = st.name
+                    let prev_def = ctx.active_def
+                    ctx.active_def = sema_fmt_struct_def(st)
+                    sema_check_field_inits(ctx, sema_display_name(st.name), st.fields, expr)
+                    ctx.active_def = prev_def
+                    ret sema_set_type(expr, st.name)
+                }
+            }
+            let en_q = sema_resolve_type(ctx.program, ctx.current_file, expr.type_name)
+            let eidx = sema_find_enum(ctx.program, en_q)
+            if eidx < 0 {
+                let d = sema_err_expr(ctx, "E0203", expr, "unknown enum type '" + expr.type_name + "'")
+                diag_detail(d, "declared enum", expr.type_name, "")
+                ret sema_set_type(expr, "<error>")
+            }
+            let en = ctx.program.enums.data[eidx]
+            if en.pkg != ctx.current_pkg && en.is_pub == 0 {
+                let d = sema_err_expr(ctx, "E0504", expr, "enum '" + sema_display_name(en.name) + "' is private to package '" + en.pkg + "'")
+                diag_detail(d, "pub enum", "private enum", "mark 'enum' with 'pub' in package '" + en.pkg + "' to export it")
+                diag_def(d, sema_fmt_enum_def(en))
+            }
+            expr.type_name = en.name
+            let vidx = sema_find_variant(en, expr.name)
+            if vidx < 0 {
+                let d = sema_err_expr(ctx, "E0309", expr, "unknown variant '" + expr.name + "' on enum '" + sema_display_name(en.name) + "'")
+                diag_detail(d, "variant of " + sema_display_name(en.name), expr.name, "")
+                diag_def(d, sema_fmt_enum_def(en))
+                ret sema_set_type(expr, "<error>")
+            }
+            let v = en.variants.data[vidx]
+            let v_def = sema_fmt_enum_variant(en.name, v) + sema_fmt_loc(v.file, v.line)
+            if v.kind != "Struct" {
+                let d = sema_err_expr(ctx, "E0311", expr, "variant '" + sema_display_name(en.name) + "." + v.name + "' is not a struct variant")
+                diag_detail(d, v.kind + " variant", "struct variant literal", "")
+                diag_def(d, v_def)
+                ret sema_set_type(expr, en.name)
+            }
+            expr.binding_id = v.tag
+            let prev_def = ctx.active_def
+            ctx.active_def = v_def
+            sema_check_field_inits(ctx, sema_display_name(en.name) + "." + v.name, v.fields, expr)
+            ctx.active_def = prev_def
+            ret sema_set_type(expr, en.name)
+        }
+        ExprKind.Unary => {
+            let inner = ""
+            if expr.op == "-" && is_float_type(expected) == 1 {
+                inner = expected
+            }
+            let rt = sema_check_expr_expect(ctx, expr_right(expr), inner)
+            if expr.op == "!" {
+                if sema_is_err(rt) == 0 && rt != "bool" {
+                    let d = sema_err_expr(ctx, "E0303", expr, "unary '!' requires bool operand")
+                    diag_detail(d, "bool", sema_fmt_type(rt), "")
+                    ret sema_set_type(expr, "<error>")
+                }
+                ret sema_set_type(expr, "bool")
+            }
+            if expr.op == "~" {
+                if sema_is_err(rt) == 0 && sema_is_int(rt) == 0 {
+                    let d = sema_err_expr(ctx, "E0313", expr, "unary '~' requires integer operand")
+                    diag_detail(d, "i64 | i32 | u8 | u16 | u32", sema_fmt_type(rt), "")
+                    ret sema_set_type(expr, "<error>")
+                }
+                ret sema_set_type(expr, "i64")
+            }
+            if expr.op == "-" {
+                if expected == "i32" && expr_right(expr).kind == ExprKind.Literal {
+                    let n = asm_number(expr_right(expr).value)
+                    if n >= 0 && n <= 2147483648 { ret sema_set_type(expr, "i32") }
+                }
+                if is_float_type(rt) == 1 {
+                    ret sema_set_type(expr, rt)
+                }
+                if sema_is_err(rt) == 0 && sema_is_int(rt) == 0 {
+                    let d = sema_err_expr(ctx, "E0313", expr, "unary '-' requires integer operand")
+                    diag_detail(d, "i64", sema_fmt_type(rt), "")
+                    ret sema_set_type(expr, "<error>")
+                }
+                ret sema_set_type(expr, "i64")
+            }
+            ret sema_set_type(expr, "<error>")
+        }
+        ExprKind.Try => {
+            if expr.op == "selective" {
+                ret sema_set_type(expr, sema_check_selective_try(ctx, expr))
+            }
+            ret sema_set_type(expr, sema_check_try(ctx, expr))
+        }
+        ExprKind.Coalesce => {
+            ret sema_set_type(expr, sema_check_coalesce(ctx, expr, expected))
+        }
+        ExprKind.Match | ExprKind.IfExpr => {
+            ret sema_set_type(expr, sema_check_match(ctx, expr, expected, 0))
+        }
+        ExprKind.Binary => {
+            ret sema_set_type(expr, sema_check_binary(ctx, expr, expected))
+        }
+        ExprKind.Closure => {
+            ret sema_set_type(expr, sema_check_closure(ctx, expr))
+        }
+        ExprKind.Call => {
+            ret sema_set_type(expr, sema_check_call(ctx, expr, expected))
+        }
+        ExprKind.MethodCall => {
+            ret sema_set_type(expr, sema_check_method_or_enum_tuple(ctx, expr))
+        }
+        ExprKind.FieldAccess => {
+            if expr_object(expr).kind == ExprKind.FieldAccess && expr_object(expr_object(expr)).kind == ExprKind.Var && sema_lookup_local_index(ctx, expr_object(expr_object(expr)).name) < 0 {
+                let alias_pkg = sema_find_import_pkg(ctx.program, ctx.current_file, expr_object(expr_object(expr)).name)
+                if alias_pkg.len > 0 {
+                    let eidx = sema_find_enum(ctx.program, sema_qualify_name(alias_pkg, expr_object(expr).name))
+                    if eidx < 0 {
+                        let d = sema_err_expr(ctx, "E0203", expr, "unknown enum '" + expr_object(expr_object(expr)).name + "." + expr_object(expr).name + "'")
+                        diag_detail(d, "declared enum in " + alias_pkg, expr_object(expr).name, "")
+                        ret sema_set_type(expr, "<error>")
+                    }
+                    let en = ctx.program.enums.data[eidx]
+                    if en.pkg != ctx.current_pkg && en.is_pub == 0 {
+                        let d = sema_err_expr(ctx, "E0504", expr, "enum '" + sema_display_name(en.name) + "' is private to package '" + en.pkg + "'")
+                        diag_detail(d, "pub enum", "private enum", "mark 'enum' with 'pub' in package '" + en.pkg + "' to export it")
+                        diag_def(d, sema_fmt_enum_def(en))
+                    }
+                    let vidx = sema_find_variant(en, expr.name)
+                    if vidx < 0 {
+                        let d = sema_err_expr(ctx, "E0309", expr, "unknown variant '" + expr.name + "' on enum '" + sema_display_name(en.name) + "'")
+                        diag_detail(d, "variant of " + sema_display_name(en.name), expr.name, "")
+                        diag_def(d, sema_fmt_enum_def(en))
+                        ret sema_set_type(expr, "<error>")
+                    }
+                    let v = en.variants.data[vidx]
+                    if v.kind != "Unit" {
+                        let d = sema_err_expr(ctx, "E0311", expr, "variant '" + sema_display_name(en.name) + "." + v.name + "' requires payload")
+                        diag_detail(d, v.kind + " payload", "unit access", "")
+                        diag_def(d, sema_fmt_enum_variant(en.name, v) + sema_fmt_loc(v.file, v.line))
+                        ret sema_set_type(expr, en.name)
+                    }
+                    expr.kind = ExprKind.EnumUnit
+                    expr.type_name = en.name
+                    expr.binding_id = v.tag
+                    ret sema_set_type(expr, en.name)
+                }
+            }
+            if expr_object(expr).kind == ExprKind.Var && sema_lookup_local_index(ctx, expr_object(expr).name) < 0 {
+                let alias_pkg = sema_find_import_pkg(ctx.program, ctx.current_file, expr_object(expr).name)
+                if alias_pkg.len > 0 {
+                    let gi = sema_find_global(ctx.program, sema_qualify_name(alias_pkg, expr.name))
+                    if gi >= 0 { ret sema_use_global(ctx, expr, gi) }
+                    let fidx = sema_find_func(ctx.program, sema_qualify_name(alias_pkg, sema_resolve_generic_name(ctx.program, ctx.current_file, expr.name)))
+                    if fidx >= 0 {
+                        ret sema_set_type(expr, sema_use_func_value(ctx, expr, ctx.program.funcs.data[fidx], 1))
+                    }
+                    let bad = sema_fn_value_error(ctx, expr, alias_pkg, expr.name)
+                    if bad.len > 0 {
+                        ret sema_set_type(expr, bad)
+                    }
+                    let d = sema_err_expr(ctx, "E0311", expr, "package '" + alias_pkg + "' has no function '" + expr.name + "'")
+                    diag_detail(d, "function in package " + alias_pkg, expr.name, "")
+                    ret sema_set_type(expr, "<error>")
+                }
+                let eidx = sema_find_enum(ctx.program, sema_qualify_name(ctx.current_pkg, expr_object(expr).name))
+                if eidx >= 0 {
+                    let en = ctx.program.enums.data[eidx]
+                    let vidx = sema_find_variant(en, expr.name)
+                    if vidx < 0 {
+                        let d = sema_err_expr(ctx, "E0309", expr, "unknown variant '" + expr.name + "' on enum '" + sema_display_name(en.name) + "'")
+                        diag_detail(d, "variant of " + sema_display_name(en.name), expr.name, "")
+                        diag_def(d, sema_fmt_enum_def(en))
+                        ret sema_set_type(expr, "<error>")
+                    }
+                    let v = en.variants.data[vidx]
+                    if v.kind != "Unit" {
+                        let d = sema_err_expr(ctx, "E0311", expr, "variant '" + sema_display_name(en.name) + "." + v.name + "' requires payload")
+                        diag_detail(d, v.kind + " payload", "unit access", "")
+                        diag_def(d, sema_fmt_enum_variant(en.name, v) + sema_fmt_loc(v.file, v.line))
+                        ret sema_set_type(expr, en.name)
+                    }
+                    expr.kind = ExprKind.EnumUnit
+                    expr.type_name = en.name
+                    expr.binding_id = v.tag
+                    ret sema_set_type(expr, en.name)
+                }
+            }
+            let bt = sema_check_expr(ctx, expr_object(expr))
+            ret sema_set_type(expr, sema_lookup_field(ctx, bt, expr.name, expr))
+        }
+        ExprKind.Slice => {
+            let bt = sema_check_expr(ctx, expr_base(expr))
+            if expr_index(expr).kind != ExprKind.Empty {
+                let st = sema_check_expr(ctx, expr_index(expr))
+                if sema_is_err(st) == 0 && sema_is_int(st) == 0 {
+                    let d = sema_err_expr(ctx, "E0310", expr_index(expr), "slice start must be an integer")
+                    diag_detail(d, "i64", sema_fmt_type(st), "")
+                }
+            }
+            if expr_right(expr).kind != ExprKind.Empty {
+                let et = sema_check_expr(ctx, expr_right(expr))
+                if sema_is_err(et) == 0 && sema_is_int(et) == 0 {
+                    let d = sema_err_expr(ctx, "E0310", expr_right(expr), "slice end must be an integer")
+                    diag_detail(d, "i64", sema_fmt_type(et), "")
+                }
+            }
+            if sema_is_err(bt) == 1 {
+                ret sema_set_type(expr, "<error>")
+            }
+            if bt == "str" {
+                ret sema_set_type(expr, "str")
+            }
+            if sema_is_array(bt) == 1 {
+                ret sema_set_type(expr, "view[" + sema_array_elem(bt) + "]")
+            }
+            if sema_is_slice(bt) == 1 {
+                ret sema_set_type(expr, bt)
+            }
+            let d = sema_err_expr(ctx, "E0310", expr, "cannot slice type '" + sema_fmt_type(bt) + "'")
+            diag_detail(d, "str | list[T] | view[T]", sema_fmt_type(bt), "")
+            ret sema_set_type(expr, "<error>")
+        }
+        ExprKind.Subscript => {
+            let bt = sema_check_expr(ctx, expr_base(expr))
+            if sema_is_map(bt) == 1 {
+                let kt = sema_map_key(bt)
+                let it = sema_check_expr_expect(ctx, expr_index(expr), kt)
+                if sema_is_err(it) == 0 && sema_types_compat(kt, it) == 0 {
+                    let d = sema_err_expr(ctx, "E0310", expr_index(expr), "map subscript key type mismatch")
+                    diag_detail(d, sema_fmt_type(kt), sema_fmt_type(it), "")
+                }
+                ret sema_set_type(expr, "option[" + sema_map_val(bt) + "]")
+            }
+            let it = sema_check_expr(ctx, expr_index(expr))
+            if sema_is_err(it) == 0 && sema_is_int(it) == 0 {
+                let d = sema_err_expr(ctx, "E0310", expr_index(expr), "subscript index must be an integer")
+                diag_detail(d, "i64", sema_fmt_type(it), "")
+            }
+            if sema_is_err(bt) == 1 {
+                ret sema_set_type(expr, "<error>")
+            }
+            if bt == "str" {
+                ret sema_set_type(expr, "u8")
+            }
+            if sema_is_array(bt) == 1 {
+                ret sema_set_type(expr, sema_array_elem(bt))
+            }
+            if sema_is_slice(bt) == 1 {
+                ret sema_set_type(expr, sema_slice_elem(bt))
+            }
+            if sema_is_any_ptr(bt) == 1 {
+                ret sema_set_type(expr, sema_ptr_elem(bt))
+            }
+            let d = sema_err_expr(ctx, "E0310", expr, "cannot index into type '" + sema_fmt_type(bt) + "'")
+            diag_detail(d, "list[T] | view[T] | ptr", sema_fmt_type(bt), "")
+            ret sema_set_type(expr, "<error>")
+        }
+    }
+}

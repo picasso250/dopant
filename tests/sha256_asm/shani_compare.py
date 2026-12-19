@@ -10,8 +10,8 @@ ext=".exe" if os.name=="nt" else ""
 go=Path(os.environ.get("QI_GO_SHA256_BINARY", str(bindir/("go_sha256"+ext))))
 shani=Path(os.environ.get("QI_SHANI_BINARY", str(bindir/("qi_sha256"+ext))))
 subprocess.run(["go","build","-o",str(go),str(here/"go_reference.go")],check=True)
-subprocess.run([str(root/"build"/("qi.exe" if os.name=="nt" else "qi")), "build",
-                "--std-root",str(root/"std"),"-o",str(shani),str(here/"shani_cli.qi")],
+subprocess.run([str(root/"build"/("dopant.exe" if os.name=="nt" else "dopant")), "build",
+                "--std-root",str(root/"std"),"-o",str(shani),str(here/"shani_cli.dp")],
                check=True,cwd=root,capture_output=True,text=True)
 assert go.is_file() and shani.is_file(), (go,shani)
 rng=random.Random(20261206)

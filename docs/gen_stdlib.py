@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate docs/stdlib.html directly from `qi doc` across all shipped std/ packages."""
+"""Generate docs/stdlib.html directly from `dopant doc` across all shipped std/ packages."""
 from __future__ import annotations
 
 from html import escape
@@ -9,9 +9,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-QI = ROOT / "build" / ("qi.exe" if sys.platform.startswith("win") else "qi")
+QI = ROOT / "build" / ("dopant.exe" if sys.platform.startswith("win") else "dopant")
 OUT = ROOT / "docs" / "stdlib.html"
-GH_BASE = "https://github.com/picasso250/qi-lang/tree/master/"
+GH_BASE = "https://github.com/picasso250/dopant/tree/master/"
 
 # (group_title, [(pkg_path, short_label, tagline, note)])
 GROUPS = [
@@ -25,8 +25,8 @@ GROUPS = [
         ("std/ffi", "ffi", "原生内存与 C / Win32 字符串边界", "cstr/wstr 拒绝嵌入 NUL，load/store 提供不安全的定宽裸内存访问。"),
     ]),
     ("数据与工具", [
-        ("std/bytes", "bytes", "纯 Qi 可增长字节缓冲区", "轻量 growable Buffer，支持 append(view[u8])、append_byte、to_text、snapshot、clear。"),
-        ("std/strings", "strings", "字节字符串搜索、拆分与 ASCII 大小写", "普通 Qi 函数：compare、contains、starts_with、ends_with、find、trim、split、join、replace_all、repeat、lower_ascii、upper_ascii；find 返回 option[i64]，空分隔符与空替换模式均按字节边界处理。"),
+        ("std/bytes", "bytes", "纯 Dopant 可增长字节缓冲区", "轻量 growable Buffer，支持 append(view[u8])、append_byte、to_text、snapshot、clear。"),
+        ("std/strings", "strings", "字节字符串搜索、拆分与 ASCII 大小写", "普通 Dopant 函数：compare、contains、starts_with、ends_with、find、trim、split、join、replace_all、repeat、lower_ascii、upper_ascii；find 返回 option[i64]，空分隔符与空替换模式均按字节边界处理。"),
         ("std/time", "time", "UTC 毫秒时钟、单调纳秒时钟与 RFC 3339", "墙上时钟 now_ms()、单调计时 monotonic_ns()，以及有界公元 0001..9999 年 RFC 3339 解析与格式化。"),
         ("std/random", "random", "显式种子的非密码学伪随机数", "Park-Miller 算法，状态独立、序列可复现，intn 使用拒绝采样，不适合安全用途。"),
         ("std/math", "math", "Binary64 数学基础函数", "pi、e、abs、min、max、trunc、floor、ceil、is_nan、is_inf、sqrt；sqrt 使用 x86-64 基线 SSE2 指令。"),
@@ -47,8 +47,8 @@ GROUPS = [
         ("std/encoding/binary", "binary", "显式大小端定长整数编解码", "显式 _le / _be 读写 u16 / u32 / i64，所有读取接收 view[u8] 并做边界检查。"),
         ("std/crypto/rand", "rand", "操作系统安全随机数", "Linux getrandom，Windows BCryptGenRandom；fill 不改变长度，random_bytes 分配指定长度，无可预测回退。"),
         ("std/crypto/hmac", "hmac", "HMAC-SHA256 消息认证码", "复用 sha256，支持任意长度密钥与消息，输出 32 字节或 64 位小写十六进制字符；不承诺抗侧信道。"),
-        ("std/crypto/sha256", "sha256", "FIPS 180-4 SHA-256（含 SHA-NI）", "启动期 CPUID 自动分发原生 SHA-NI 汇编与纯 Qi 回退，输入统一为 view[u8]。"),
-        ("std/hash/crc32", "crc32", "IEEE CRC-32 / ISO-HDLC", "纯 Qi 256 项查表实现，支持流式 update(crc, view[u8]) 与单次 checksum(view[u8])。"),
+        ("std/crypto/sha256", "sha256", "FIPS 180-4 SHA-256（含 SHA-NI）", "启动期 CPUID 自动分发原生 SHA-NI 汇编与纯 Dopant 回退，输入统一为 view[u8]。"),
+        ("std/hash/crc32", "crc32", "IEEE CRC-32 / ISO-HDLC", "纯 Dopant 256 项查表实现，支持流式 update(crc, view[u8]) 与单次 checksum(view[u8])。"),
     ]),
     ("压缩与归档", [
         ("std/compress/flate", "flate", "RFC 1951 原始 DEFLATE", "9-bit 前缀表 + 批量 LZ77 解码，强制 max_output 上界防解压炸弹。"),
@@ -88,7 +88,7 @@ def highlight_qi(src: str) -> str:
 
 
 def split_blocks(doc_text: str) -> list[str]:
-    """Split `qi doc` output into logical top-level declaration blocks."""
+    """Split `dopant doc` output into logical top-level declaration blocks."""
     blocks: list[str] = []
     cur: list[str] = []
     depth = 0
@@ -146,7 +146,7 @@ def run_doc(pkg: str, target: str) -> list[str]:
         cwd=ROOT, capture_output=True, text=True, timeout=30,
     )
     if proc.returncode != 0:
-        raise RuntimeError(f"qi doc {pkg} --target {target} failed:\n{proc.stdout}\n{proc.stderr}")
+        raise RuntimeError(f"dopant doc {pkg} --target {target} failed:\n{proc.stdout}\n{proc.stderr}")
     return split_blocks(proc.stdout)
 
 
@@ -224,7 +224,7 @@ def build_html() -> str:
                 f'<p class="lead">{escape(note)}</p>'
                 f'<div class="meta-bar">'
                 f'<code class="import-pill">import "{escape(pkg)}"</code>'
-                f'<code class="cli-pill">$ qi doc {escape(pkg)}</code>'
+                f'<code class="cli-pill">$ dopant doc {escape(pkg)}</code>'
                 f'<a class="src-link" href="{GH_BASE}{escape(pkg)}" target="_blank" rel="noopener">GitHub Source ↗</a>'
                 f'</div>'
                 f'<div class="sym-index">{"".join(chips_html)}</div>'
@@ -239,8 +239,8 @@ def build_html() -> str:
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Qi（契）标准库 API 参考：由 qi doc 从当前源码自动提取，覆盖全部 {total_pkgs} 个 std/ 包。">
-  <title>标准库 · Qi Documentation</title>
+  <meta name="description" content="Dopant标准库 API 参考：由 dopant doc 从当前源码自动提取，覆盖全部 {total_pkgs} 个 std/ 包。">
+  <title>标准库 · Dopant Documentation</title>
   <style>
     :root {{
       --paper: #F7F5F0; --paper-2: #EFECE4; --panel: #FDFBF7;
@@ -405,7 +405,7 @@ def build_html() -> str:
 <body>
 <header class="topbar">
   <div class="top-inner">
-    <a class="brand" href="showcase.html"><span class="seal">契</span><span class="brand-name">qi-lang</span><span class="brand-sub">std/ · {total_pkgs} packages</span></a>
+    <a class="brand" href="showcase.html"><span class="seal">D</span><span class="brand-name">dopant</span><span class="brand-sub">std/ · {total_pkgs} packages</span></a>
     <div class="search-shell">
       <input id="search" class="search" type="search" placeholder="搜索全部 {total_pkgs} 个包、函数、类型…" aria-label="搜索标准库" autocomplete="off">
       <span class="search-kbd">/</span>
@@ -414,7 +414,7 @@ def build_html() -> str:
     <nav class="top-links">
       <a href="showcase.html">首页</a>
       <a href="AI_SPEC.md">AI Spec</a>
-      <a href="https://github.com/picasso250/qi-lang" target="_blank" rel="noopener">GitHub ↗</a>
+      <a href="https://github.com/picasso250/dopant" target="_blank" rel="noopener">GitHub ↗</a>
       <button id="theme" class="theme-btn" type="button" title="切换深浅色">◐</button>
     </nav>
   </div>
@@ -422,7 +422,7 @@ def build_html() -> str:
 <div class="layout">
   <aside class="sidebar" aria-label="标准库包列表">
     {"".join(nav_parts)}
-    <div class="side-foot">由 <code>qi doc</code> 自动生成<br>{total_pkgs} 个包 · {total_decls} 条公开声明<br>零漂移 · Win/Linux 双目标</div>
+    <div class="side-foot">由 <code>dopant doc</code> 自动生成<br>{total_pkgs} 个包 · {total_decls} 条公开声明<br>零漂移 · Win/Linux 双目标</div>
   </aside>
   <main id="content">
     {"".join(page_parts)}
@@ -441,13 +441,13 @@ def build_html() -> str:
   const root = document.documentElement;
 
   let stored = null;
-  try {{ stored = localStorage.getItem('qi-docs-theme'); }} catch (_) {{}}
+  try {{ stored = localStorage.getItem('dopant-docs-theme'); }} catch (_) {{}}
   if (stored === 'dark' || (!stored && window.matchMedia?.('(prefers-color-scheme: dark)').matches)) {{
     root.classList.add('dark');
   }}
   themeBtn?.addEventListener('click', () => {{
     root.classList.toggle('dark');
-    try {{ localStorage.setItem('qi-docs-theme', root.classList.contains('dark') ? 'dark' : 'light'); }} catch (_) {{}}
+    try {{ localStorage.setItem('dopant-docs-theme', root.classList.contains('dark') ? 'dark' : 'light'); }} catch (_) {{}}
   }});
 
   document.body.classList.add('js-enabled');

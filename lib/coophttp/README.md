@@ -5,9 +5,9 @@ HTTP server behavior:
 
 | Variant | Code |
 | --- | --- |
-| Manual connection state machine | `examples/http_coop_server.qi` |
-| Same state machine moved into reusable library | `lib/coophttp/coophttp.qi` |
-| Callback-based application | `examples/http_coop_callback.qi` |
+| Manual connection state machine | `examples/http_coop_server.dp` |
+| Same state machine moved into reusable library | `lib/coophttp/coophttp.dp` |
+| Callback-based application | `examples/http_coop_callback.dp` |
 
 Run both real-socket test suites (Windows native; Windows/Linux compile):
 
@@ -48,6 +48,6 @@ Useful for small request-response servers, but not evidence that an async
 syntax/compiler transform is unnecessary for nested suspension points.
 
 ## Current limitations
-Identical to `examples/http_coop_server.qi`: no POST bodies, TLS, keep-alive,
+Identical to `examples/http_coop_server.dp`: no POST bodies, TLS, keep-alive,
 futures, timeout cancellation primitives, or authentic MCP server support.
 Not production-safe. No public bind; only 127.0.0.1.

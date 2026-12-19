@@ -21,7 +21,7 @@ python test.py --linux-vm            # language regressions plus actual Linux QE
 python tests/metrics/run.py          # all deterministic compiler checks
 python tests/metrics/run.py --ci     # same checks, excluding separate bootstrap steps
 python tests/metrics/measure.py      # optionally compare Go/Rust/Qi source tokens
-python tests/metrics/measure.py --max-qi-growth 0.15  # optional token growth gate
+python tests/metrics/measure.py --max-dopant-growth 0.15  # optional token growth gate
 python tests/metrics/measure.py --write-baseline       # deliberately reset baseline
 ```
 
@@ -65,14 +65,14 @@ These five examples are a **seed benchmark**, not a representative corpus.
 They are deliberately small, so small differences and tokenizer bias can
 change rankings. No arbitrary 25% advantage threshold is encoded as a gate.
 Correctness gates are mandatory; token regression alerts are advisory unless
-`--max-qi-growth` is explicitly requested. Never trade away correctness to
+`--max-dopant-growth` is explicitly requested. Never trade away correctness to
 improve the token count.
 
 ## Whole-compiler token history
 
 The five-program corpus above measures *applications*. The new separate
 `python tests/metrics/stage2.py --history 20` measures the **compiler's own**
-real Stage 2 `src/*.qi` source tokens across Git commits, plus runtime tokens
+real Stage 2 `src/*.dp` source tokens across Git commits, plus runtime tokens
 and `docs/AI_SPEC.md` tokens. See [`docs/STAGE2.md`](../../docs/STAGE2.md)
 for the compiler bootstrap boundary and provenance of historical measurements.
 
@@ -136,7 +136,7 @@ reported as the median of several repetitions, plus all raw timings. C uses
 GCC `-O0 -g0`, Rust `rustc -C opt-level=0 -C debuginfo=0`, Go uses `go build`
 with a **changed source comment every trial** to force its main package to
 recompile while retaining standard-library cache, and Qi uses its regular
-native `qi build` (no build cache). Windows C-runtime CRLF is normalized for
+native `dopant build` (no build cache). Windows C-runtime CRLF is normalized for
 comparison. The report, including compiler versions, command modes, output
 sizes and source line counts, is written to `build/metrics/cross-compiler.json`.
 
@@ -150,7 +150,7 @@ Qi program with the compile time for Qi's entire self-hosted compiler.
 
 ## Structured vs text-assembly backends
 
-The Stage 2 `qi build` default uses a typed `AsmItem[]` stream, and
+The Stage 2 `dopant build` default uses a typed `AsmItem[]` stream, and
 `--legacy-asm` retains the previous mandatory text parsing. The benchmark
 `python tests/metrics/build_perf.py --runs 5` reports `structured_native`
 and `legacy_native` medians from identical compiler sources. Binary equality

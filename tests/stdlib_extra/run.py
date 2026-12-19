@@ -12,11 +12,11 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-QI = ROOT / "build" / ("qi.exe" if sys.platform == "win32" else "qi")
+QI = ROOT / "build" / ("dopant.exe" if sys.platform == "win32" else "dopant")
 with tempfile.TemporaryDirectory(prefix="qi-stdlib-extra-") as tmp:
     work = Path(tmp)
     for name, count in [("fs", 5), ("hex", 2), ("math", 3), ("url", 2), ("rand", 1), ("utf8", 3)]:
-        src = Path(__file__).with_name(name + "_test.qi")
+        src = Path(__file__).with_name(name + "_test.dp")
         p = subprocess.run([str(QI), "test", str(src)], cwd=work, capture_output=True, text=True, encoding="utf8", timeout=60)
         assert p.returncode == 0 and f"{count} passed, 0 failed" in p.stdout, (p.stdout, p.stderr)
         print(p.stdout)
@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory(prefix="qi-stdlib-extra-") as tmp:
     path_ref = urllib.parse.quote_from_bytes(raw, safe="$&+:=@")
     query_ref = urllib.parse.quote_from_bytes(raw, safe="").replace("%20", "+")
     (work / "oracle.bin").write_bytes(b"".join(struct.pack("<QQ", v, r) for v, r in zip(values, reference)))
-    probe = work / "oracle.qi"
+    probe = work / "oracle.dp"
     probe.write_text(
         'import "std/math"' + chr(10) + 'import "std/net/url"' + chr(10) + 'import "std/encoding/binary"' + chr(10)
         + 'fun main() {' + chr(10)
@@ -87,7 +87,7 @@ with tempfile.TemporaryDirectory(prefix="qi-stdlib-extra-") as tmp:
                 f'    assert(hex.encode(view(base64.decode{suffix}("{encoded}") ?? panic("decode"))) == "{data.hex()}", "decode {i}{suffix}")',
             ])
     lines.extend(['    println("crypto oracle OK")', '}'])
-    probe = work / "crypto_oracle.qi"
+    probe = work / "crypto_oracle.dp"
     probe.write_text(chr(10).join(lines) + chr(10), encoding="utf8")
     result = subprocess.run([str(QI), "run", str(probe)], cwd=work, capture_output=True, text=True, encoding="utf8", timeout=60)
     assert result.returncode == 0 and result.stdout.strip() == "crypto oracle OK", (result.stdout, result.stderr)

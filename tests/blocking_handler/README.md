@@ -18,12 +18,12 @@ python tests/blocking_handler/run.py
 The test compiles the same Qi experiment server for Windows PE and Linux ELF
 using target-specific Qi wrappers:
 
-- `examples/blocking_handler/main.qi` – concurrent HTTP server, with
+- `examples/blocking_handler/main.dp` – concurrent HTTP server, with
   `/health` returning immediately and `/slow` calling a **synchronous**
   subprocess capture function.
-- `capture_windows.qi` – `os.capture_command_line` (CreateProcessW).
-- `capture_linux.qi` – `os.capture_argv` (fork/execve).
-- `examples/blocking_child.qi` – separate native Qi process which sleeps
+- `capture_windows.dp` – `os.capture_command_line` (CreateProcessW).
+- `capture_linux.dp` – `os.capture_argv` (fork/execve).
+- `examples/blocking_child.dp` – separate native Qi process which sleeps
   for **10,000 ms** and writes a completion marker.
 - `tests/blocking_handler/run.py` – real loopback socket test.
 

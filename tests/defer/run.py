@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-COMPILER = ROOT / 'build' / ('qi.exe' if os.name == 'nt' else 'qi')
+COMPILER = ROOT / 'build' / ('dopant.exe' if os.name == 'nt' else 'dopant')
 HOST = 'windows' if os.name == 'nt' else 'linux'
 
 
@@ -28,16 +28,16 @@ def main() -> None:
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='defer-', ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp)
         for target in ('windows', 'linux'):
-            qi('check', '--target', target, HERE / 'semantics.qi')
-            qi('check', '--target', target, HERE / 'main.qi')
+            qi('check', '--target', target, HERE / 'semantics.dp')
+            qi('check', '--target', target, HERE / 'main.dp')
             exe = folder / ('main-' + target + ('.exe' if target == 'windows' else ''))
-            qi('build', '--target', target, '-o', exe, HERE / 'main.qi')
+            qi('build', '--target', target, '-o', exe, HERE / 'main.dp')
             assert exe.read_bytes().startswith(b'MZ' if target == 'windows' else b'\x7fELF')
             if target == HOST:
                 proc = subprocess.run([str(exe)], cwd=ROOT, capture_output=True,
                                       text=True, timeout=8)
                 assert proc.returncode == 0 and proc.stdout == 'BEFORE\nCLEANUP\n', (proc.stdout, proc.stderr)
-        test = qi('test', HERE / 'semantics.qi')
+        test = qi('test', HERE / 'semantics.dp')
         assert '3 passed, 0 failed' in test, test
         print('PASS defer: LIFO, ?/err/ret/fallthrough, untouched return payload, and native main on both targets')
 
@@ -53,21 +53,21 @@ def main() -> None:
             ('unhandled', 'fun g(): !i64 { ret 1 }\nfun f(): void {\n    defer { g() }\n}\n', 'E0422'),
         )
         for name, source, expected in negatives:
-            file = folder / (name + '.qi')
+            file = folder / (name + '.dp')
             file.write_text(source, encoding='utf8')
             for target in ('windows', 'linux'):
                 output = qi('check', '--target', target, file, expect_ok=False)
                 assert expected in output, (name, target, expected, output)
         print('PASS defer: nine precise negative diagnostics on both targets')
 
-        fmt = folder / 'formatted.qi'
-        fmt.write_bytes((HERE / 'semantics.qi').read_bytes())
+        fmt = folder / 'formatted.dp'
+        fmt.write_bytes((HERE / 'semantics.dp').read_bytes())
         qi('fmt', fmt)
         formatted = fmt.read_bytes()
         qi('fmt', fmt)
         assert fmt.read_bytes() == formatted
         qi('check', fmt)
-        print('PASS defer: qi fmt idempotent; formatted source compiles')
+        print('PASS defer: dopant fmt idempotent; formatted source compiles')
 
 
 if __name__ == '__main__':

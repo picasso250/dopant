@@ -8,11 +8,11 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = ROOT / 'build' / ('qi.exe' if sys.platform.startswith('win') else 'qi')
+COMPILER = ROOT / 'build' / ('dopant.exe' if sys.platform.startswith('win') else 'dopant')
 HOST = 'windows' if sys.platform.startswith('win') else 'linux'
-UNIT = Path(__file__).with_name('flag_unit.qi')
-CLI = Path(__file__).with_name('flag_cli.qi')
-MISUSE = Path(__file__).with_name('flag_misuse.qi')
+UNIT = Path(__file__).with_name('flag_unit.dp')
+CLI = Path(__file__).with_name('flag_cli.dp')
+MISUSE = Path(__file__).with_name('flag_misuse.dp')
 
 CLI_OK = (
     'port=9000\n'

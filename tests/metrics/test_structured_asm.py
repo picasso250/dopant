@@ -8,15 +8,15 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-QI = ROOT / 'build' / ('qi.exe' if sys.platform.startswith('win') else 'qi')
+QI = ROOT / 'build' / ('dopant.exe' if sys.platform.startswith('win') else 'dopant')
 sys.path.insert(0, str(ROOT))
 from build import STAGE2_SOURCES  # the identical source set as fixed-point bootstrap
 COMPILER = tuple(ROOT / name for name in STAGE2_SOURCES)
 SMALL = (
-    ROOT / 'tests/metrics/cases/even_sum/qi.qi',
-    ROOT / 'tests/fstrings/fstring_smoke.qi',
-    ROOT / 'tests/open_error/selective.qi',
-    ROOT / 'tests/floats/features.qi',
+    ROOT / 'tests/metrics/cases/even_sum/dopant.dp',
+    ROOT / 'tests/fstrings/fstring_smoke.dp',
+    ROOT / 'tests/open_error/selective.dp',
+    ROOT / 'tests/floats/features.dp',
 )
 
 

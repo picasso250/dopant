@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Source-only bootstrap: Python runs the live compiler, then native Qi self-compiles."""
+"""Source-only bootstrap: Python runs the live compiler, then native Dopant self-compiles."""
 from __future__ import annotations
 import argparse
 from datetime import datetime, timezone
@@ -17,29 +17,29 @@ HOST_TARGET = "linux" if sys.platform.startswith("linux") else "windows"
 EXE_EXT = "" if HOST_TARGET == "linux" else ".exe"
 
 STAGE2_SOURCE_FILES = (
-    "qi.qi",
-    "diag.qi",
-    "fmt.qi",
-    "lexer.qi",
-    "decimal.qi",
-    "parser.qi",
-    "ast_walk.qi",
-    "ir.qi",
-    "ir_walk.qi",
-    "sema_types.qi",
-    "sema_builtins.qi",
-    "sema_expr.qi",
-    "sema.qi",
-    "mono.qi",
-    "codegen_core.qi",
-    "codegen_expr.qi",
-    "codegen.qi",
-    "dce.qi",
-    "lint.qi",
-    "common.qi",
-    "asm.qi",
-    "pe.qi",
-    "elf.qi",
+    "dopant.dp",
+    "diag.dp",
+    "fmt.dp",
+    "lexer.dp",
+    "decimal.dp",
+    "parser.dp",
+    "ast_walk.dp",
+    "ir.dp",
+    "ir_walk.dp",
+    "sema_types.dp",
+    "sema_builtins.dp",
+    "sema_expr.dp",
+    "sema.dp",
+    "mono.dp",
+    "codegen_core.dp",
+    "codegen_expr.dp",
+    "codegen.dp",
+    "dce.dp",
+    "lint.dp",
+    "common.dp",
+    "asm.dp",
+    "pe.dp",
+    "elf.dp",
 )
 STAGE2_SOURCES = tuple("src/" + p for p in STAGE2_SOURCE_FILES)
 
@@ -81,17 +81,17 @@ def bootstrap(clean: bool = False, cold: bool = False) -> Path:
         shutil.rmtree(BUILD)
     report_path = BUILD / "metrics" / "bootstrap.json"
     report_path.unlink(missing_ok=True)
-    gen1 = BUILD / "gen1" / ("qi" + EXE_EXT)
-    gen2 = BUILD / "gen2" / ("qi" + EXE_EXT)
-    gen3 = BUILD / "gen3" / ("qi" + EXE_EXT)
-    final = BUILD / ("qi" + EXE_EXT)
+    gen1 = BUILD / "gen1" / ("dopant" + EXE_EXT)
+    gen2 = BUILD / "gen2" / ("dopant" + EXE_EXT)
+    gen3 = BUILD / "gen3" / ("dopant" + EXE_EXT)
+    final = BUILD / ("dopant" + EXE_EXT)
     gen3.unlink(missing_ok=True)
     mode = "cold"
     native_seconds = 0.0
     if not (cold or clean) and reusable_native(final):
         before = time.perf_counter()
         try:
-            print("=== Previous native Qi -> live Gen 1 ===", flush=True)
+            print("=== Previous native Dopant -> live Gen 1 ===", flush=True)
             t1 = compile_self(final, gen1, STAGE2_SOURCES)
             print("=== Live Gen 1 -> native Gen 2 ===", flush=True)
             t2 = compile_self(gen1, gen2, STAGE2_SOURCES)
@@ -105,7 +105,7 @@ def bootstrap(clean: bool = False, cold: bool = False) -> Path:
         gen1.parent.mkdir(parents=True, exist_ok=True)
         gen1.unlink(missing_ok=True)
         before = time.perf_counter()
-        print("=== Python -> live Qi Gen 1 ===", flush=True)
+        print("=== Python -> live Dopant Gen 1 ===", flush=True)
         subprocess.run([sys.executable, str(ROOT / "bootstrap/seed.py"),
                         "--target", HOST_TARGET, "--std-root", "std",
                         "-o", str(gen1), *STAGE2_SOURCES], cwd=ROOT, check=True, timeout=300)

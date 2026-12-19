@@ -2,9 +2,9 @@
 
 `std/net` is shipped with Qi. Import it by its standard-library path.
 A user program can import it using a relative package path. For example, from
-`tests/m8/net_client.qi`:
+`tests/m8/net_client.dp`:
 
-```qi
+```dopant
 import "std/net"
 
 fun main(): void {
@@ -87,7 +87,7 @@ python test.py --linux-vm
 
 ## Explicit IPv4 name resolution
 
-```qi
+```dopant
 let addresses = net.resolve_ipv4("example.com")?
 let stream = net.connect(addresses[0], 80)?
 ```

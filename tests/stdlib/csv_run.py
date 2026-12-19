@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """std/encoding/csv: unit tests, PE/ELF builds, a real CLI, and a Python diff.
 
-`csv_cli.qi` is built for both targets and executed natively on the host. It
+`csv_cli.dp` is built for both targets and executed natively on the host. It
 prints rows in a length-prefixed machine format, so every expectation here is
 byte-exact. The third section compares Qi with Python's `csv` module on the
 samples where both must agree; the fourth pins the documented divergences so
@@ -20,10 +20,10 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = ROOT / 'build' / ('qi.exe' if sys.platform.startswith('win') else 'qi')
+COMPILER = ROOT / 'build' / ('dopant.exe' if sys.platform.startswith('win') else 'dopant')
 HOST = 'windows' if sys.platform.startswith('win') else 'linux'
-UNIT = Path(__file__).with_name('csv_unit.qi')
-CLI = Path(__file__).with_name('csv_cli.qi')
+UNIT = Path(__file__).with_name('csv_unit.dp')
+CLI = Path(__file__).with_name('csv_cli.dp')
 
 # (name, text, expected rows, Python csv agrees?). Blank lines are skipped;
 # a record whose only field is empty is spelled `""`.

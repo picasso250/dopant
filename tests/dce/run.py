@@ -6,8 +6,8 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-QI = Path(os.environ.get("QI_TEST_COMPILER", ROOT / "build" / ("qi.exe" if os.name == "nt" else "qi")))
-SOURCE = Path(__file__).with_name("main.qi")
+QI = Path(os.environ.get("DOPANT_TEST_COMPILER", ROOT / "build" / ("dopant.exe" if os.name == "nt" else "dopant")))
+SOURCE = Path(__file__).with_name("main.dp")
 DEAD = (b"QI_DCE_DEAD_CYCLE_A", b"QI_DCE_DEAD_CYCLE_B", b"QI_DCE_DEAD_CLOSURE")
 LIVE = (b"QI_DCE_DIRECT_LEAF", b"QI_DCE_INDIRECT", b"QI_DCE_LIVE_CLOSURE", b"QI_DCE_ADDRESS_ONLY", b"QI_DCE_ASM_TARGET", b"QI_DCE_ASM_DATA_TARGET", b"QI_DCE_OK")
 
@@ -30,7 +30,7 @@ with tempfile.TemporaryDirectory(prefix="qi-dce-") as td:
                 assert r.returncode == 0 and b"QI_DCE_OK" in r.stdout, r
         assert outputs[0] == outputs[1], target
     # Dead functions must still be typechecked before link-time elimination.
-    invalid = Path(td) / "invalid.qi"
+    invalid = Path(td) / "invalid.dp"
     invalid.write_text("fun dead(): i64 { ret missing() }\nfun main(): void {}\n", encoding="utf8")
     r = subprocess.run([str(QI), "build", "-o", str(Path(td) / "invalid"), str(invalid)], cwd=ROOT, capture_output=True, timeout=30)
     assert r.returncode != 0 and b"missing" in r.stdout + r.stderr, r

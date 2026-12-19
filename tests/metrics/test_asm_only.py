@@ -6,8 +6,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-QI = ROOT / 'build' / ('qi.exe' if sys.platform.startswith('win') else 'qi')
-SOURCE = ROOT / 'tests/metrics/cases/even_sum/qi.qi'
+QI = ROOT / 'build' / ('dopant.exe' if sys.platform.startswith('win') else 'dopant')
+SOURCE = ROOT / 'tests/metrics/cases/even_sum/dopant.dp'
 
 
 def invoke(*args: str, ok: bool = True) -> str:

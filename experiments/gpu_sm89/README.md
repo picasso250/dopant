@@ -8,14 +8,14 @@ program. Only an NVIDIA driver and an SM89 GPU (e.g. RTX 4050) are required.
 From the repository root:
 
 ```sh
-./build/qi.exe check experiments/gpu_sm89
-./build/qi.exe build -o build/gpu_sm89.exe experiments/gpu_sm89
+./build/dopant.exe check experiments/gpu_sm89
+./build/dopant.exe build -o build/gpu_sm89.exe experiments/gpu_sm89
 ./build/gpu_sm89.exe
 ```
 
 The executable first checks 10 scalar additions, then assembles `vector_add.sass`
-with the pure-Qi `gpu_asm.qi` parser and checks **every machine-code byte**
-against the earlier hand-encoded reference in `vector.qi`. Finally, the GPU
+with the pure-Qi `gpu_asm.dp` parser and checks **every machine-code byte**
+against the earlier hand-encoded reference in `vector.dp`. Finally, the GPU
 executes vector addition with lengths 1, 31, 32, 127, 128, 129, 1025 and 65537,
 verifying every word plus 128 untouched trailing sentinels. Thread blocks have
 128 threads. The ELF metadata (including EXIT and CTAID offsets) is inferred
@@ -38,9 +38,9 @@ Unsupported opcodes, missing scheduling, wrong ABI declarations and malformed
 input terminate with an error. No labels, branches, general register allocator,
 automatic scheduling, arbitrary kernel names or other GPU architectures.
 
-Implementation: `gpu_asm.qi` parses source; `vector.qi` and `cubin.qi` emit
-native instructions and ELF64; `vector_windows.qi` runs the vectors;
-`main_windows.qi` contains the CUDA Driver FFI. Tested on RTX 4050 Laptop with
+Implementation: `gpu_asm.dp` parses source; `vector.dp` and `cubin.dp` emit
+native instructions and ELF64; `vector_windows.dp` runs the vectors;
+`main_windows.dp` contains the CUDA Driver FFI. Tested on RTX 4050 Laptop with
 NVIDIA driver 591.74. Error paths abort instead of managing driver resources.
 This is not a production API and is intentionally excluded from the default
 GPU-independent test suite.

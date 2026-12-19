@@ -8,7 +8,7 @@ import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
-QI = ROOT / "build" / ("qi.exe" if sys.platform.startswith("win") else "qi")
+QI = ROOT / "build" / ("dopant.exe" if sys.platform.startswith("win") else "dopant")
 
 
 def main() -> int:
@@ -27,7 +27,7 @@ def main() -> int:
         return 1
     print("PASS compiler exact-clone lint gate", flush=True)
 
-    checks = [("measure.py", ["--qi-only"]), ("test_verifier.py", [])]
+    checks = [("measure.py", ["--dopant-only"]), ("test_verifier.py", [])]
     if not args.ci:
         checks += [("test_bootstrap.py", []), ("test_source_bootstrap.py", [])]
     checks += [

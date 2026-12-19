@@ -12,7 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 from abi_contracts import check as check_abi_contracts
-COMPILER = ROOT / "build" / ("qi" if os.name != "nt" else "qi.exe")
+COMPILER = ROOT / "build" / ("dopant" if os.name != "nt" else "dopant.exe")
 
 
 def build(source: str, output: Path, target: str) -> None:
@@ -30,23 +30,23 @@ def main() -> None:
         # Cross-compile both targets, even when only the host can run them.
         for target in ("windows", "linux"):
             suffix = ".exe" if target == "windows" else ""
-            for source in ("net_server.qi", "net_client.qi", "net_api_smoke.qi"):
+            for source in ("net_server.dp", "net_client.dp", "net_api_smoke.dp"):
                 build(source, work / f"{source}-{target}{suffix}", target)
         server_bin = work / ("server.exe" if host == "windows" else "server")
         client_bin = work / ("client.exe" if host == "windows" else "client")
-        build("net_server.qi", server_bin, host)
-        build("net_client.qi", client_bin, host)
+        build("net_server.dp", server_bin, host)
+        build("net_client.dp", client_bin, host)
         # A plain application must never acquire a WinSock import because the
         # compiler also embeds the optional network runtime source text.
         plain = work / ("plain.exe" if host == "windows" else "plain")
         compile_plain = subprocess.run([str(COMPILER), "build", "--target", host,
-                                         "-o", str(plain), str(ROOT / "tests/e2e/pass/m33_array_length.qi")],
+                                         "-o", str(plain), str(ROOT / "tests/e2e/pass/m33_array_length.dp")],
                                        cwd=ROOT, capture_output=True, text=True, timeout=90)
         assert compile_plain.returncode == 0, compile_plain.stdout + compile_plain.stderr
         assert b"ws2_32.dll" not in plain.read_bytes().lower(), "network import leaked into plain executable"
         if host == "windows":
             assert b"ws2_32.dll" in server_bin.read_bytes().lower(), "network image lacks WinSock import"
-        api_smoke = work / ("net_api_smoke.qi-windows.exe" if host == "windows" else "net_api_smoke.qi-linux")
+        api_smoke = work / ("net_api_smoke.dp-windows.exe" if host == "windows" else "net_api_smoke.dp-linux")
         probe = subprocess.run([str(api_smoke)], cwd=ROOT, capture_output=True, timeout=30)
         assert probe.returncode == 0 and probe.stdout.strip() == b"QI_M8_NET_API_SMOKE_OK", (probe.returncode, probe.stdout, probe.stderr)
         portfile = work / "port.txt"

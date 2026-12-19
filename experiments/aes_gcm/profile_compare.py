@@ -12,7 +12,7 @@ root = Path(__file__).resolve().parents[2]
 bench = root / 'build' / 'aes-gcm-bench'
 bench.mkdir(exist_ok=True)
 exe = root / 'build' / 'aes_gcm_profile.exe'
-subprocess.run([str(root/'build/qi.exe'), 'build', '-o', str(exe), str(root/'experiments/aes_gcm/profile')], cwd=root, check=True)
+subprocess.run([str(root/'build/dopant.exe'), 'build', '-o', str(exe), str(root/'experiments/aes_gcm/profile')], cwd=root, check=True)
 
 
 def call(mode, source, repetitions):

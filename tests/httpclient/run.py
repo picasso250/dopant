@@ -3,7 +3,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from threading import Thread
 import os, subprocess, tempfile, time, ssl, shutil
 ROOT=Path(__file__).resolve().parents[2]
-QI=ROOT/"build"/("qi.exe" if os.name=="nt" else "qi")
+QI=ROOT/"build"/("dopant.exe" if os.name=="nt" else "dopant")
 seen=[]
 class Handler(BaseHTTPRequestHandler):
     protocol_version="HTTP/1.1"
@@ -44,7 +44,7 @@ def build(src,exe,target):
 def main():
     with tempfile.TemporaryDirectory(dir=ROOT/"build",prefix="httpclient-") as td:
         d=Path(td)
-        source=ROOT/"tests/httpclient/client.qi"
+        source=ROOT/"tests/httpclient/client.dp"
         win=build(source,d/"client.exe","windows")
         lin=build(source,d/"client","linux")
         assert win.read_bytes()[:2]==b"MZ" and lin.read_bytes()[:4]==b"\x7fELF"
@@ -72,7 +72,7 @@ def main():
             tls.socket=ctx.wrap_socket(tls.socket,server_side=True)
             Thread(target=tls.serve_forever,daemon=True).start()
             try:
-                src=ROOT/"tests/httpclient/reject_cert.qi"
+                src=ROOT/"tests/httpclient/reject_cert.dp"
                 exe=build(src,d/"reject.exe","windows")
                 p=subprocess.run([str(exe),f"https://127.0.0.1:{tls.server_port}/"],cwd=ROOT,capture_output=True,timeout=15)
                 assert p.returncode==0 and p.stdout.strip()==b"CERT_REJECTED",(p.returncode,p.stdout,p.stderr)

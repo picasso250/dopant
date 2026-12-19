@@ -28,7 +28,7 @@ python tests/process_coop/run.py     # also tests cancel/disconnect/child reap
 python tests/blocking_handler/run.py
 ```
 
-The last two run independent 10-second child processes on loopback and compare different scheduling strategies. `examples/process_coop_server.qi` is an explicit manual state machine, **not a generic asynchronous HTTP framework**. It now detects client cancellation during process execution, asynchronously kills the child, retains its handle until wait/reap/close, and drains remaining children at shutdown. This is exercised with a TCP RST regression. It is intentionally not production-ready: it lacks process-tree cleanup, stdout capture, TLS, and a general deferred Handler API. It treats a read-side EOF during an active child as cancellation, even if the peer only half-closed its send side.
+The last two run independent 10-second child processes on loopback and compare different scheduling strategies. `examples/process_coop_server.dp` is an explicit manual state machine, **not a generic asynchronous HTTP framework**. It now detects client cancellation during process execution, asynchronously kills the child, retains its handle until wait/reap/close, and drains remaining children at shutdown. This is exercised with a TCP RST regression. It is intentionally not production-ready: it lacks process-tree cleanup, stdout capture, TLS, and a general deferred Handler API. It treats a read-side EOF during an active child as cancellation, even if the peer only half-closed its send side.
 
 First Windows observations on 2026-12-05:
 
@@ -53,7 +53,7 @@ arguments differently.
 
 ## Portable stdout capture
 
-```qi
+```dopant
 import "std/process"
 
 fun run(exe: str): !void {

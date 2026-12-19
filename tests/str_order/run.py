@@ -5,7 +5,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -62,7 +62,7 @@ def main():
     host="windows" if sys.platform.startswith("win") else "linux"
     with tempfile.TemporaryDirectory(dir=ROOT/"build",ignore_cleanup_errors=True) as folder:
         folder=Path(folder)
-        src=folder/"oracle.qi"
+        src=folder/"oracle.dp"
         src.write_text(guest_program(),encoding="utf8")
         for target in ("windows","linux"):
             exe=folder/("oracle.exe" if target=="windows" else "oracle")

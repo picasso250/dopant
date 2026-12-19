@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Build reproducible standalone distribution archives from verified Qi.
+# Build reproducible standalone distribution archives from verified Dopant.
 from __future__ import annotations
 
 import gzip
@@ -22,7 +22,7 @@ def main() -> None:
     if git_bytes("status", "--porcelain"):
         raise SystemExit("Release requires a clean tracked source tree")
     subprocess.run([sys.executable, "verify.py", "--cold"], cwd=ROOT, check=True)
-    compiler = BUILD / ("qi" + EXE_EXT)
+    compiler = BUILD / ("dopant" + EXE_EXT)
     dest = BUILD / "release"
     dest.mkdir(parents=True, exist_ok=True)
     files = {name: git_bytes("show", "HEAD:" + name)
@@ -33,7 +33,7 @@ def main() -> None:
         files[name] = git_bytes("show", "HEAD:" + source)
     outputs = []
     for target in ("windows", "linux"):
-        name = "qi.exe" if target == "windows" else "qi"
+        name = "dopant.exe" if target == "windows" else "dopant"
         if target == HOST_TARGET:
             executable = compiler.read_bytes()
         else:
@@ -46,7 +46,7 @@ def main() -> None:
             raise RuntimeError("wrong binary format")
         contents = {name: executable, **files}
         if target == "windows":
-            path = dest / "qi-windows-amd64.zip"
+            path = dest / "dopant-windows-amd64.zip"
             with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED,
                                  compresslevel=9) as archive:
                 for relative, data in sorted(contents.items()):
@@ -56,7 +56,7 @@ def main() -> None:
                     archive.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED,
                                      compresslevel=9)
         else:
-            path = dest / "qi-linux-amd64.tar.gz"
+            path = dest / "dopant-linux-amd64.tar.gz"
             with path.open("wb") as raw, gzip.GzipFile(filename="", mode="wb",
                          fileobj=raw, mtime=0, compresslevel=9) as gz:
                 with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as archive:

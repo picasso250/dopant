@@ -7,7 +7,7 @@ import tempfile
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -35,7 +35,7 @@ def main():
     host = "windows" if sys.platform.startswith("win") else "linux"
     with tempfile.TemporaryDirectory(dir=ROOT / "build", ignore_cleanup_errors=True) as folder:
         folder = Path(folder)
-        source = folder / "crc_oracle.qi"
+        source = folder / "crc_oracle.dp"
         source.write_text(oracle_program(), encoding="ascii")
         for target in ("windows", "linux"):
             image = folder / ("crc.exe" if target == "windows" else "crc")

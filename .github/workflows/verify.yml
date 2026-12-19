@@ -1,4 +1,4 @@
-name: Qi fast verification
+name: Dopant fast verification
 
 on:
   push:
@@ -16,7 +16,7 @@ jobs:
       - name: Verify compiler self-hosting fixed point
         run: python verify.py --cold
       - name: Enforce canonical compiler source formatting
-        run: ./build/qi.exe fmt --check src
+        run: ./build/dopant.exe fmt --check src
       - name: Verify bootstrap metrics and fallback policy
         run: python tests/metrics/test_bootstrap.py
       - name: Verify isolated source-only bootstrap
@@ -28,14 +28,14 @@ jobs:
       - name: Publish measured bootstrap durations and executable sizes
         uses: actions/upload-artifact@v4
         with:
-          name: qi-bootstrap-timing-binary-sizes
+          name: dopant-bootstrap-timing-binary-sizes
           path: build/metrics/bootstrap.json
       - name: Measure native compiler phase baselines (fresh compilation, no cache)
         run: python tests/metrics/build_perf.py --runs 3
       - name: Publish compiler speed and binary-size measurements
         uses: actions/upload-artifact@v4
         with:
-          name: qi-real-compiler-perf
+          name: dopant-real-compiler-perf
           path: build/metrics/compile-perf.json
 
   verify-linux:
@@ -49,7 +49,7 @@ jobs:
       - name: Verify native Linux ELF self-hosting fixed point
         run: python verify.py --cold
       - name: Enforce canonical compiler source formatting
-        run: ./build/qi fmt --check src
+        run: ./build/dopant fmt --check src
       - name: Verify bootstrap metrics and fallback policy
         run: python tests/metrics/test_bootstrap.py
       - name: Verify isolated source-only bootstrap
@@ -61,5 +61,5 @@ jobs:
       - name: Publish Linux bootstrap timing and ELF sizes
         uses: actions/upload-artifact@v4
         with:
-          name: qi-bootstrap-linux
+          name: dopant-bootstrap-linux
           path: build/metrics/bootstrap.json

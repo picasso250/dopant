@@ -1,0 +1,117 @@
+# End-to-end coverage for std/encoding/hex, run in-process with `dopant test`.
+# Kept in the package folder as `hex_test.dp` so `dopant test std/encoding/hex`
+# picks it up and `dopant build` on a consumer never sees it. Every assertion
+# goes through the public API (encode, decode, decode_text, Error).
+
+test "encode matches the canonical vectors" {
+    assert(encode(view("")) == "")
+    assert(encode(view("f")) == "66")
+    assert(encode(view("fo")) == "666f")
+    assert(encode(view("foo")) == "666f6f")
+    assert(encode(view("foob")) == "666f6f62")
+    assert(encode(view("fooba")) == "666f6f6261")
+    assert(encode(view("foobar")) == "666f6f626172")
+}
+
+test "encode covers every byte value in lowercase" {
+    let data: list[u8] = []
+    for i in 0..256 { push(data, u8(i)) }
+    let digits = "0123456789abcdef"
+    let coded = encode(view(data))
+    assert(coded.len == 512)
+    for i in 0..256 {
+        assert(coded[2 * i] == digits[i >> 4])
+        assert(coded[2 * i + 1] == digits[i & 15])
+    }
+    let back = decode(coded) ?? panic("decode")
+    assert(back.len == 256)
+    for i in 0..256 { assert(back[i] == u8(i)) }
+}
+
+test "arbitrary bytes round-trip through text" {
+    let raw: list[u8] = [u8(255), u8(0), u8(128), u8(10)]
+    let coded = encode(view(raw))
+    assert(coded == "ff00800a")
+    let back = decode(coded) ?? panic("decode")
+    assert(back.len == raw.len)
+    for i in 0..raw.len { assert(back[i] == raw[i]) }
+}
+
+test "decode accepts uppercase and mixed case" {
+    let upper = decode("666F6F626172") ?? panic("uppercase")
+    assert(str(view(upper)) == "foobar")
+    let mixed = decode("666f6F626172") ?? panic("mixed case")
+    assert(str(view(mixed)) == "foobar")
+}
+
+test "decode of empty text is an empty list" {
+    let empty = decode("") ?? panic("empty")
+    assert(empty.len == 0)
+}
+
+test "decode_text returns raw bytes without UTF-8 validation" {
+    assert((decode_text("") ?? panic("empty")) == "")
+    assert((decode_text("68656c6c6f") ?? panic("text")) == "hello")
+    assert((decode_text("e4b896e7958c") ?? panic("utf8")) == "世界")
+    let raw = decode_text("ff0080") ?? panic("raw bytes")
+    assert(raw == str(view([u8(255), u8(0), u8(128)])))
+}
+
+fun payload(text: str): Error {
+    match decode(text) {
+        ok(_) => panic("expected an error for " + text)
+        err(e) => {
+            ret (e.as (Error) ?? panic("no Error payload"))
+        }
+    }
+}
+
+test "odd length is rejected with offset -1" {
+    let e = payload("f")
+    match e {
+        Error.OddLength { length } => {
+            assert(length == 1)
+            assert(e.offset() == -1)
+            assert(str(e) == "invalid hex length 1: odd number of characters")
+        }
+        Error.InvalidCharacter { offset, byte } => panic("wrong variant")
+    }
+    assert(payload("foobarx").offset() == -1)
+}
+
+test "invalid characters report their byte offset" {
+    let low = payload("0g")
+    match low {
+        Error.InvalidCharacter { offset, byte } => {
+            assert(offset == 1)
+            assert(byte == 103)
+            assert(low.offset() == 1)
+            assert(str(low) == "invalid hex character (byte 103) at offset 1")
+        }
+        Error.OddLength { length } => panic("wrong variant")
+    }
+    let high = payload("z0")
+    match high {
+        Error.InvalidCharacter { offset, byte } => {
+            assert(offset == 0)
+            assert(byte == 122)
+        }
+        Error.OddLength { length } => panic("wrong variant")
+    }
+}
+
+test "decoding stays strict" {
+    for bad in ["0x66", "66 6f", "66:6f", "66\n", "6 6", "gg"] {
+        match decode(bad) {
+            ok(_) => panic("accepted non-hex text: " + bad)
+            err(e) => assert(e.is(Error))
+        }
+    }
+}
+
+test "decode_text propagates decode errors" {
+    match decode_text("zz") {
+        ok(_) => panic("expected an error")
+        err(e) => assert(e.is(Error))
+    }
+}

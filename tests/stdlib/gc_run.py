@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -59,7 +59,7 @@ def main() -> None:
         assert snippet in doc.stdout, (snippet, doc.stdout)
     with tempfile.TemporaryDirectory(dir=ROOT / "build", ignore_cleanup_errors=True) as folder:
         folder = Path(folder)
-        src = folder / "gc_smoke.qi"
+        src = folder / "gc_smoke.dp"
         src.write_text(SMOKE_SOURCE, encoding="utf-8", newline="\n")
         for target in ("windows", "linux"):
             image = folder / ("gc_smoke.exe" if target == "windows" else "gc_smoke")
@@ -71,7 +71,7 @@ def main() -> None:
             if target == host:
                 run = subprocess.run([str(image)], capture_output=True, text=True, timeout=30)
                 assert run.returncode == 0 and run.stdout.strip() == "QI_STD_GC_OK", (run.returncode, run.stdout, run.stderr)
-    print("PASS std/gc: explicit collect, auto toggle, prev-state restore, stats, qi doc, PE/ELF builds")
+    print("PASS std/gc: explicit collect, auto toggle, prev-state restore, stats, dopant doc, PE/ELF builds")
 
 
 if __name__ == "__main__":

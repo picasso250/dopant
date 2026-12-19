@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""M5.3: `qi fmt` deterministic lossless formatter (`--check`, `--stdout`, in place)."""
+"""M5.3: `dopant fmt` deterministic lossless formatter (`--check`, `--stdout`, in place)."""
 
 from __future__ import annotations
 
@@ -11,12 +11,12 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TESTS))
-import qi_runner  # noqa: E402
+import dopant_runner  # noqa: E402
 
 
 ROOT = TESTS.parent
-FEATURES_M5 = TESTS / "m5" / "features.qi"
-FEATURES_M5_2 = TESTS / "m5_2" / "features.qi"
+FEATURES_M5 = TESTS / "m5" / "features.dp"
+FEATURES_M5_2 = TESTS / "m5_2" / "features.dp"
 
 # Deliberately messy: wrong indent, `\t`, trailing spaces, runs of blank lines,
 # tight operators, missing spaces after commas, CRLF is exercised separately.
@@ -403,29 +403,29 @@ def check_output_uses(compiler: Path, work: Path, name: str, source: str, expect
 
 def test_format_and_idempotence(compiler: Path, work: Path) -> bool:
     ok = True
-    ok &= check_output_uses(compiler, work, "messy.qi", MESSY, EXPECTED)
+    ok &= check_output_uses(compiler, work, "messy.dp", MESSY, EXPECTED)
 
     # Idempotence: fmt(fmt(x)) == fmt(x).
-    rc, once, _ = fmt_stdout(compiler, work, "messy.qi")
-    write_text(work / "once.qi", once)
-    rc2, twice, err2 = fmt_stdout(compiler, work, "once.qi")
+    rc, once, _ = fmt_stdout(compiler, work, "messy.dp")
+    write_text(work / "once.dp", once)
+    rc2, twice, err2 = fmt_stdout(compiler, work, "once.dp")
     ok &= expect("fmt is idempotent on messy source", rc2 == 0 and twice == once, err2.strip()[:200])
 
     # Formatted output must still typecheck.
-    res = run_qi(compiler, work, "check", "once.qi")
-    ok &= expect("formatted source still passes `qi check`", res.returncode == 0 and res.stdout.strip() == "OK",
+    res = run_qi(compiler, work, "check", "once.dp")
+    ok &= expect("formatted source still passes `dopant check`", res.returncode == 0 and res.stdout.strip() == "OK",
                  res.stdout.strip()[:300])
 
     # Blank lines: leading/trailing runs dropped, inner runs collapsed to one.
-    ok &= check_output_uses(compiler, work, "blank.qi", BLANK_LINES_SRC, BLANK_LINES_OUT)
+    ok &= check_output_uses(compiler, work, "blank.dp", BLANK_LINES_SRC, BLANK_LINES_OUT)
 
     # CRLF and lone CR both normalise to LF.
     crlf = EXPECTED.replace("\n", "\r\n")
-    ok &= check_output_uses(compiler, work, "crlf.qi", crlf, EXPECTED)
-    ok &= check_output_uses(compiler, work, "cr.qi", BLANK_LINES_SRC.replace("\n", "\r"), BLANK_LINES_OUT)
+    ok &= check_output_uses(compiler, work, "crlf.dp", crlf, EXPECTED)
+    ok &= check_output_uses(compiler, work, "cr.dp", BLANK_LINES_SRC.replace("\n", "\r"), BLANK_LINES_OUT)
 
     # Whitespace-only and empty files format to "".
-    for name, src in (("empty.qi", ""), ("space.qi", "  \n\t\n\n")):
+    for name, src in (("empty.dp", ""), ("space.dp", "  \n\t\n\n")):
         write_text(work / name, src)
         rc, out, err = fmt_stdout(compiler, work, name)
         ok &= expect(f"{name} formats to empty output", rc == 0 and out == "", f"rc={rc} {out!r} {err[:120]}")
@@ -433,10 +433,10 @@ def test_format_and_idempotence(compiler: Path, work: Path) -> bool:
 
 
 def test_stdout_does_not_write(compiler: Path, work: Path) -> bool:
-    path = work / "keep.qi"
+    path = work / "keep.dp"
     write_text(path, MESSY)
     before = path.read_bytes()
-    rc, out, _ = fmt_stdout(compiler, work, "keep.qi")
+    rc, out, _ = fmt_stdout(compiler, work, "keep.dp")
     return expect("--stdout leaves the file untouched",
                   rc == 0 and out == EXPECTED and path.read_bytes() == before)
 
@@ -444,19 +444,19 @@ def test_stdout_does_not_write(compiler: Path, work: Path) -> bool:
 def test_check(compiler: Path, work: Path) -> bool:
     ok = True
 
-    dirty = work / "dirty.qi"
+    dirty = work / "dirty.dp"
     write_text(dirty, MESSY)
     before = dirty.read_bytes()
-    res = run_qi(compiler, work, "fmt", "--check", "dirty.qi")
+    res = run_qi(compiler, work, "fmt", "--check", "dirty.dp")
     ok &= expect("--check reports an unformatted file",
-                 res.returncode == 1 and "needs formatting: dirty.qi" in res.stdout,
+                 res.returncode == 1 and "needs formatting: dirty.dp" in res.stdout,
                  f"rc={res.returncode} out={res.stdout!r}")
     ok &= expect("--check does not rewrite the file", dirty.read_bytes() == before)
 
-    clean = work / "clean.qi"
+    clean = work / "clean.dp"
     write_text(clean, EXPECTED)
     before = clean.read_bytes()
-    res = run_qi(compiler, work, "fmt", "--check", "clean.qi")
+    res = run_qi(compiler, work, "fmt", "--check", "clean.dp")
     ok &= expect("--check passes a formatted file",
                  res.returncode == 0 and res.stdout == "OK\n",
                  f"rc={res.returncode} out={res.stdout!r}")
@@ -466,16 +466,16 @@ def test_check(compiler: Path, work: Path) -> bool:
 
 def test_in_place(compiler: Path, work: Path) -> bool:
     ok = True
-    target = work / "inplace.qi"
+    target = work / "inplace.dp"
     write_text(target, MESSY)
-    res = run_qi(compiler, work, "fmt", "inplace.qi")
+    res = run_qi(compiler, work, "fmt", "inplace.dp")
     ok &= expect("in-place format exits 0", res.returncode == 0, f"rc={res.returncode} {res.stdout!r}")
     ok &= expect("in-place format rewrites the file", target.read_bytes() == EXPECTED.encode("utf-8"))
-    res = run_qi(compiler, work, "fmt", "--check", "inplace.qi")
+    res = run_qi(compiler, work, "fmt", "--check", "inplace.dp")
     ok &= expect("in-place result is already formatted", res.returncode == 0 and res.stdout == "OK\n")
     # A second run must not touch the file at all.
     stamp = target.stat().st_mtime_ns
-    run_qi(compiler, work, "fmt", "inplace.qi")
+    run_qi(compiler, work, "fmt", "inplace.dp")
     ok &= expect("in-place format is a no-op when already formatted",
                  target.stat().st_mtime_ns == stamp and target.read_bytes() == EXPECTED.encode("utf-8"))
     return ok
@@ -489,11 +489,11 @@ def test_directory(compiler: Path, work: Path) -> bool:
     ok = True
     pkg = work / "pkg"
     files = {
-        "pkg/a.qi": ("a", True),
-        "pkg/z.qi": ("z", True),
-        "pkg/sub/c.qi": ("c", True),
-        "pkg/oops.qi/inner.qi": ("inner", False),
-        "pkg/.hidden/skip.qi": ("hidden", False),
+        "pkg/a.dp": ("a", True),
+        "pkg/z.dp": ("z", True),
+        "pkg/sub/c.dp": ("c", True),
+        "pkg/oops.dp/inner.dp": ("inner", False),
+        "pkg/.hidden/skip.dp": ("hidden", False),
     }
     for rel, (tag, _) in files.items():
         write_text(work / rel, MESSY_MAIN.replace("{name}", tag))
@@ -508,7 +508,7 @@ def test_directory(compiler: Path, work: Path) -> bool:
         ok &= expect(f"directory format {'formats' if want_formatted else 'skips'} {rel}", actual == expected,
                      f"got {actual!r}")
 
-    ok &= expect("directory format ignores non-.qi files",
+    ok &= expect("directory format ignores non-.dp files",
                  (work / "pkg/notes.txt").read_text(encoding="utf-8") == "not qi\n")
 
     res = run_qi(compiler, work, "fmt", "--check", "pkg")
@@ -521,29 +521,29 @@ def test_directory(compiler: Path, work: Path) -> bool:
 def test_errors(compiler: Path, work: Path) -> bool:
     ok = True
 
-    broken = work / "broken.qi"
+    broken = work / "broken.dp"
     write_text(broken, BROKEN)
     before = broken.read_bytes()
-    res = run_qi(compiler, work, "fmt", "broken.qi")
+    res = run_qi(compiler, work, "fmt", "broken.dp")
     ok &= expect("syntax error exits non-zero", res.returncode != 0, f"rc={res.returncode}")
     ok &= expect("syntax error leaves the file byte-for-byte unchanged", broken.read_bytes() == before)
     ok &= expect("syntax error prints diagnostics", "error[" in res.stdout,
                  (res.stdout + res.stderr).strip()[:200])
 
     # One broken file in a batch must abort before touching the good ones.
-    write_text(work / "good.qi", MESSY)
-    res = run_qi(compiler, work, "fmt", "good.qi", "broken.qi")
+    write_text(work / "good.dp", MESSY)
+    res = run_qi(compiler, work, "fmt", "good.dp", "broken.dp")
     ok &= expect("batch aborts on any syntax error",
-                 res.returncode != 0 and (work / "good.qi").read_bytes() == MESSY.encode("utf-8"))
+                 res.returncode != 0 and (work / "good.dp").read_bytes() == MESSY.encode("utf-8"))
 
-    res = run_qi(compiler, work, "fmt", "missing.qi")
+    res = run_qi(compiler, work, "fmt", "missing.dp")
     ok &= expect("missing input fails clearly",
                  res.returncode != 0 and "no such file" in (res.stdout + res.stderr),
                  (res.stdout + res.stderr).strip()[:160])
 
-    write_text(work / "two_a.qi", MESSY)
-    write_text(work / "two_b.qi", MESSY)
-    res = run_qi(compiler, work, "fmt", "--stdout", "two_a.qi", "two_b.qi")
+    write_text(work / "two_a.dp", MESSY)
+    write_text(work / "two_b.dp", MESSY)
+    res = run_qi(compiler, work, "fmt", "--stdout", "two_a.dp", "two_b.dp")
     ok &= expect("--stdout rejects multiple inputs",
                  res.returncode != 0 and "exactly one" in (res.stdout + res.stderr),
                  (res.stdout + res.stderr).strip()[:160])
@@ -551,8 +551,8 @@ def test_errors(compiler: Path, work: Path) -> bool:
     empty_dir = work / "nodir"
     empty_dir.mkdir(parents=True, exist_ok=True)
     res = run_qi(compiler, work, "fmt", "nodir")
-    ok &= expect("directory without .qi files fails",
-                 res.returncode != 0 and "no .qi files" in (res.stdout + res.stderr),
+    ok &= expect("directory without .dp files fails",
+                 res.returncode != 0 and "no .dp files" in (res.stdout + res.stderr),
                  (res.stdout + res.stderr).strip()[:160])
     return ok
 
@@ -561,7 +561,7 @@ def test_semantics(compiler: Path, work: Path) -> bool:
     """Format real feature suites, then prove they still build and behave identically."""
     ok = True
     case = work / "semantics"
-    # tests/m5/features.qi is a library fixture: `tests/m5/run.py` gives it a main.
+    # tests/m5/features.dp is a library fixture: `tests/m5/run.py` gives it a main.
     plan = (
         ("m5", FEATURES_M5, "M5.1 OK", "run_features", True),
         ("m5_2", FEATURES_M5_2, "M5.2 OK", "", False),
@@ -569,12 +569,12 @@ def test_semantics(compiler: Path, work: Path) -> bool:
     for label, source, needle, entry, needs_prelude in plan:
         folder = case / label
         folder.mkdir(parents=True, exist_ok=True)
-        target = folder / "features.qi"
+        target = folder / "features.dp"
         write_text(target, source.read_text(encoding="utf-8"))
-        inputs = ["features.qi"]
+        inputs = ["features.dp"]
         if needs_prelude:
-            write_text(folder / "prelude.qi", f"fun main(): void {{ {entry}() }}\n")
-            inputs = ["prelude.qi", "features.qi"]
+            write_text(folder / "prelude.dp", f"fun main(): void {{ {entry}() }}\n")
+            inputs = ["prelude.dp", "features.dp"]
 
         res = run_qi(compiler, folder, "fmt", *inputs)
         if not expect(f"{label}: format sources", res.returncode == 0, res.stderr[:300]):
@@ -585,7 +585,7 @@ def test_semantics(compiler: Path, work: Path) -> bool:
                      res.returncode == 0 and res.stdout == "OK\n", f"rc={res.returncode} {res.stdout!r}")
         # fmt(fmt(x)) == fmt(x) byte-for-byte, not just a passing --check.
         once = target.read_text(encoding="utf-8")
-        _, twice, _ = fmt_stdout(compiler, folder, "features.qi")
+        _, twice, _ = fmt_stdout(compiler, folder, "features.dp")
         ok &= expect(f"{label}: second pass is byte identical", twice == once)
 
         exe = folder / ("features" + ("" if sys.platform.startswith("linux") else ".exe"))
@@ -601,7 +601,7 @@ def test_semantics(compiler: Path, work: Path) -> bool:
 
 
 def main() -> int:
-    compiler = qi_runner.compiler_path()
+    compiler = dopant_runner.compiler_path()
     ok = True
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)

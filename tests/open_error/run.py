@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-COMPILER = ROOT / 'build' / ('qi.exe' if sys.platform.startswith('win') else 'qi')
+COMPILER = ROOT / 'build' / ('dopant.exe' if sys.platform.startswith('win') else 'dopant')
 HOST = 'linux' if sys.platform.startswith('linux') else 'windows'
 
 
@@ -24,14 +24,14 @@ def qi(*args: object, success: bool = True) -> str:
 def main() -> None:
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='open-error-', ignore_cleanup_errors=True) as dirname:
         d = Path(dirname)
-        for source, expected in ((HERE / 'open.qi', 'QI_OPEN_ERROR_OK'),
-                                 (HERE / 'first_class.qi', 'QI_FIRST_CLASS_OK'),
-                                 (HERE / 'error_stmt.qi', 'QI_ERR_STATEMENT_OK'),
-                                 (HERE / 'selective.qi', 'QI_SELECTIVE_TRY_OK'),
-                                 (HERE / 'selective_pkg.qi', 'QI_SELECTIVE_PKG_OK'),
-                                 (HERE / 'typed_match.qi', 'QI_TYPED_MATCH_OK'),
-                                 (HERE / 'register_abi.qi', 'QI_REGISTER_ABI_OK'),
-                                 (HERE / 'conversion.qi', 'QI_ERROR_CONVERSION_OK')):
+        for source, expected in ((HERE / 'open.dp', 'QI_OPEN_ERROR_OK'),
+                                 (HERE / 'first_class.dp', 'QI_FIRST_CLASS_OK'),
+                                 (HERE / 'error_stmt.dp', 'QI_ERR_STATEMENT_OK'),
+                                 (HERE / 'selective.dp', 'QI_SELECTIVE_TRY_OK'),
+                                 (HERE / 'selective_pkg.dp', 'QI_SELECTIVE_PKG_OK'),
+                                 (HERE / 'typed_match.dp', 'QI_TYPED_MATCH_OK'),
+                                 (HERE / 'register_abi.dp', 'QI_REGISTER_ABI_OK'),
+                                 (HERE / 'conversion.dp', 'QI_ERROR_CONVERSION_OK')):
             for target in ('windows', 'linux'):
                 qi('check', '--target', target, source)
                 binary = d / (source.stem + '-' + target + ('.exe' if target == 'windows' else ''))
@@ -45,7 +45,7 @@ def main() -> None:
 
         # A separately-named source simulates a nominal error moving
         # through a modern open !T function without losing its original value.
-        typed = d / 'typed_lift.qi'
+        typed = d / 'typed_lift.dp'
         typed.write_text('''enum E { Corrupt(str) }
 fun low(): !i64 { err E.Corrupt("raw") }
 fun high(): !i64 { ret low()? }
@@ -72,7 +72,7 @@ fun main(): void {
         assert p.returncode == 0 and p.stdout.strip() == 'QI_TYPED_LIFT_OK', (p.returncode, p.stdout, p.stderr)
         print('PASS open !T: nominal error preserves type and payload through hops')
 
-        text_file = d / 'string_failure.qi'
+        text_file = d / 'string_failure.dp'
         text_file.write_text('''fun low(): !i64 { err "disk full" }
 fun high(): !i64 { ret low()? }
 fun main(): void {
@@ -93,7 +93,7 @@ fun main(): void {
         assert p.returncode == 0 and p.stdout.strip() == 'QI_STRING_ERROR_OK', (p.returncode, p.stdout)
         print('PASS open !T: human-readable string errors pass unchanged through propagation')
 
-        bad = d / 'invalid.qi'
+        bad = d / 'invalid.dp'
         bad.write_text('''fun main(): void {
     let x: !i64 = 4
 }
@@ -183,12 +183,12 @@ fun main(): void {
         assert any(x['code'] == 'E0122' for x in errors), errors
         private_pkg = d / 'private_error'
         private_pkg.mkdir()
-        (private_pkg / 'private_error.qi').write_text('type Hidden { code: i64 }' + chr(10) + 'pub fun fail(): !i64 { err Hidden { code: 42 } }', encoding='utf8')
+        (private_pkg / 'private_error.dp').write_text('type Hidden { code: i64 }' + chr(10) + 'pub fun fail(): !i64 { err Hidden { code: 42 } }', encoding='utf8')
         bad.write_text('import "private_error"' + chr(10) + 'fun main() { match private_error.fail() { ok(_) => {} err(e: private_error.Hidden) => println(str(e.code)) err(_) => {} } }', encoding='utf8')
         errors = json.loads(qi('check', '--error-format=json', bad, success=False))
         assert any(x['code'] == 'E0504' for x in errors), errors
-        formatted_typed = qi('fmt', '--stdout', HERE / 'typed_match.qi')
-        assert formatted_typed == (HERE / 'typed_match.qi').read_text(encoding='utf8')
+        formatted_typed = qi('fmt', '--stdout', HERE / 'typed_match.dp')
+        assert formatted_typed == (HERE / 'typed_match.dp').read_text(encoding='utf8')
         print('PASS typed error arms: open exhaustiveness, duplicates, ordering, invalid types, field checking and legacy result rejection')
 
         selective_negative = [
@@ -205,8 +205,8 @@ fun main(): void {
             errors = json.loads(qi('check', '--error-format=json', bad, success=False))
             assert code in [x['code'] for x in errors], (body, code, errors)
         print('PASS selective ?: wildcard/unknown/type/duplicate/fallthrough/invalid-context diagnostics')
-        formatted = qi('fmt', '--stdout', HERE / 'selective.qi')
-        fixed = d / 'fmt_selective.qi'
+        formatted = qi('fmt', '--stdout', HERE / 'selective.dp')
+        fixed = d / 'fmt_selective.dp'
         fixed.write_text(formatted, encoding='utf8')
         assert qi('fmt', '--stdout', fixed) == formatted
         qi('check', fixed)

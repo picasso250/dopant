@@ -12,7 +12,7 @@ compiler-adjacent tools). Import them by relative path or vendor them.
   cooperative HTTP state machine against a reusable driver.
 - `lib/kv/`: experimental single-file append-log KV with CRC checks, tail recovery
   and compaction; see [format and ownership contract](kv/README.md).
-- `lib/qi_fetch/`: Git pinned-commit dependency fetcher backing `qi fetch`.
+- `lib/dopant_fetch/`: Git pinned-commit dependency fetcher backing `dopant fetch`.
 
 The early `lib/fs/` and `lib/os/` prototypes have been promoted to `std/fs` and
 `std/os` and removed.
@@ -22,5 +22,5 @@ The early `lib/fs/` and `lib/os/` prototypes have been promoted to `std/fs` and
 
 ## Testing convention
 
-- Pure-Qi white-box unit tests belong alongside the package in `*_test.qi` (or inline `test` blocks) and are automatically discovered and executed by `python test.py` (or `python test.py pkg_tests` / `qi test lib/<pkg>`). `qi build` and `qi doc` automatically exclude `*_test.qi`.
+- Pure-Qi white-box unit tests belong alongside the package in `*_test.dp` (or inline `test` blocks) and are automatically discovered and executed by `python test.py` (or `python test.py pkg_tests` / `dopant test lib/<pkg>`). `dopant build` and `dopant doc` automatically exclude `*_test.dp`.
 - Multi-process, network, fault-injection, Python-differential, or black-box `pub`-surface integration suites live in their own `tests/<name>/` directories.

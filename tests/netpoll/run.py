@@ -17,8 +17,8 @@ except ImportError:
     psutil = None
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = ROOT / "build" / ("qi.exe" if os.name == "nt" else "qi")
-SOURCE = ROOT / "examples" / "http_coop_server.qi"
+COMPILER = ROOT / "build" / ("dopant.exe" if os.name == "nt" else "dopant")
+SOURCE = ROOT / "examples" / "http_coop_server.dp"
 TARGET = "windows" if os.name == "nt" else "linux"
 GET = b"GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n"
 PARTIAL = b"GET /health HTTP/1.1\r\nHost: localhost\r\nX-Slow: "
@@ -175,7 +175,7 @@ def main(source: Path = SOURCE):
             suffix = ".exe" if target == "windows" else ""
             compile_for(target, root / ("server-" + target + suffix), source)
             compile_for(target, root / ("would-block-" + target + suffix),
-                        ROOT / "tests/netpoll/would_block.qi")
+                        ROOT / "tests/netpoll/would_block.dp")
         probe = root / ("would-block-" + TARGET + (".exe" if TARGET == "windows" else ""))
         result = subprocess.run([str(probe)], cwd=ROOT, capture_output=True, timeout=15)
         assert result.returncode == 0 and result.stdout.strip() == b"QI_NETPOLL_WOULDBLOCK_OK",             (result.returncode, result.stdout, result.stderr)

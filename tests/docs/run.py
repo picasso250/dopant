@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify docs/stdlib.html matches live `qi doc` output and showcase/AI_SPEC stay valid."""
+"""Verify docs/stdlib.html matches live `dopant doc` output and showcase/AI_SPEC stay valid."""
 from __future__ import annotations
 
 from html.parser import HTMLParser
@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 PAGE = ROOT / 'docs/stdlib.html'
-COMPILER = ROOT / 'build' / ('qi.exe' if sys.platform.startswith('win') else 'qi')
+COMPILER = ROOT / 'build' / ('dopant.exe' if sys.platform.startswith('win') else 'dopant')
 sys.path.insert(0, str(ROOT / 'docs'))
 import gen_stdlib  # noqa: E402
 
@@ -45,9 +45,9 @@ def main() -> None:
     expected_pkgs = [gen_stdlib.slug(pkg) for _, items in gen_stdlib.GROUPS for pkg, *_ in items]
     for package in expected_pkgs:
         assert package in doc.ids, package
-    print(f'PASS docs stdlib.html: offline, zero-drift from qi doc, {len(expected_pkgs)} packages, valid anchors')
+    print(f'PASS docs stdlib.html: offline, zero-drift from dopant doc, {len(expected_pkgs)} packages, valid anchors')
     # Verify the showcase's companion example programs still check, format, and run.
-    demo = ROOT / 'examples/showcase_open_error.qi'
+    demo = ROOT / 'examples/showcase_open_error.dp'
     for target in ('windows', 'linux'):
         check = subprocess.run([str(COMPILER), 'check', '--target', target, str(demo)],
                                cwd=ROOT, capture_output=True, text=True, timeout=25)
@@ -57,14 +57,14 @@ def main() -> None:
     assert native.returncode == 0 and '1 passed, 0 failed' in native.stdout, (native.stdout, native.stderr)
     print('PASS showcase !T + ? example: Windows/Linux typecheck + native error-propagation test')
 
-    import_demo = ROOT / 'examples/showcase_tail_import.qi'
+    import_demo = ROOT / 'examples/showcase_tail_import.dp'
     fmt = subprocess.run([str(COMPILER), 'fmt', '--stdout', str(import_demo)],
                          cwd=ROOT, capture_output=True, text=True, timeout=25)
     assert fmt.returncode == 0 and fmt.stdout.startswith('import "std/bytes"\n\n'), (fmt.stdout, fmt.stderr)
     with tempfile.TemporaryDirectory(dir=ROOT, prefix='qi-docs-import-',
                                      ignore_cleanup_errors=True) as folder_name:
         folder = Path(folder_name)
-        formatted = folder / 'formatted.qi'
+        formatted = folder / 'formatted.dp'
         formatted.write_text(fmt.stdout, encoding='utf8', newline='\n')
         fixed = subprocess.run([str(COMPILER), 'fmt', '--check', str(formatted)],
                                cwd=ROOT, capture_output=True, text=True, timeout=25)
@@ -84,13 +84,13 @@ def main() -> None:
             run = subprocess.run([str(output)], cwd=ROOT, capture_output=True, text=True, timeout=10)
             assert run.returncode == 0, (label, run.stdout, run.stderr)
             observed.append(run.stdout)
-        assert observed == ['Hello, Qi!\n', 'Hello, Qi!\n'], observed
+        assert observed == ['Hello, Dopant!\n', 'Hello, Dopant!\n'], observed
     print('PASS showcase append-only import: idempotent fmt, both targets, identical native output')
     # The compact guide gives semantic rules and discovery paths, not duplicate API tables.
     ai_spec = (ROOT / 'docs/AI_SPEC.md').read_text(encoding='utf8')
     assert 'Use your best guess.' in ai_spec
     assert 'os.args()[1..]' in ai_spec and 'there is no global '+chr(96)+'argv'+chr(96) in ai_spec
-    for topic in ('qi doc builtin', 'qi doc std', 'qi doc std/<pkg>', 'qi <command> --help'):
+    for topic in ('dopant doc builtin', 'dopant doc std', 'dopant doc std/<pkg>', 'dopant <command> --help'):
         assert topic in ai_spec, topic
     def live_doc(topic, target):
         return subprocess.check_output([str(COMPILER), 'doc', topic, '--target', target],

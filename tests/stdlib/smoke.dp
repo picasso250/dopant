@@ -1,0 +1,58 @@
+import "std/fs"
+import "std/os"
+
+fun main(): void {
+    assert(os.pid() > 0, "os.pid")
+    if os.platform() == "windows" {
+        assert(fs.is_dir("std/fs"), "fs.is_dir")
+        assert(fs.exists("std/fs/fs.dp"), "fs.exists")
+    } else {
+        assert(fs.is_dir("/"), "fs.is_dir")
+        # Host CI has the repository; the tiny standalone Linux VM has /test.
+        if fs.exists("tests/stdlib/smoke.dp") {
+            assert(fs.exists("tests/stdlib/smoke.dp"), "fs.exists host")
+        } else {
+            assert(fs.exists("/test"), "fs.exists VM")
+        }
+    }
+    assert(!fs.exists("missing-file-qi-test"), "fs.exists missing")
+    let file = "build/qi-stdlib-smoke.tmp"
+    if os.platform() == "linux" && !fs.exists("tests/stdlib/smoke.dp") {
+        file = "/qi-stdlib-smoke.tmp"
+    }
+    let data = bytes("Qi standard library prototype!")
+    match fs.write_all(file, view(data)) {
+        ok(n) => assert(n == data.len, "fs.write_all length"),
+        err(_) => panic("fs.write_all failure")
+    }
+    assert(fs.exists(file), "fs.exists created")
+    let got = fs.read_all(file) ?? panic("fs.read_all failure")
+    assert(got.len == data.len, "fs.read_all length")
+    for i in 0..got.len {
+        assert(got[i] == data[i], "fs.read_all bytes")
+    }
+    match fs.remove(file) {
+        ok(_) => {},
+        err(_) => panic("fs.remove failure")
+    }
+    assert(!fs.exists(file), "fs.remove removed")
+    match fs.remove("missing-file-qi-test") {
+        ok(_) => panic("fs.remove missing should fail"),
+        err(_) => {}
+    }
+    match fs.write_all("missing-dir-qi-test/file", view(data)) {
+        ok(_) => panic("fs.write_all invalid directory should fail"),
+        err(_) => {}
+    }
+    match fs.read_all("missing-file-qi-test") {
+        ok(_) => panic("fs.read_all missing should fail"),
+        err(_) => {}
+    }
+    let missing = os.run_unchecked("does-not-exist-qi-test.exe")
+    if os.platform() == "windows" {
+        assert(missing == -1, "os.run_unchecked windows missing")
+    } else {
+        assert(missing == 127, "os.run_unchecked linux missing execve")
+    }
+    println("QI_STDLIB_PROTOTYPE_OK")
+}

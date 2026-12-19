@@ -13,6 +13,6 @@ loop, hidden initialization, or GDI+ dependency.
 - All drawing coordinates are physical pixels. Callers handle DPI, text,
   painting policy, event loops and window state themselves.
 
-Tests: build/qi.exe test lib/gdi
-Real-window smoke: build/qi.exe build -o build/gui-smoke.exe experiments/gui_smoke
+Tests: build/dopant.exe test lib/gdi
+Real-window smoke: build/dopant.exe build -o build/gui-smoke.exe experiments/gui_smoke
 Then python experiments/gui_smoke/smoke.py build/gui-smoke.exe.

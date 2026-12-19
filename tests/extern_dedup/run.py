@@ -9,7 +9,7 @@ import tempfile
 
 ROOT=Path(__file__).resolve().parents[2]
 HERE=Path(__file__).resolve().parent
-COMPILER=Path(os.environ.get("QI_TEST_COMPILER",ROOT/"build"/("qi.exe" if os.name=="nt" else "qi")))
+COMPILER=Path(os.environ.get("DOPANT_TEST_COMPILER",ROOT/"build"/("dopant.exe" if os.name=="nt" else "dopant")))
 
 def run(*args):
     return subprocess.run([str(COMPILER),*map(str,args)],cwd=ROOT,capture_output=True,text=True,timeout=35)
@@ -17,7 +17,7 @@ def run(*args):
 def main():
     with tempfile.TemporaryDirectory(prefix="qi-extern-dedup-") as folder:
         output=Path(folder)/"ok.exe"
-        positive=run("build","--target","windows","-o",output,HERE/"ok.qi")
+        positive=run("build","--target","windows","-o",output,HERE/"ok.dp")
         assert positive.returncode==0 and output.is_file(),positive.stdout+positive.stderr
         if os.name=="nt":
             native=subprocess.run([str(output)],cwd=ROOT,capture_output=True,timeout=10)

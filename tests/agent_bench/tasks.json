@@ -3,7 +3,7 @@
   "tasks": [
     {
       "id": "rle_ascii",
-      "prompt": "Write a single standalone Qi program named main.qi. Read argv[1] (only ASCII letters a-z), run-length encode consecutive identical letters, and print letter followed by decimal run length. Example: aaabbc becomes a3b2c1. Empty input prints one empty line. No extra output. Use only features in AI_SPEC.md.",
+      "prompt": "Write a single standalone Qi program named main.dp. Read argv[1] (only ASCII letters a-z), run-length encode consecutive identical letters, and print letter followed by decimal run length. Example: aaabbc becomes a3b2c1. Empty input prints one empty line. No extra output. Use only features in AI_SPEC.md.",
       "vectors": [
         {"args": ["aaabbc"], "stdout": "a3b2c1\n"},
         {"args": ["z"], "stdout": "z1\n"},
@@ -13,7 +13,7 @@
     },
     {
       "id": "range_stats",
-      "prompt": "Write a standalone Qi main.qi. argv[1] is comma-separated; parse each item as signed i64, silently ignore invalid entries. If there are no valid integers, print 'none'. Otherwise print 'minimum:maximum:difference' (maximum minus minimum). Inputs in this task are small enough not to overflow. No extra output. Use only AI_SPEC.md.",
+      "prompt": "Write a standalone Qi main.dp. argv[1] is comma-separated; parse each item as signed i64, silently ignore invalid entries. If there are no valid integers, print 'none'. Otherwise print 'minimum:maximum:difference' (maximum minus minimum). Inputs in this task are small enough not to overflow. No extra output. Use only AI_SPEC.md.",
       "vectors": [
         {"args": ["4,-3,10,x"], "stdout": "-3:10:13\n"},
         {"args": ["bad,skip"], "stdout": "none\n"},
@@ -23,7 +23,7 @@
     },
     {
       "id": "error_boundary",
-      "prompt": "Write a standalone Qi main.qi that demonstrates responsibility-boundary error handling. Define nominal enum ConfigError with Missing(str), PermissionDenied, and enum NetworkError with Offline. Implement fetch(path: str): !str: for 'missing' fail with ConfigError.Missing(path); for 'denied' fail with ConfigError.PermissionDenied; for 'offline' fail with NetworkError.Offline; for anything else succeed with 'data:' + path. Implement load(path: str): !str that recovers ONLY Missing with string '{}' while preserving and propagating all other failures. main reads argv[1] and calls load, printing 'OK:' + successful value, or 'ERR:denied' for PermissionDenied, or 'ERR:offline' for NetworkError. No extra output. Do not make the error handler swallow unrecognized failures. Use only AI_SPEC.md.",
+      "prompt": "Write a standalone Qi main.dp that demonstrates responsibility-boundary error handling. Define nominal enum ConfigError with Missing(str), PermissionDenied, and enum NetworkError with Offline. Implement fetch(path: str): !str: for 'missing' fail with ConfigError.Missing(path); for 'denied' fail with ConfigError.PermissionDenied; for 'offline' fail with NetworkError.Offline; for anything else succeed with 'data:' + path. Implement load(path: str): !str that recovers ONLY Missing with string '{}' while preserving and propagating all other failures. main reads argv[1] and calls load, printing 'OK:' + successful value, or 'ERR:denied' for PermissionDenied, or 'ERR:offline' for NetworkError. No extra output. Do not make the error handler swallow unrecognized failures. Use only AI_SPEC.md.",
       "vectors": [
         {"args": ["missing"], "stdout": "OK:{}\n"},
         {"args": ["good"], "stdout": "OK:data:good\n"},

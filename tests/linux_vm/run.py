@@ -32,8 +32,8 @@ class VMError(RuntimeError):
 def kernel_path(explicit: str | None) -> Path:
     if explicit:
         candidates = [Path(explicit).expanduser()]
-    elif os.environ.get("QI_LINUX_KERNEL"):
-        candidates = [Path(os.environ["QI_LINUX_KERNEL"]).expanduser()]
+    elif os.environ.get("DOPANT_LINUX_KERNEL"):
+        candidates = [Path(os.environ["DOPANT_LINUX_KERNEL"]).expanduser()]
     else:
         candidates = [
             Path("C:/Program Files/WSL/tools/kernel"),
@@ -42,7 +42,7 @@ def kernel_path(explicit: str | None) -> Path:
     for candidate in candidates:
         if candidate.is_file():
             return candidate.resolve()
-    raise VMError("Linux kernel not found. Supply --kernel PATH or QI_LINUX_KERNEL.")
+    raise VMError("Linux kernel not found. Supply --kernel PATH or DOPANT_LINUX_KERNEL.")
 
 
 def qemu_path(explicit: str | None) -> str:
@@ -153,8 +153,8 @@ def standard_sources(work: Path) -> list[tuple[str, Path, bytes]]:
         raise VMError("Could not import the floating-point test generators")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    oracle = work / "oracle.qi"
-    roundtrip = work / "roundtrip.qi"
+    oracle = work / "oracle.dp"
+    roundtrip = work / "roundtrip.dp"
     oracle.write_text(module.oracle_program(), encoding="ascii")
     roundtrip.write_text(module.roundtrip_program(), encoding="ascii")
     binary_spec = importlib.util.spec_from_file_location("qi_binary_vectors", ROOT / "tests/stdlib/binary_run.py")
@@ -162,108 +162,108 @@ def standard_sources(work: Path) -> list[tuple[str, Path, bytes]]:
         raise VMError("Could not import binary test generator")
     binary_module = importlib.util.module_from_spec(binary_spec)
     binary_spec.loader.exec_module(binary_module)
-    binary_oracle = work / "binary_oracle.qi"
+    binary_oracle = work / "binary_oracle.dp"
     binary_oracle.write_text(binary_module.oracle_program(), encoding="utf8")
     flate_spec = importlib.util.spec_from_file_location("qi_flate_vectors", ROOT / "tests/stdlib/flate_run.py")
     if flate_spec is None or flate_spec.loader is None:
         raise VMError("Could not import DEFLATE test generator")
     flate_module = importlib.util.module_from_spec(flate_spec)
     flate_spec.loader.exec_module(flate_module)
-    flate_oracle = work / "flate_oracle.qi"
+    flate_oracle = work / "flate_oracle.dp"
     flate_oracle.write_text(flate_module.guest_program(), encoding="utf8")
     gzip_spec = importlib.util.spec_from_file_location("qi_gzip_vectors", ROOT / "tests/stdlib/gzip_run.py")
     if gzip_spec is None or gzip_spec.loader is None:
         raise VMError("Could not import gzip test generator")
     gzip_module = importlib.util.module_from_spec(gzip_spec)
     gzip_spec.loader.exec_module(gzip_module)
-    gzip_oracle = work / "gzip_oracle.qi"
+    gzip_oracle = work / "gzip_oracle.dp"
     gzip_oracle.write_text(gzip_module.guest_program(), encoding="utf8")
     crc_spec = importlib.util.spec_from_file_location("qi_crc_vectors", ROOT / "tests/stdlib/crc32_run.py")
     if crc_spec is None or crc_spec.loader is None:
         raise VMError("Could not import CRC32 test generator")
     crc_module = importlib.util.module_from_spec(crc_spec)
     crc_spec.loader.exec_module(crc_module)
-    crc_oracle = work / "crc_oracle.qi"
+    crc_oracle = work / "crc_oracle.dp"
     crc_oracle.write_text(crc_module.oracle_program(), encoding="ascii")
     zip_spec = importlib.util.spec_from_file_location("qi_zip_vectors", ROOT / "tests/stdlib/zip_run.py")
     if zip_spec is None or zip_spec.loader is None:
         raise VMError("Could not import ZIP test generator")
     zip_module = importlib.util.module_from_spec(zip_spec)
     zip_spec.loader.exec_module(zip_module)
-    zip_oracle = work / "zip_oracle.qi"
+    zip_oracle = work / "zip_oracle.dp"
     zip_oracle.write_text(zip_module.guest_program(), encoding="utf8")
     tar_spec = importlib.util.spec_from_file_location("qi_tar_vectors", ROOT / "tests/stdlib/tar_run.py")
     if tar_spec is None or tar_spec.loader is None:
         raise VMError("Could not import TAR test generator")
     tar_module = importlib.util.module_from_spec(tar_spec)
     tar_spec.loader.exec_module(tar_module)
-    tar_oracle = work / "tar_oracle.qi"
+    tar_oracle = work / "tar_oracle.dp"
     tar_oracle.write_text(tar_module.guest_program(), encoding="utf8")
     path_spec = importlib.util.spec_from_file_location("qi_path_vectors", ROOT / "tests/stdlib/path_run.py")
     if path_spec is None or path_spec.loader is None:
         raise VMError("Could not import path test generator")
     path_module = importlib.util.module_from_spec(path_spec)
     path_spec.loader.exec_module(path_module)
-    path_oracle = work / "path_oracle.qi"
+    path_oracle = work / "path_oracle.dp"
     path_oracle.write_text(path_module.guest_program(), encoding="utf8")
     order_spec = importlib.util.spec_from_file_location("qi_str_order_vectors", ROOT / "tests/str_order/run.py")
     if order_spec is None or order_spec.loader is None:
         raise VMError("Could not import string order test generator")
     order_module = importlib.util.module_from_spec(order_spec)
     order_spec.loader.exec_module(order_module)
-    order_oracle = work / "str_order_oracle.qi"
+    order_oracle = work / "str_order_oracle.dp"
     order_oracle.write_text(order_module.guest_program(), encoding="utf8")
     return [
-        ("file_handle", ROOT / "tests/stdlib/file_handle.qi", b"QI_FS_FILE_OK"),
-        ("kv", ROOT / "tests/kv/features.qi", b"QI_KV_OK"),
+        ("file_handle", ROOT / "tests/stdlib/file_handle.dp", b"QI_FS_FILE_OK"),
+        ("kv", ROOT / "tests/kv/features.dp", b"QI_KV_OK"),
         ("str_order_oracle", order_oracle, b"QI_STR_ORDER_OK"),
-        ("core_closure", ROOT / "tests/core_closure/features.qi", b"QI_CORE_CLOSURE_OK"),
+        ("core_closure", ROOT / "tests/core_closure/features.dp", b"QI_CORE_CLOSURE_OK"),
         ("path_oracle", path_oracle, b"QI_PATH_OK"),
         ("tar_oracle", tar_oracle, b"QI_TAR_VM_OK"),
         ("zip_oracle", zip_oracle, b"QI_ZIP_VM_OK"),
-        ("bulk_extend", ROOT / "tests/extend/bulk.qi", b"QI_EXTEND_OK"),
+        ("bulk_extend", ROOT / "tests/extend/bulk.dp", b"QI_EXTEND_OK"),
         ("crc_oracle", crc_oracle, b"QI_CRC32_ORACLE_OK"),
-        ("owner_view", ROOT / "tests/view/owner.qi", b"QI_OWNER_VIEW_OK"),
-        ("u8_compound", ROOT / "tests/compound_assign/u8.qi", b"QI_U8_COMPOUND_OK"),
+        ("owner_view", ROOT / "tests/view/owner.dp", b"QI_OWNER_VIEW_OK"),
+        ("u8_compound", ROOT / "tests/compound_assign/u8.dp", b"QI_U8_COMPOUND_OK"),
         ("gzip_oracle", gzip_oracle, b"QI_GZIP_VM_OK"),
         ("flate_oracle", flate_oracle, b"QI_FLATE_VM_OK"),
-        ("binary_oracle", binary_oracle, b"QI_BINARY_ORACLE_OK"),
-        ("binary_errors", ROOT / "tests/stdlib/binary_errors.qi", b"QI_BINARY_ERRORS_OK"),
-        ("features", ROOT / "tests/floats/features.qi", b"native floats OK"),
+        ("binary_oracle", binary_oracle, b"DOPANT_BINARY_ORACLE_OK"),
+        ("binary_errors", ROOT / "tests/stdlib/binary_errors.dp", b"DOPANT_BINARY_ERRORS_OK"),
+        ("features", ROOT / "tests/floats/features.dp", b"native floats OK"),
         ("oracle", oracle, b"oracle OK"),
         ("roundtrip", roundtrip, b"roundtrip OK"),
         # M8 Step 1: genuine two-process loopback TCP on this kernel.
-        ("m8_loopback", ROOT / "tests/m8/loopback_vm.qi", b"QI_M8_LOOPBACK_OK"),
-        ("m8_primitives", ROOT / "tests/m8/net_primitives_vm.qi", b"QI_M8_SIGPIPE_SURVIVED"),
-        ("m8_2process", ROOT / "tests/m8/net_vm_orchestrator.qi", b"QI_M8_2PROCESS_OK"),
-        ("m8_api", ROOT / "tests/m8/net_api_smoke.qi", b"QI_M8_NET_API_SMOKE_OK"),
-        ("stdlib_smoke", ROOT / "tests/stdlib/smoke.qi", b"QI_STDLIB_PROTOTYPE_OK"),
-        ("generics_queue", ROOT / "tests/generics/queue.qi", b"QI_GENERIC_QUEUE_OK"),
-        ("generics_nested", ROOT / "tests/generics/nested.qi", b"QI_GENERIC_NESTED_OK"),
-        ("os_linux_vm", ROOT / "tests/stdlib/os_linux_vm.qi", b"QI_OS_LINUX_VM_OK"),
-        ("io_stream", ROOT / "tests/stdlib/io_stream.qi", b"QI_IO_STREAM_OK"),
-        ("strings_time", ROOT / "tests/stdlib/strings_time.qi", b"QI_STRINGS_TIME_OK"),
-        ("fs_incremental", ROOT / "tests/stdlib/fs_incremental.qi", b"QI_FS_INCREMENTAL_OK"),
-        ("fs_checked", ROOT / "tests/stdlib/checked_linux_vm.qi", b"QI_FS_LINUX_CHECKED_OK"),
-        ("flag_vm", ROOT / "tests/stdlib/flag_vm.qi", b"QI_FLAG_VM_OK"),
-        ("csv_vm", ROOT / "tests/stdlib/csv_vm.qi", b"QI_CSV_VM_OK"),
-        ("base64_vm", ROOT / "tests/stdlib/base64_vm.qi", b"QI_BASE64_VM_OK"),
-        ("json_vm", ROOT / "tests/stdlib/json_vm.qi", b"QI_JSON_VM_OK"),
-        ("m9_std", ROOT / "tests/m9/smoke.qi", b"QI_M9_STDLIB_OK"),
-        ("m9_2_native", ROOT / "tests/m9_2/native_smoke.qi", b"QI_M9_2_NATIVE_OK"),
-        ("m9_2_vars", ROOT / "tests/m9_2/native_vars.qi", b"QI_M9_2_VARS_OK"),
-        ("m9_2_cross", ROOT / "tests/m9_2/cross_pkg.qi", b"QI_M9_2_CROSS_OK"),
-        ("m9_2_net", ROOT / "tests/m9_2/native_net.qi", b"QI_M9_2_NET_OK"),
-        ("pre_post", ROOT / "tests/contracts/native_smoke.qi", b"QI_PRE_POST_NATIVE_OK"),
-        ("map_pairs", ROOT / "tests/map_pairs/features.qi", b"QI_MAP_PAIRS_OK"),
-        ("m10", ROOT / "tests/m10/smoke.qi", b"QI_M10_OK"),
-        ("open_error", ROOT / "tests/open_error/open.qi", b"QI_OPEN_ERROR_OK"),
-        ("first_class", ROOT / "tests/open_error/first_class.qi", b"QI_FIRST_CLASS_OK"),
-        ("typed_match", ROOT / "tests/open_error/typed_match.qi", b"QI_TYPED_MATCH_OK"),
-        ("err_stmt", ROOT / "tests/open_error/error_stmt.qi", b"QI_ERR_STATEMENT_OK"),
-        ("fstrings", ROOT / "tests/fstrings/fstring_smoke.qi", b"FSTR_OK"),
-        ("selective", ROOT / "tests/open_error/selective.qi", b"QI_SELECTIVE_TRY_OK"),
-        ("dce", ROOT / "tests/dce/main.qi", b"QI_DCE_OK"),
+        ("m8_loopback", ROOT / "tests/m8/loopback_vm.dp", b"QI_M8_LOOPBACK_OK"),
+        ("m8_primitives", ROOT / "tests/m8/net_primitives_vm.dp", b"QI_M8_SIGPIPE_SURVIVED"),
+        ("m8_2process", ROOT / "tests/m8/net_vm_orchestrator.dp", b"QI_M8_2PROCESS_OK"),
+        ("m8_api", ROOT / "tests/m8/net_api_smoke.dp", b"QI_M8_NET_API_SMOKE_OK"),
+        ("stdlib_smoke", ROOT / "tests/stdlib/smoke.dp", b"QI_STDLIB_PROTOTYPE_OK"),
+        ("generics_queue", ROOT / "tests/generics/queue.dp", b"QI_GENERIC_QUEUE_OK"),
+        ("generics_nested", ROOT / "tests/generics/nested.dp", b"QI_GENERIC_NESTED_OK"),
+        ("os_linux_vm", ROOT / "tests/stdlib/os_linux_vm.dp", b"QI_OS_LINUX_VM_OK"),
+        ("io_stream", ROOT / "tests/stdlib/io_stream.dp", b"QI_IO_STREAM_OK"),
+        ("strings_time", ROOT / "tests/stdlib/strings_time.dp", b"QI_STRINGS_TIME_OK"),
+        ("fs_incremental", ROOT / "tests/stdlib/fs_incremental.dp", b"QI_FS_INCREMENTAL_OK"),
+        ("fs_checked", ROOT / "tests/stdlib/checked_linux_vm.dp", b"QI_FS_LINUX_CHECKED_OK"),
+        ("flag_vm", ROOT / "tests/stdlib/flag_vm.dp", b"QI_FLAG_VM_OK"),
+        ("csv_vm", ROOT / "tests/stdlib/csv_vm.dp", b"QI_CSV_VM_OK"),
+        ("base64_vm", ROOT / "tests/stdlib/base64_vm.dp", b"QI_BASE64_VM_OK"),
+        ("json_vm", ROOT / "tests/stdlib/json_vm.dp", b"QI_JSON_VM_OK"),
+        ("m9_std", ROOT / "tests/m9/smoke.dp", b"QI_M9_STDLIB_OK"),
+        ("m9_2_native", ROOT / "tests/m9_2/native_smoke.dp", b"QI_M9_2_NATIVE_OK"),
+        ("m9_2_vars", ROOT / "tests/m9_2/native_vars.dp", b"QI_M9_2_VARS_OK"),
+        ("m9_2_cross", ROOT / "tests/m9_2/cross_pkg.dp", b"QI_M9_2_CROSS_OK"),
+        ("m9_2_net", ROOT / "tests/m9_2/native_net.dp", b"QI_M9_2_NET_OK"),
+        ("pre_post", ROOT / "tests/contracts/native_smoke.dp", b"QI_PRE_POST_NATIVE_OK"),
+        ("map_pairs", ROOT / "tests/map_pairs/features.dp", b"QI_MAP_PAIRS_OK"),
+        ("m10", ROOT / "tests/m10/smoke.dp", b"QI_M10_OK"),
+        ("open_error", ROOT / "tests/open_error/open.dp", b"QI_OPEN_ERROR_OK"),
+        ("first_class", ROOT / "tests/open_error/first_class.dp", b"QI_FIRST_CLASS_OK"),
+        ("typed_match", ROOT / "tests/open_error/typed_match.dp", b"QI_TYPED_MATCH_OK"),
+        ("err_stmt", ROOT / "tests/open_error/error_stmt.dp", b"QI_ERR_STATEMENT_OK"),
+        ("fstrings", ROOT / "tests/fstrings/fstring_smoke.dp", b"FSTR_OK"),
+        ("selective", ROOT / "tests/open_error/selective.dp", b"QI_SELECTIVE_TRY_OK"),
+        ("dce", ROOT / "tests/dce/main.dp", b"QI_DCE_OK"),
     ]
 
 
@@ -318,8 +318,8 @@ def check_batch_cases(log: bytes, token: str, cases: list[tuple[str, Path, bytes
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--compiler", type=Path, default=BUILD / ("qi.exe" if os.name == "nt" else "qi"))
-    parser.add_argument("--kernel", help="Linux x86-64 kernel image (or QI_LINUX_KERNEL)")
+    parser.add_argument("--compiler", type=Path, default=BUILD / ("dopant.exe" if os.name == "nt" else "dopant"))
+    parser.add_argument("--kernel", help="Linux x86-64 kernel image (or DOPANT_LINUX_KERNEL)")
     parser.add_argument("--qemu", help="Path to qemu-system-x86_64 executable")
     parser.add_argument("--timeout", type=int, default=60, help="Maximum seconds per boot (default: 60)")
     parser.add_argument("--program", type=Path, help="Run one Qi source instead of the standard VM suite")
@@ -339,10 +339,10 @@ def main() -> int:
         token = secrets.token_hex(12)
         with tempfile.TemporaryDirectory(prefix="qi-linux-vm-") as folder:
             work = Path(folder)
-            init_source = work / "init.qi"
+            init_source = work / "init.dp"
             init_source.write_text(
 
-                (HERE / "init.qi").read_text(encoding="utf-8").replace("__RUN_TOKEN__", token),
+                (HERE / "init.dp").read_text(encoding="utf-8").replace("__RUN_TOKEN__", token),
                 encoding="utf-8",
             )
             supervisor = work / "init.elf"
@@ -354,13 +354,13 @@ def main() -> int:
             if not args.program and not args.isolated:
                 # Build all cases as independent ELF executables, but boot the
                 # Linux kernel only once. /test runs them with os_run()/wait4.
-                batch_source = work / "batch.qi"
+                batch_source = work / "batch.dp"
                 batch_source.write_text(batch_runner_source(cases, token), encoding="utf-8")
                 extras = [(name, source) for name, source, _ in cases]
                 # The two-process TCP case spawns these extra Linux ELF files.
                 extras += [
-                    ("server", ROOT / "tests/m8/net_server.qi"),
-                    ("client", ROOT / "tests/m8/net_client.qi"),
+                    ("server", ROOT / "tests/m8/net_server.dp"),
+                    ("client", ROOT / "tests/m8/net_client.dp"),
                 ]
                 status, log = boot_case(
                     "batch", batch_source, compiler, supervisor, token,
@@ -377,8 +377,8 @@ def main() -> int:
                     extras = None
                     if name == "m8_2process":
                         extras = [
-                            ("server", ROOT / "tests/m8/net_server.qi"),
-                            ("client", ROOT / "tests/m8/net_client.qi"),
+                            ("server", ROOT / "tests/m8/net_server.dp"),
+                            ("client", ROOT / "tests/m8/net_client.dp"),
                         ]
                     status, log = boot_case(
                         name, source, compiler, supervisor, token, qemu, kernel, args.timeout, work,
@@ -394,7 +394,7 @@ def main() -> int:
             if not args.program:
                 # Negative control: a failing child must return 7 rather than
                 # look successful simply because QEMU powers off normally.
-                failing = work / "nonzero.qi"
+                failing = work / "nonzero.dp"
                 failing.write_text('fun main(): void {\n    exit(7)\n}\n', encoding="ascii")
                 status, _ = boot_case(
                     "nonzero", failing, compiler, supervisor, token, qemu, kernel, args.timeout, work,

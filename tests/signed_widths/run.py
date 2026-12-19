@@ -7,7 +7,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-QI = Path(os.environ.get("QI_TEST_COMPILER", ROOT / "build" / ("qi.exe" if os.name == "nt" else "qi")))
+QI = Path(os.environ.get("DOPANT_TEST_COMPILER", ROOT / "build" / ("dopant.exe" if os.name == "nt" else "dopant")))
 HERE = Path(__file__).resolve().parent
 HOST = "windows" if os.name == "nt" else "linux"
 
@@ -34,12 +34,12 @@ def oracle():
 def main():
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as tmp:
         tmp = Path(tmp)
-        src = tmp/"oracle.qi"
+        src = tmp/"oracle.dp"
         src.write_text(oracle(),encoding="utf8")
         for source, marker, targets in (
-            (HERE/"main.qi", b"QI_I32_OK", ("windows","linux")),
+            (HERE/"main.dp", b"QI_I32_OK", ("windows","linux")),
             (src, b"QI_I32_ORACLE_OK", ("windows","linux")),
-            (HERE/"native_windows.qi", b"QI_I32_WIN32_OK", ("windows",)),
+            (HERE/"native_windows.dp", b"QI_I32_WIN32_OK", ("windows",)),
         ):
             for target in targets:
                 exe = tmp/("test.exe" if target == "windows" else "test")
@@ -48,7 +48,7 @@ def main():
                 if target==HOST:
                     p=subprocess.run([str(exe)],cwd=ROOT,capture_output=True,timeout=30)
                     assert p.returncode==0 and p.stdout.strip()==marker,(source,p.returncode,p.stdout,p.stderr)
-        bad=tmp/"bad.qi"
+        bad=tmp/"bad.dp"
         for body in (
             "let x: i32 = 2147483648",
             "let x: i32 = -2147483649",

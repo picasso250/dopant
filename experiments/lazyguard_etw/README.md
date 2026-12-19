@@ -8,7 +8,7 @@ Only event ID 1/2, PID, parent PID and event version are recorded. No
 command lines, executable contents, network data, hooks or enforcement.
 
 Build with the existing compiler:
-    build/qi.exe build --target windows -o build/lazyguard-etw.exe experiments/lazyguard_etw/listener.qi
+    build/dopant.exe build --target windows -o build/lazyguard-etw.exe experiments/lazyguard_etw/listener.dp
 
 Ordinary-user decoder test:
     build/lazyguard-etw.exe --self-test

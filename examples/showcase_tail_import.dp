@@ -1,0 +1,7 @@
+fun main(): void {
+    let body = bytes.new_buffer()
+    body.append(view("Hello, Dopant!"))
+    println(body.to_text())
+}
+
+import "std/bytes"

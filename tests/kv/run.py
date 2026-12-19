@@ -7,7 +7,7 @@ import tempfile
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 MAGIC = b"QIKV0001"
@@ -50,7 +50,7 @@ def main():
         for src in ("features", "cli"):
             for target in ("windows", "linux"):
                 exe = folder/(src+(".exe" if target == "windows" else "-elf"))
-                r = subprocess.run([str(compiler),"build","--target",target,"-o",str(exe),str(HERE/(src+".qi"))],
+                r = subprocess.run([str(compiler),"build","--target",target,"-o",str(exe),str(HERE/(src+".dp"))],
                                    cwd=ROOT,capture_output=True,timeout=60)
                 assert r.returncode == 0,(r.stdout,r.stderr)
                 if src == "features" and target == host:
@@ -117,7 +117,7 @@ def main():
             assert decode(db.read_bytes())[0]==model,i
         for key in keys: assert get(key)==model.get(key.encode())
         before=db.read_bytes()
-        side=Path(str(db)+".qi-kv-compact")
+        side=Path(str(db)+".dopant-kv-compact")
         side.write_bytes(b"foreign")
         assert b"already exists" in call("compact",ok=False)
         assert side.read_bytes()==b"foreign" and db.read_bytes()==before

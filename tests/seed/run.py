@@ -57,7 +57,7 @@ fun exact_literal(): i64 {
     ret s.data[1]
 }
 """
-code = seed.Translate(ROOT / "tests/seed/probe.qi", SOURCE).translate()
+code = seed.Translate(ROOT / "tests/seed/probe.dp", SOURCE).translate()
 env = seed.environment([])
 exec(code, env)
 for name in ("literal_index", "call_index", "loop_shadow", "match_shadow"):

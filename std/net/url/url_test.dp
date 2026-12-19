@@ -1,0 +1,250 @@
+# End-to-end coverage for std/net/url, run in-process with `dopant test std/net/url`.
+# Every check goes through the public API: parse, URL fields, the four escape
+# functions and Error.str / Error.offset.
+
+test "parse splits an absolute hierarchical URL" {
+    let u = parse("https://user:pass@example.com:8443/a/b%2Fc?q=a+b&n=%41#sec") ?? panic("parse")
+    assert(u.scheme == "https")
+    assert(u.authority == "user:pass@example.com:8443")
+    assert(u.userinfo == "user:pass")
+    assert(u.host == "example.com" && u.port == "8443")
+    assert(u.path == "/a/b%2Fc")
+    assert(u.query == "q=a+b&n=%41")
+    assert(u.fragment == "sec")
+}
+
+test "parse splits a plain absolute URL" {
+    let u = parse("http://example.com:8080/dir/page?x=1#frag") ?? panic("parse")
+    assert(u.scheme == "http")
+    assert(u.host == "example.com" && u.port == "8080")
+    assert(u.path == "/dir/page")
+    assert(u.query == "x=1")
+    assert(u.fragment == "frag")
+}
+
+test "parse handles relative references and empty input" {
+    let slash = parse("//example.com/x") ?? panic("network-path")
+    assert(slash.scheme == "")
+    assert(slash.host == "example.com")
+    assert(slash.path == "/x")
+    assert(slash.query == "")
+    assert(slash.fragment == "")
+
+    let rooted = parse("/a/b?c=1#d") ?? panic("root-relative")
+    assert(rooted.scheme == "")
+    assert(rooted.host == "")
+    assert(rooted.path == "/a/b")
+    assert(rooted.query == "c=1")
+    assert(rooted.fragment == "d")
+
+    let plain = parse("a/b") ?? panic("relative")
+    assert(plain.path == "a/b")
+    assert(plain.host == "")
+    assert(plain.query == "")
+
+    let up = parse("../x") ?? panic("dot segments")
+    assert(up.path == "../x")  # no dot-segment removal
+
+    let empty = parse("") ?? panic("empty")
+    assert(empty.scheme == "" && empty.host == "")
+    assert(empty.path == "" && empty.query == "" && empty.fragment == "")
+
+    let only_query = parse("?q=1") ?? panic("query only")
+    assert(only_query.path == "" && only_query.query == "q=1")
+
+    let only_frag = parse("#f") ?? panic("fragment only")
+    assert(only_frag.path == "" && only_frag.fragment == "f")
+}
+
+test "parse cuts fragment before query and preserves escaped delimiters" {
+    let u = parse("/p?a=#b?c") ?? panic("delimiters")
+    assert(u.path == "/p")
+    assert(u.query == "a=")
+    assert(u.fragment == "b?c")
+
+    let v = parse("/a%2Fb?q=%20%2B#f%23") ?? panic("escapes")
+    assert(v.path == "/a%2Fb")
+    assert(v.query == "q=%20%2B")
+    assert(v.fragment == "f%23")
+    assert((path_unescape(v.path) ?? panic("path")) == "/a/b")
+    assert((query_unescape(v.query) ?? panic("query")) == "q= +")
+}
+
+test "parse keeps schemes verbatim and tolerates opaque remainders" {
+    let mail = parse("mailto:someone@example.com") ?? panic("mailto")
+    assert(mail.scheme == "mailto")
+    assert(mail.host == "")
+    assert(mail.path == "someone@example.com")
+
+    let odd = parse("a+b-c.d:x") ?? panic("scheme alphabet")
+    assert(odd.scheme == "a+b-c.d")
+    assert(odd.path == "x")
+
+    assert(error_of("1abc:x").offset() == 4)
+
+    let upper = parse("HTTP://Example.com/A") ?? panic("case")
+    assert(upper.scheme == "HTTP")
+    assert(upper.host == "Example.com")  # no case folding
+    assert(upper.path == "/A")
+}
+
+test "parse accepts bracketed IPv6, empty hosts and valid ports" {
+    let v6 = parse("http://[2001:db8::1]:8080/x") ?? panic("ipv6")
+    assert(v6.host == "2001:db8::1" && v6.port == "8080")
+    assert(v6.path == "/x")
+
+    let v6b = parse("http://[::1]/") ?? panic("ipv6 short")
+    assert(v6b.host == "::1")
+
+    let file = parse("file:///etc/passwd") ?? panic("empty authority")
+    assert(file.host == "")
+    assert(file.path == "/etc/passwd")
+
+    assert((parse("http://host:/p") ?? panic("empty port")).authority == "host:")
+    assert((parse("http://host:0/p") ?? panic("zero port")).authority == "host:0")
+    assert((parse("http://host:65535/p") ?? panic("max port")).authority == "host:65535")
+
+    let utf8_host = parse("http://例子.测试/x") ?? panic("utf8 host")
+    assert(utf8_host.host == "例子.测试")  # preserved, no IDNA
+}
+
+fun error_of(raw: str): Error {
+    match parse(raw) {
+        ok(_) => panic("expected a parse error for " + raw)
+        err(e) => {
+            ret (e.as (Error) ?? panic("not a url.Error"))
+        }
+    }
+}
+
+test "parse rejects malformed percent escapes with absolute offsets" {
+    let a = error_of("/a%")
+    match a {
+        Error.InvalidEscape { offset } => assert(offset == 2)
+        _ => panic("wrong variant")
+    }
+    assert(a.offset() == 2)
+    assert(str(a) == "invalid percent escape at offset 2")
+
+    assert(error_of("/a%2").offset() == 2)
+    assert(error_of("?q=%zz").offset() == 3)
+    assert(error_of("#%GG").offset() == 1)
+    assert(error_of("http://ex%mple.com/").offset() == 9)
+}
+
+test "parse rejects spaces and control bytes" {
+    let space = error_of("/a b")
+    match space {
+        Error.InvalidCharacter { offset } => assert(offset == 2)
+        _ => panic("wrong variant")
+    }
+    assert(str(space) == "invalid URL character at offset 2")
+
+    let nul = "/a" + str(view([u8(0)])) + "b"
+    let e = error_of(nul)
+    assert(e.offset() == 2)
+    match e {
+        Error.InvalidCharacter { offset } => assert(offset == 2)
+        _ => panic("wrong variant")
+    }
+}
+
+test "parse rejects malformed authority syntax" {
+    assert(error_of("http://exa::mple/").offset() == 11)  # unbracketed IPv6
+    assert(error_of("http://[::1/x").offset() == 7)  # missing ']'
+    assert(error_of("http://[]/x").offset() == 8)  # empty IPv6 literal
+    assert(error_of("http://[gg::1]/x").offset() == 8)  # non-hex IPv6 byte
+    assert(error_of("http://[::1]x/x").offset() == 12)  # junk after ']'
+    assert(error_of("http://[::1]:80x/x").offset() == 15)  # non-digit port
+    assert(error_of("http://host:abc/").offset() == 12)
+    assert(error_of("http://host:99999/").offset() == 16)  # port out of range
+    assert(error_of("http://user@@host/").offset() == 11)  # '@' in userinfo
+    assert(error_of("http://host^/").offset() == 11)  # bad reg-name byte
+
+    let e = error_of("http://host:abc/")
+    match e {
+        Error.InvalidAuthority { offset } => assert(offset == 12)
+        _ => panic("wrong variant")
+    }
+    assert(str(e) == "malformed URL authority at offset 12")
+}
+
+test "path segment and whole path escaping versus form query" {
+    assert(path_escape("") == "")
+    assert(query_escape("") == "")
+    assert(path_escape("a b/c?d#e+f%g") == "a%20b%2Fc%3Fd%23e+f%25g")
+    assert(path_escape_full("a b/c?d#e+f%g") == "a%20b/c%3Fd%23e+f%25g")
+    assert(query_escape("a b/c?d#e+f%g") == "a+b%2Fc%3Fd%23e%2Bf%25g")
+    assert(path_escape("世界") == "%E4%B8%96%E7%95%8C")
+    assert(query_escape("世界") == "%E4%B8%96%E7%95%8C")
+    assert(path_escape("a:b@c!$&'()*+,;=~") == "a:b@c%21$&%27%28%29%2A+%2C%3B=~")
+}
+
+test "unescapers accept either hex case and treat plus differently" {
+    assert((path_unescape("a%2fb+c") ?? panic("path")) == "a/b+c")
+    assert((query_unescape("a%2fb+c") ?? panic("query")) == "a/b c")
+    assert((path_unescape("plain") ?? panic("plain")) == "plain")
+    assert((query_unescape("") ?? panic("empty")) == "")
+    assert((path_unescape("%E4%B8%96%E7%95%8C") ?? panic("utf8")) == "世界")
+    assert((path_unescape("%00") ?? panic("nul")) == str(view([u8(0)])))
+}
+
+test "escape and unescape round-trip every byte value" {
+    let raw: list[u8] = []
+    for i in 0..256 { push(raw, u8(i)) }
+    let text = str(view(raw))
+    let p = path_escape(text)
+    let q = query_escape(text)
+    assert((path_unescape(p) ?? panic("path round trip")) == text)
+    assert((query_unescape(q) ?? panic("query round trip")) == text)
+}
+
+fun unescape_error(text: str, query: bool): Error {
+    if query {
+        match query_unescape(text) {
+            ok(_) => panic("expected a query_unescape error for " + text)
+            err(e) => {
+                ret (e.as (Error) ?? panic("not a url.Error"))
+            }
+        }
+    }
+    match path_unescape(text) {
+        ok(_) => panic("expected a path_unescape error for " + text)
+        err(e) => {
+            ret (e.as (Error) ?? panic("not a url.Error"))
+        }
+    }
+}
+
+test "unescapers reject malformed escapes with offsets" {
+    for bad in ["%", "%2", "%zz"] {
+        assert(unescape_error(bad, false).offset() == 0)
+        assert(unescape_error(bad, true).offset() == 0)
+    }
+    for bad in ["ab%", "ab%GG"] {
+        assert(unescape_error(bad, false).offset() == 2)
+        assert(unescape_error(bad, true).offset() == 2)
+    }
+    assert(unescape_error("a%", false).offset() == 1)
+    assert(unescape_error("a%", true).offset() == 1)
+}
+
+test "escape then parse keeps escaped bytes intact" {
+    let component = query_escape("a b&c=d")
+    let u = parse("/search?q=" + component) ?? panic("parse escaped query")
+    assert(u.query == "q=a+b%26c%3Dd")
+    assert((query_unescape(u.query) ?? panic("unescape")) == "q=a b&c=d")
+}
+
+test "IPv6 compression, embedded IPv4 and malformed literals" {
+    for good in ["::", "::1", "1::", "1:2:3:4:5:6:7:8", "::ffff:192.0.2.1", "1:2:3:4:5:6:192.0.2.1"] {
+        let u = parse("http://[" + good + "]/") ?? panic(good)
+        assert(u.host == good)
+    }
+    for bad in [":", "::::", "1:::2", "1::2::3", "1:2:3:4:5:6:7", "1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7:8::", "12345::", "abcd", "::ffff:256.1.2.3", "192.0.2.1::"] {
+        assert(error_of("http://[" + bad + "]/").offset() == 8)
+    }
+    assert(error_of("http://user@/").offset() == 12)
+    assert(error_of("http://:80/").offset() == 7)
+    assert(query_escape("*~") == "%2A~")
+}

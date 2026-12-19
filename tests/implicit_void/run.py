@@ -7,7 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HOST = "windows" if os.name == "nt" else "linux"
-QI = Path(os.environ.get("QI_TEST_COMPILER", ROOT / "build" / ("qi.exe" if HOST == "windows" else "qi")))
+QI = Path(os.environ.get("DOPANT_TEST_COMPILER", ROOT / "build" / ("dopant.exe" if HOST == "windows" else "dopant")))
 
 def run(*args, error=None):
     p = subprocess.run([str(QI), *map(str, args)], cwd=ROOT, capture_output=True, timeout=40)
@@ -20,7 +20,7 @@ def run(*args, error=None):
 def main():
     with tempfile.TemporaryDirectory(prefix="qi-implicit-void-") as td:
         root = Path(td)
-        src = root / "main.qi"
+        src = root / "main.dp"
         source = """type Box {
     n: i64
 }
@@ -69,7 +69,7 @@ test "implicit void test runner" {
                 p = subprocess.run([str(exe)], capture_output=True, timeout=10)
                 assert p.returncode == 0 and p.stdout.strip() == b"IMPLICIT_VOID_OK", p
         assert "1 passed, 0 failed" in run("test", src)
-        bad = root / "bad.qi"
+        bad = root / "bad.dp"
         for source, err in [
             ("fun f() { ret 1 }\nfun main() {}\n", "E0315"),
             ("fun main() { let f = fun() { ret 1 } }\n", "E0315"),

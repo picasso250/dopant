@@ -3,7 +3,7 @@
 `import "std/bytes"`, `import "std/fs"`, `import "std/os"`, `import "std/process"`, `import "std/net"`, `import "std/flag"`,
 `import "std/encoding/csv"`, `import "std/encoding/base64"` and
 `import "std/encoding/json"` load ordinary Qi packages from `std/` next to the
-compiler installation root (`build/qi.exe` -> `../std/`).
+compiler installation root (`build/dopant.exe` -> `../std/`).
 These APIs remain experimental. M9.3 introduces checked `fs.read_all` and
 `fs.list_names` on both targets without changing frozen Stage 1.
 
@@ -12,43 +12,43 @@ The `std/` namespace is reserved: it never resolves to a project's own
 The default is `../std` relative to the compiler executable's directory (or
 `./std` relative to that executable directory if installed side by side).
 
-A folder package may contain common `*.qi` files and target files named
-`*_windows.qi` / `*_linux.qi`. `--target` selects which variant loads;
+A folder package may contain common `*.dp` files and target files named
+`*_windows.dp` / `*_linux.dp`. `--target` selects which variant loads;
 non-target files are not parsed, checked, emitted, or linked. The same logic
-applies to root directory packages and imported relative packages. `qi fmt`
+applies to root directory packages and imported relative packages. `dopant fmt`
 operates on source files independently, without target filtering. Explicitly
 named individual root source files are compiled as requested.
 
-An extensionless import `path/name` resolves either `path/name.qi` or a directory `path/name/`. Both present is an ambiguity error, even if the directory is empty. The same rule applies to relative imports, the std namespace, cached dependency submodules and logical paths passed to `qi doc`. A directory package owns its immediate selected source files; do not import one of those files as another module in the same compilation. Use a single entry file when importing sibling file modules.
+An extensionless import `path/name` resolves either `path/name.dp` or a directory `path/name/`. Both present is an ambiguity error, even if the directory is empty. The same rule applies to relative imports, the std namespace, cached dependency submodules and logical paths passed to `dopant doc`. A directory package owns its immediate selected source files; do not import one of those files as another module in the same compilation. Use a single entry file when importing sibling file modules.
 
 ## API design: Standard Library Convergence
 
 Follow principle 8 in [`DESIGN.md`](../DESIGN.md). Common capabilities shared by mature standard libraries belong in Qi's standard library. Before designing an API, compare established names, parameter order, types and behavior; choose the most reasonable familiar convention rather than inventing a new one. If a better design is warranted, retain at least one conventional entry point and expose the improvement as an additional `pub` API, sharing implementation wherever possible. Adapt to Qi's explicit types and error model; document necessary semantic differences instead of silently inheriting unsafe behavior or changing a familiar contract. Record justified gaps rather than treating omissions as a design goal.
 
-## `qi doc`: standard library index and public API signatures
+## `dopant doc`: standard library index and public API signatures
 
-`qi doc builtin` lists predeclared identifiers and builtin operations. It is a compiler documentation topic, not an importable package. It works without a std installation and can be combined with package queries.
+`dopant doc builtin` lists predeclared identifiers and builtin operations. It is a compiler documentation topic, not an importable package. It works without a std installation and can be combined with package queries.
 
-Run `qi doc std` to list installed packages, one import path per line, sorted by path, followed by the first physical source line verbatim if it starts with `#`. The index respects `--std-root` and `--target`. Prefer a single `#` comment on the first physical line of each package's main source (`<package>.qi`); leave a blank line before further implementation notes. A blank or non-comment first line supplies no summary. `#!` is not special to the index; no interpreter or argument parsing is performed. For directory packages without the conventional main source, the first target-selected source in sorted order supplies the summary. Test files and namespace-only directories are not listed as packages; standalone file modules at the standard library root are listed. The index is source-derived, not a second documentation database.
+Run `dopant doc std` to list installed packages, one import path per line, sorted by path, followed by the first physical source line verbatim if it starts with `#`. The index respects `--std-root` and `--target`. Prefer a single `#` comment on the first physical line of each package's main source (`<package>.dp`); leave a blank line before further implementation notes. A blank or non-comment first line supplies no summary. `#!` is not special to the index; no interpreter or argument parsing is performed. For directory packages without the conventional main source, the first target-selected source in sorted order supplies the summary. Test files and namespace-only directories are not listed as packages; standalone file modules at the standard library root are listed. The index is source-derived, not a second documentation database.
 
 
-Run `qi doc std/net` or `qi doc --target linux std/os` to list exported
+Run `dopant doc std/net` or `dopant doc --target linux std/os` to list exported
 functions, methods, enums and types from the target-selected package files.
-Multiple inputs (e.g. `qi doc std/fs std/os std/process`) are documented independently in argument order, with a `# <input>` heading before each section. Single-input output is unchanged.
+Multiple inputs (e.g. `dopant doc std/fs std/os std/process`) are documented independently in argument order, with a `# <input>` heading before each section. Single-input output is unchanged.
 The output is derived from source declarations (including generic templates),
 not a separate documentation database. Function bodies and private declarations
-are omitted. `qi doc` is a parse-level API view, not a substitute for `qi check`
+are omitted. `dopant doc` is a parse-level API view, not a substitute for `dopant check`
 or runtime tests. For details, read the shipped `std/` source directly.
 
 ## Testing convention
 
-- Pure-Qi in-package unit tests live in `*_test.qi` inside the package directory (e.g. `std/sort/sort_test.qi`, `std/gc/gc_test.qi`, `std/crypto/sha256/sha256_test.qi`). `qi build` and `qi doc` skip them automatically; `qi test std/<pkg>` and `python test.py` discover and run them automatically.
+- Pure-Qi in-package unit tests live in `*_test.dp` inside the package directory (e.g. `std/sort/sort_test.dp`, `std/gc/gc_test.dp`, `std/crypto/sha256/sha256_test.dp`). `dopant build` and `dopant doc` skip them automatically; `dopant test std/<pkg>` and `python test.py` discover and run them automatically.
 - Black-box `pub`-boundary unit tests, cross-target PE/ELF checks, and Python/RFC differential suites live under `tests/`.
 
 ## `std/io`: synchronous byte streams
 
 `Reader { read: fun(list[u8]): !i64 }` and
-`Writer { write: fun(view[u8]): !i64 }` use ordinary Qi function values;
+`Writer { write: fun(view[u8]): !i64 }` use ordinary Dopant function values;
 no implicit conversion, interface, trait, or new language type is involved.
 
 Nonempty reads return 0 at EOF, or a count within the buffer length. A short
@@ -185,15 +185,15 @@ See [`net/README.md`](net/README.md) for precise byte-stream and error semantics
 
 ## M9.1.1: platform-specific test files
 
-Both `foo_windows_test.qi` and `foo_test_windows.qi` (and their Linux
-counterparts) are test-only files. `qi check` and `qi test` on a root directory
-select only the files for the chosen `--target`. `qi build` excludes ALL
-`*_test.qi`, `*_test_windows.qi`, and `*_test_linux.qi` files. Platform
+Both `foo_windows_test.dp` and `foo_test_windows.dp` (and their Linux
+counterparts) are test-only files. `dopant check` and `dopant test` on a root directory
+select only the files for the chosen `--target`. `dopant build` excludes ALL
+`*_test.dp`, `*_test_windows.dp`, and `*_test_linux.dp` files. Platform
 selection is checked before parsing, so an invalid or unsupported test for
 the other platform cannot break cross-compilation.
 
-Prefer `foo_windows_test.qi` / `foo_linux_test.qi` for new files, so test
-files consistently end in `_test.qi`. The alternative suffix order is
+Prefer `foo_windows_test.dp` / `foo_linux_test.dp` for new files, so test
+files consistently end in `_test.dp`. The alternative suffix order is
 accepted for compatibility, not encouraged as a style.
 
 ## `std/os`: portable CLI primitives
@@ -250,12 +250,12 @@ including argv[0]; elements are passed directly to execve. Windows Unicode
 executable paths and command-line characters are supported by this new API.
 
 Linux example (Linux-only source):
-```qi
+```dopant
 let result = os.capture_argv("/usr/bin/node", ["/usr/bin/node", "cli.js", "json"], 65536, 5000)?
 ```
 
 Windows example (Windows-only source):
-```qi
+```dopant
 let result = os.capture_command_line("C:\\Program Files\\nodejs\\node.exe", "\"node.exe\" \"cli.js\" json", 65536, 5000)?
 ```
 
@@ -271,7 +271,7 @@ plus `python tests/extern_dedup/run.py`.
 external dependency, and every parse failure is a nominal `flag.Error` returned
 through the open `!T` model.
 
-```qi
+```dopant
 import "std/flag"
 import "std/os"
 
@@ -313,7 +313,7 @@ returns `!list[list[str]]`, `stringify(rows)` returns `str`. Nothing is
 streamed, no file is opened and no field is converted; `fs` remains the way to
 get text in and out of a program.
 
-```qi
+```dopant
 import "std/encoding/csv"
 
 fun main(): void {
@@ -362,7 +362,7 @@ padded text, `decode(str)` returns `!list[u8]`, and `decode_text` returns str wi
 interface, so any value from `fs.read_all` round-trips, including NUL and bytes that
 are not valid UTF-8.
 
-```qi
+```dopant
 import "std/encoding/base64"
 
 fun main(): void {
@@ -408,7 +408,7 @@ Python's `base64` module in both directions, 5 pinned divergences).
 `Bool`, `Number`, `String`, `Array` or `Object`. Nothing is streamed, nothing is
 bound to a schema, and no file is opened.
 
-```qi
+```dopant
 import "std/encoding/json"
 
 fun main(): void {
@@ -541,7 +541,7 @@ Read-only binary inputs use views; use `view(list)`, `view(str)` or a subrange.
 
 Classic single-disk ZIP, in memory. Two operations, no filesystem side effects:
 
-```qi
+```dopant
 import "std/archive/zip"
 
 fun main(): void {
@@ -585,7 +585,7 @@ fun main(): void {
 In-memory POSIX ustar; ordinary GNU headers are also accepted on read.
 The same two operations and Entry shape as ZIP, with a separate entry type.
 
-```qi
+```dopant
 import "std/archive/tar"
 import "std/compress/gzip"
 
@@ -628,7 +628,7 @@ working-directory lookup, or symlink resolution. All functions reject embedded
 NUL and return typed errors for malformed Windows roots or unsupported device
 and extended-length namespaces.
 
-```qi
+```dopant
 import "std/path"
 
 fun main(): void {
@@ -667,7 +667,7 @@ fun main(): void {
 Explicit control and counter snapshots for Qi's conservative non-moving
 mark-and-sweep collector.
 
-```qi
+```dopant
 import "std/gc"
 
 fun run_batch(): void {

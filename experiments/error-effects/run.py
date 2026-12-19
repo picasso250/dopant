@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-COMPILER = ROOT / "build" / ("qi" if sys.platform.startswith("linux") else "qi.exe")
+COMPILER = ROOT / "build" / ("dopant" if sys.platform.startswith("linux") else "dopant.exe")
 
 DIAG_CASES = {
     "cross_error_question": ("""enum FsError {\n    Missing\n}\nenum NetError {\n    Refused\n}\nfun a(): result[i64, FsError] { ret err(FsError.Missing) }\nfun b(): result[i64, NetError] {\n    let v = a()?\n    ret ok(v)\n}\n""", "E0406"),
@@ -33,7 +33,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="qi-error-effects-", ignore_cleanup_errors=True) as temporary:
         temp = Path(temporary)
         for name, marker in (("typed", "TYPED_RESULT_OK"), ("unified", "UNIFIED_RESULT_OK")):
-            source = HERE / f"{name}.qi"
+            source = HERE / f"{name}.dp"
             for target in ("windows", "linux"):
                 ext = ".exe" if target == "windows" else ""
                 binary = temp / f"{name}-{target}{ext}"
@@ -53,7 +53,7 @@ def main() -> None:
                 log = (ROOT / "build/linux-vm-custom.log").read_text(encoding="utf-8", errors="replace")
                 assert marker in log, f"QEMU did not print expected {marker}"
                 print(f"PASS {name} native Linux QEMU execution: {marker}")
-        diag_file = temp / "diagnostic.qi"
+        diag_file = temp / "diagnostic.dp"
         for name, (src, code) in DIAG_CASES.items():
             diag_file.write_text(src, encoding="utf-8")
             checked = run([str(COMPILER), "check", str(diag_file)])

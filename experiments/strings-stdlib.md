@@ -1,6 +1,6 @@
 # String algorithms: Core → Std
 
-Base: 7d184a6. Candidate: ordinary Qi functions in std/strings, no builtin aliases or compiler special cases. Windows x64 local microbenchmark, 2026-12-09.
+Base: 7d184a6. Candidate: ordinary Dopant functions in std/strings, no builtin aliases or compiler special cases. Windows x64 local microbenchmark, 2026-12-09.
 
 Each workload uses the same inputs and expected output. Build with the respective native compiler and std root; run five alternating baseline/candidate samples, subprocess startup included. These small samples are indicative, not a general performance claim.
 
@@ -16,7 +16,7 @@ Compiler size: 1,055,232 → 1,041,408 bytes. The long search is slower (~2.2x w
 
 ### search / old
 
-```qi
+```dopant
 fun main() {
     let text = str(view(list_fill(65536, u8(97)))) + "END"
     let n = 0
@@ -31,7 +31,7 @@ fun main() {
 
 ### search / new
 
-```qi
+```dopant
 import "std/strings"
 fun main() {
     let text = str(view(list_fill(65536, u8(97)))) + "END"
@@ -47,7 +47,7 @@ fun main() {
 
 ### split_trim / old
 
-```qi
+```dopant
 fun main() {
     let text = " a,b,c,d,e,f,g,h,i,j, "
     let n = 0
@@ -61,7 +61,7 @@ fun main() {
 
 ### split_trim / new
 
-```qi
+```dopant
 import "std/strings"
 fun main() {
     let text = " a,b,c,d,e,f,g,h,i,j, "
@@ -76,13 +76,13 @@ fun main() {
 
 ### empty / old
 
-```qi
+```dopant
 fun main() { println("ok") }
 ```
 
 ### empty / new
 
-```qi
+```dopant
 fun main() { println("ok") }
 ```
 

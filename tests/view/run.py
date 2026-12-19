@@ -4,7 +4,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 
@@ -20,7 +20,7 @@ def main():
             return result
         for target in ["windows","linux"]:
             image=folder/("owner.exe" if target=="windows" else "owner")
-            qi("build","--target",target,"-o",image,HERE/"owner.qi")
+            qi("build","--target",target,"-o",image,HERE/"owner.dp")
             if target==host:
                 run=subprocess.run([str(image)],capture_output=True,timeout=30)
                 assert run.returncode==0 and run.stdout.strip()==b"QI_OWNER_VIEW_OK",(run.returncode,run.stdout,run.stderr)
@@ -30,7 +30,7 @@ def main():
             ("let x = ptr(v.data)", b"view range out of bounds"),
             ("for x in v { print(str(x)) }", b"view index out of bounds"),
         ]:
-            src=folder/"trap.qi"
+            src=folder/"trap.dp"
             src.write_text('fun main(): void { let xs = [1,2,3]'+chr(10)+'let v = view(xs)'+chr(10)+'xs.len = 1'+chr(10)+expr+chr(10)+'}',encoding="utf8")
             image=folder/("trap.exe" if host=="windows" else "trap")
             qi("build","-o",image,src)
@@ -39,7 +39,7 @@ def main():
         for expr in ["v[0] = 1","v.len = 1","v.data = xs.data","v.data[0] = 1",
                      "push(v, 1)","let bad = view(42)","let bad = view()",
                      "let old: slice[i64] = v"]:
-            src=folder/"bad.qi"
+            src=folder/"bad.dp"
             src.write_text('fun main(): void { let xs = [1,2,3]'+chr(10)+'let v = view(xs)'+chr(10)+expr+chr(10)+'}',encoding="utf8")
             qi("check",src,success=False)
     print("PASS view: owner growth/shrink/regrowth, reslice, iteration, generic, str, raw FFI offsets, GC, traps and no implicit writes")

@@ -1,6 +1,6 @@
-"""Experimental source-only seed: translate the compiler subset of Qi to Python.
+"""Experimental source-only seed: translate the compiler subset of Dopant to Python.
 
-Not a general Qi implementation. Native compiler codegen/assembler/linker run
+Not a general Dopant implementation. Native compiler codegen/assembler/linker run
 unchanged in Python; all compiler dependencies are compiled by that code.
 """
 import ast
@@ -145,7 +145,7 @@ def lex(s):
     if pos!=len(s):raise SyntaxError(f"line {line}: {s[pos:pos+60]!r}")
     out.append(("<EOF>",line,"eof"));return out
 
-# Qi precedence, weak to strong (comparison below shifts).
+# Dopant precedence, weak to strong (comparison below shifts).
 PRE={op:i for i,ops in enumerate([["??"],["||"],["&&"],["|"],["^"],["&"],["==","!="],["<",">","<=",">="],["<<",">>"],["+","-"],["*","/","%"]],1) for op in ops}
 
 def is_seq_type(tt):
@@ -397,7 +397,7 @@ class Translate:
             t=self.take()
             if t=="import":
                 path=ast.literal_eval(self.take())
-                if path not in ("../std/encoding/json","../lib/qi_fetch","../std/process"):
+                if path not in ("../std/encoding/json","../lib/dopant_fetch","../std/process"):
                     self.fail(f"bootstrap import not supported: {path}")
             elif t=="type":
                 name=self.take();self.need("{");self.nl();fields=[]
@@ -442,16 +442,16 @@ def environment(argv):
         "__os_platform":lambda:S(b"windows" if os.name=="nt" else b"linux"),
         "__os_args":lambda:L(S(x.encode("utf8")) for x in argv),
         "exit":sys.exit, "assert":qassert, "q_assert":qassert,
-        "json":UnavailableModule(), "qi_fetch":UnavailableModule(), "process":UnavailableModule(),
+        "json":UnavailableModule(), "dopant_fetch":UnavailableModule(), "process":UnavailableModule(),
     })
 
 def main():
     start=time.perf_counter()
     args=sys.argv[1:]
-    if not args:raise SystemExit("usage: python bootstrap/seed.py --target windows -o build/seed.exe src/*.qi")
-    if (ROOT/"qi.json").exists() or (ROOT/"src"/"qi.json").exists():
+    if not args:raise SystemExit("usage: python bootstrap/seed.py --target windows -o build/seed.exe src/*.dp")
+    if (ROOT/"dopant.json").exists() or (ROOT/"src"/"dopant.json").exists():
         raise SystemExit("bootstrap does not support dependency manifests")
-    paths=[p for p in (ROOT/"src").glob("*.qi")
+    paths=[p for p in (ROOT/"src").glob("*.dp")
            if not (p.stem.endswith("_test") or p.stem.endswith("_test_windows") or p.stem.endswith("_test_linux"))]
     # Fixed source order is only for the Python namespace; native compiler
     # uses the exact argv source list supplied by the caller.
@@ -466,7 +466,7 @@ def main():
     output.write_text(generated,encoding="utf8")
     env=environment([str(ROOT/"build"/"seed.py"),*args])
     exec(compile(generated,str(output),"exec"),env)
-    print(f"translated {len(paths)} live Qi modules in {time.perf_counter()-start:.3f}s",flush=True)
+    print(f"translated {len(paths)} live Dopant modules in {time.perf_counter()-start:.3f}s",flush=True)
     env["main"]()
     print(f"Python seed finished in {time.perf_counter()-start:.3f}s",flush=True)
 if __name__=="__main__":main()

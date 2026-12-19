@@ -64,8 +64,8 @@ class BatchProtocolTests(unittest.TestCase):
         self.addCleanup(self.work.cleanup)
         self.folder = Path(self.work.name)
         self.cases = [
-            ("alpha", self.folder / "alpha.qi", b"ALPHA_OK"),
-            ("beta", self.folder / "beta.qi", b"BETA_OK"),
+            ("alpha", self.folder / "alpha.dp", b"ALPHA_OK"),
+            ("beta", self.folder / "beta.dp", b"BETA_OK"),
         ]
 
     def checked(self, *args):

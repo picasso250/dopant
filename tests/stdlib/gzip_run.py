@@ -11,7 +11,7 @@ import tempfile
 import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -82,7 +82,7 @@ def main():
         for target in ("windows","linux"):
             exe=folder/("gzip.exe" if target=="windows" else "gzip")
             r=subprocess.run([str(compiler),"build","--target",target,"-o",str(exe),
-                              str(Path(__file__).with_name("gzip_cli.qi"))],cwd=ROOT,capture_output=True,timeout=60)
+                              str(Path(__file__).with_name("gzip_cli.dp"))],cwd=ROOT,capture_output=True,timeout=60)
             assert r.returncode==0,(r.stdout,r.stderr)
             if target==host:
                 native=exe

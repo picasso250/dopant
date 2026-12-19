@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-QI = ROOT / "build" / ("qi.exe" if os.name == "nt" else "qi")
+QI = ROOT / "build" / ("dopant.exe" if os.name == "nt" else "dopant")
 HOST = "windows" if os.name == "nt" else "linux"
 
 def call(*args):
@@ -25,9 +25,9 @@ def vm_test(work, units, guest):
     spec.loader.exec_module(vm)
     qemu, kernel = vm.qemu_path(None), vm.kernel_path(None)
     token = secrets.token_hex(8)
-    init_src = work / "init.qi"
+    init_src = work / "init.dp"
     # Execute the parser/config unit tests before the integration test.
-    src = (ROOT / "tests/linux_vm/init.qi").read_text(encoding="utf8")
+    src = (ROOT / "tests/linux_vm/init.dp").read_text(encoding="utf8")
     launch = "os.run_unchecked"
     old = f'let status = {launch}("/test")'
     assert old in src
@@ -66,7 +66,7 @@ def main():
         out = call("test", "std/net")
         assert (b"2 passed, 0 failed" if HOST == "windows" else b"4 passed, 0 failed") in out, out
         # Test TCP together with resolution through ordinary imported package.
-        source = work / "integration.qi"
+        source = work / "integration.dp"
         source.write_text("""import "std/net"
 fun main(): void {
     let l = net.listen("127.0.0.1", 0) ?? panic("listen")
@@ -89,7 +89,7 @@ fun main(): void {
         units = work / "units"
         guest = work / "guest"
         call("test", "--target", "linux", "--emit-only", "-o", units, "std/net")
-        call("build", "--target", "linux", "-o", guest, ROOT/"tests/dns/guest.qi")
+        call("build", "--target", "linux", "-o", guest, ROOT/"tests/dns/guest.dp")
         if HOST == "linux":
             exe = work/"units.exe"
             call("test", "--target", "windows", "--emit-only", "-o", exe, "std/net")

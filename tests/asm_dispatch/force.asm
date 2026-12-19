@@ -1,7 +1,7 @@
 force_caps:
-    mov [_qi_cpu_features], rcx
+    mov [_dp_cpu_features], rcx
     ret
 
 read_caps:
-    mov rax, [_qi_cpu_features]
+    mov rax, [_dp_cpu_features]
     ret

@@ -11,7 +11,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-COMPILER = Path(os.environ.get('QI_TEST_COMPILER', ROOT / 'build' / 'qi.exe')).resolve()
+COMPILER = Path(os.environ.get('DOPANT_TEST_COMPILER', ROOT / 'build' / 'dopant.exe')).resolve()
 HOST = 'linux' if sys.platform.startswith('linux') else 'windows'
 
 
@@ -23,7 +23,7 @@ def qi(*args: str, ok: bool = True) -> subprocess.CompletedProcess:
 
 
 def run_case(work: Path, name: str, body: str, error: str, line: int) -> None:
-    source = work / (name + '.qi')
+    source = work / (name + '.dp')
     source.write_text(body, encoding='utf8')
     qi('check', source)
     target = work / (name + ('.exe' if HOST == 'windows' else ''))
@@ -36,7 +36,7 @@ def run_case(work: Path, name: str, body: str, error: str, line: int) -> None:
 
 def error_case(work: Path, name: str, source_text: str, code: str, message: str,
                line: int | None = None) -> None:
-    source = work / (name + '.qi')
+    source = work / (name + '.dp')
     source.write_text(source_text, encoding='utf8')
     out = qi('check', '--error-format=json', source, ok=False)
     diags = json.loads(out.stdout)
@@ -47,7 +47,7 @@ def error_case(work: Path, name: str, source_text: str, code: str, message: str,
 
 
 def main() -> None:
-    source = HERE / 'smoke.qi'
+    source = HERE / 'smoke.dp'
     for target in ('windows', 'linux'):
         qi('check', '--target', target, source)
         with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='m10-smoke-') as folder:
@@ -62,13 +62,13 @@ def main() -> None:
 
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='m10-fail-') as folder:
         work = Path(folder)
-        run_case(work, 'divzero', (HERE/'divzero.qi').read_text('utf8'),
+        run_case(work, 'divzero', (HERE/'divzero.dp').read_text('utf8'),
                  'RUNTIME ERROR: integer division by zero', 4)
-        run_case(work, 'overflow', (HERE/'overflow.qi').read_text('utf8'),
+        run_case(work, 'overflow', (HERE/'overflow.dp').read_text('utf8'),
                  'RUNTIME ERROR: integer division overflow', 4)
-        run_case(work, 'oob', (HERE/'oob.qi').read_text('utf8'),
+        run_case(work, 'oob', (HERE/'oob.dp').read_text('utf8'),
                  'RUNTIME ERROR: list index out of bounds', 3)
-        run_case(work, 'u8_divzero', (HERE/'u8_divzero.qi').read_text('utf8'),
+        run_case(work, 'u8_divzero', (HERE/'u8_divzero.dp').read_text('utf8'),
                  'RUNTIME ERROR: integer division by zero', 4)
         run_case(work, 'modzero', 'fun main(): void {\n    let a = 8\n    let b = 0\n    println(str(a % b))\n}\n',
                  'RUNTIME ERROR: integer division by zero', 4)
@@ -96,7 +96,7 @@ def main() -> None:
                    'E0121', "expected '}'", 1)
         # An unclosed function should not suppress diagnostics in later funcs.
         error_src = 'fun a(): void {\nlet x = 1\nfun b(): void {\nlet y = never_defined\n}\n'
-        path = work / 'recovery.qi'
+        path = work / 'recovery.dp'
         path.write_text(error_src, encoding='utf8')
         out = qi('check', '--error-format=json', path, ok=False)
         ds = json.loads(out.stdout)

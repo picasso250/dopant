@@ -22,9 +22,9 @@ HERE = Path(__file__).resolve().parent
 MANIFEST = HERE / 'cases.json'
 BASELINE = HERE / 'baseline.json'
 LATEST = ROOT / 'build' / 'metrics' / 'latest.json'
-QI = ROOT / 'build' / ('qi' if sys.platform.startswith('linux') else 'qi.exe')
-LANGS = ('qi', 'go', 'rust')
-EXT = {'qi': 'qi.qi', 'go': 'go.go', 'rust': 'rust.rs'}
+QI = ROOT / 'build' / ('dopant' if sys.platform.startswith('linux') else 'dopant.exe')
+LANGS = ('dopant', 'go', 'rust')
+EXT = {'dopant': 'dopant.dp', 'go': 'go.go', 'rust': 'rust.rs'}
 ENCODING = 'cl100k_base'  # Stable, published BPE vocabulary; not model-dependent.
 
 
@@ -56,7 +56,7 @@ def compile_program(case: str, lang: str, output: Path) -> None:
     src = program_source(case, lang)
     if not src.is_file():
         raise ValidationError(f'missing source: {src}')
-    if lang == 'qi':
+    if lang == 'dopant':
         cmd = [str(QI), 'build', '-o', str(output), str(src)]
     elif lang == 'go':
         cmd = ['go', 'build', '-o', str(output), str(src)]
@@ -119,7 +119,7 @@ def validate(manifest: dict, langs: tuple[str, ...], count_tokens) -> tuple[list
 def diagnostic_cost(count_tokens) -> dict:
     # Program intentionally contains a missing required field; do not use the
     # human-readable diagnostic text as the source of diagnostic code truth.
-    src = HERE / 'missing_field.qi'
+    src = HERE / 'missing_field.dp'
     p = invoke([str(QI), 'check', '--error-format=json', str(src)])
     if p.returncode == 0:
         raise ValidationError('missing-field fixture unexpectedly compiled')
@@ -135,8 +135,8 @@ def diagnostic_cost(count_tokens) -> dict:
 
 def make_report(records: list[dict], verified: int, count_tokens, version: str) -> dict:
     totals = {lang: sum(it['languages'][lang]['tokens'] for it in records) for lang in LANGS}
-    qi_over_go = [it['languages']['qi']['tokens'] / it['languages']['go']['tokens'] for it in records]
-    qi_over_rust = [it['languages']['qi']['tokens'] / it['languages']['rust']['tokens'] for it in records]
+    dopant_over_go = [it['languages']['dopant']['tokens'] / it['languages']['go']['tokens'] for it in records]
+    dopant_over_rust = [it['languages']['dopant']['tokens'] / it['languages']['rust']['tokens'] for it in records]
     return {
         'schema': 1,
         'tokenizer': {'name': ENCODING, 'library': f'tiktoken {version}'},
@@ -145,10 +145,10 @@ def make_report(records: list[dict], verified: int, count_tokens, version: str) 
         'cases': records,
         'aggregate': {
             'source_tokens': totals,
-            'qi_vs_go_ratio': round(totals['qi'] / totals['go'], 4),
-            'qi_vs_rust_ratio': round(totals['qi'] / totals['rust'], 4),
-            'per_task_geomean_qi_go': round(statistics.geometric_mean(qi_over_go), 4),
-            'per_task_geomean_qi_rust': round(statistics.geometric_mean(qi_over_rust), 4),
+            'dopant_vs_go_ratio': round(totals['dopant'] / totals['go'], 4),
+            'dopant_vs_rust_ratio': round(totals['dopant'] / totals['rust'], 4),
+            'per_task_geomean_dopant_go': round(statistics.geometric_mean(dopant_over_go), 4),
+            'per_task_geomean_dopant_rust': round(statistics.geometric_mean(dopant_over_rust), 4),
         },
         'context': {
             'ai_spec_tokens': count_tokens((ROOT / 'docs' / 'AI_SPEC.md').read_text('utf8')),
@@ -174,11 +174,11 @@ def compare_baseline(report: dict, *, max_growth: float | None) -> None:
         raise ValidationError('baseline encoding mismatch')
     over = []
     for item in report['cases']:
-        old = baseline['cases'].get(item['id'], {}).get('qi')
+        old = baseline['cases'].get(item['id'], {}).get('dopant')
         if old is None:
             print(f'  NEW task {item["id"]}; no previous measurement')
             continue
-        now = item['languages']['qi']['tokens']
+        now = item['languages']['dopant']['tokens']
         delta = 100 * (now - old) / old
         print(f'  Qi change since baseline {item["id"]:<12}: {old:>4} -> {now:>4} ({delta:+.1f}%)')
         if max_growth is not None and now > old * (1 + max_growth):
@@ -189,18 +189,18 @@ def compare_baseline(report: dict, *, max_growth: float | None) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--qi-only', action='store_true', help='Verify Qi cases without Rust/Go/tokenizer')
+    parser.add_argument('--dopant-only', action='store_true', help='Verify Qi cases without Rust/Go/tokenizer')
     parser.add_argument('--write-baseline', action='store_true', help='Explicitly replace checked-in token baseline after all 3 languages pass')
-    parser.add_argument('--max-qi-growth', type=float, default=None,
+    parser.add_argument('--max-dopant-growth', type=float, default=None,
                         help='Optional per-task token growth gate, as fraction, e.g. 0.15')
     args = parser.parse_args()
-    if args.qi_only and (args.write_baseline or args.max_qi_growth is not None):
-        parser.error('--qi-only cannot create or compare cross-language baselines')
+    if args.dopant_only and (args.write_baseline or args.max_dopant_growth is not None):
+        parser.error('--dopant-only cannot create or compare cross-language baselines')
     if not QI.is_file():
         raise ValidationError('Qi compiler missing; run python build.py first')
     manifest = json.loads(MANIFEST.read_text('utf8'))
-    langs = ('qi',) if args.qi_only else LANGS
-    if args.qi_only:
+    langs = ('dopant',) if args.dopant_only else LANGS
+    if args.dopant_only:
         encode = None
         version = 'not requested'
     else:
@@ -216,7 +216,7 @@ def main() -> int:
         version = getattr(tiktoken, '__version__', 'unknown')
     records, checked = validate(manifest, langs, encode)
     print(f'PASS behavior: {checked} verified executions', flush=True)
-    if args.qi_only:
+    if args.dopant_only:
         return 0
     report = make_report(records, checked, encode, version)
     print('\nTask             Qi    Go  Rust  Qi/Go  Qi/Rust')
@@ -226,8 +226,8 @@ def main() -> int:
         print(f'{case["id"]:<15} {q:>4} {g:>5} {r:>5} {q/g:>6.2f} {q/r:>8.2f}')
     agg = report['aggregate']
     t = agg['source_tokens']
-    print(f'TOTAL           {t["qi"]:>4} {t["go"]:>5} {t["rust"]:>5} {agg["qi_vs_go_ratio"]:>6.2f} {agg["qi_vs_rust_ratio"]:>8.2f}')
-    print(f'Per-task geometric mean Qi/Go={agg["per_task_geomean_qi_go"]:.2f}, Qi/Rust={agg["per_task_geomean_qi_rust"]:.2f}')
+    print(f'TOTAL           {t["qi"]:>4} {t["go"]:>5} {t["rust"]:>5} {agg["dopant_vs_go_ratio"]:>6.2f} {agg["dopant_vs_rust_ratio"]:>8.2f}')
+    print(f'Per-task geometric mean Qi/Go={agg["per_task_geomean_dopant_go"]:.2f}, Qi/Rust={agg["per_task_geomean_dopant_rust"]:.2f}')
     cx = report['context']
     print(f'Context: AI_SPEC={cx["ai_spec_tokens"]} tokens; E0204 JSON diagnostic={cx["diagnostic"]["tokens"]} tokens, {cx["diagnostic"]["bytes"]} bytes')
     print('Scope: source tokens, NOT total agent cost; verified behavior before counting. Smaller is better.')
@@ -238,7 +238,7 @@ def main() -> int:
         BASELINE.write_text(json.dumps(baseline_view(report), ensure_ascii=False, indent=2) + '\n', 'utf8')
         print(f'Updated baseline: {BASELINE.relative_to(ROOT)}')
     else:
-        compare_baseline(report, max_growth=args.max_qi_growth)
+        compare_baseline(report, max_growth=args.max_dopant_growth)
     return 0
 
 

@@ -9,7 +9,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-QI = ROOT / 'build' / 'qi.exe'
+QI = ROOT / 'build' / 'dopant.exe'
 SOURCE = HERE / 'vector_add.sass'
 
 

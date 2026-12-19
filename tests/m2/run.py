@@ -13,7 +13,7 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parents[1]
 ROOT = TESTS.parent
 sys.path.insert(0, str(TESTS))
-import qi_runner
+import dopant_runner
 
 
 M2_FULL_PROGRAM = """type Point {
@@ -316,7 +316,7 @@ def run_qi(compiler: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess
 
 
 def main() -> int:
-    compiler = qi_runner.compiler_path()
+    compiler = dopant_runner.compiler_path()
     is_linux = sys.platform.startswith("linux")
     cross_target = "windows" if is_linux else "linux"
     cross_magic = b"MZ" if is_linux else b"\x7fELF"
@@ -324,28 +324,28 @@ def main() -> int:
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
 
-        # 1. Full M2 program passes `qi check`, `qi test`, `qi build`, and cross-compile
-        (work / "m2_app.qi").write_text(M2_FULL_PROGRAM, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "m2_app.qi")
+        # 1. Full M2 program passes `dopant check`, `dopant test`, `dopant build`, and cross-compile
+        (work / "m2_app.dp").write_text(M2_FULL_PROGRAM, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "m2_app.dp")
         if res.returncode != 0 or res.stdout.strip() != "OK":
-            print(f"  FAIL  m2_app.qi failed default qi check:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  m2_app.dp failed default dopant check:\n{res.stdout}\n{res.stderr}")
             return 1
-        res = run_qi(compiler, work, "check", "--error-format=json", "m2_app.qi")
+        res = run_qi(compiler, work, "check", "--error-format=json", "m2_app.dp")
         if res.returncode != 0 or json.loads(res.stdout) != []:
-            print(f"  FAIL  m2_app.qi failed qi check json:\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  m2_app.dp failed dopant check json:\n{res.stdout}\n{res.stderr}")
             return 1
-        print("  PASS  m2_app.qi passed qi check (OK) and --error-format=json ([]) cleanly")
+        print("  PASS  m2_app.dp passed dopant check (OK) and --error-format=json ([]) cleanly")
 
-        res = run_qi(compiler, work, "test", "m2_app.qi")
+        res = run_qi(compiler, work, "test", "m2_app.dp")
         if res.returncode != 0 or "6 passed, 0 failed" not in res.stdout:
-            print(f"  FAIL  m2_app.qi failed qi test (rc={res.returncode}):\n{res.stdout}\n{res.stderr}")
+            print(f"  FAIL  m2_app.dp failed dopant test (rc={res.returncode}):\n{res.stdout}\n{res.stderr}")
             return 1
-        print("  PASS  qi test executed all 6 M2 feature tests natively")
+        print("  PASS  dopant test executed all 6 M2 feature tests natively")
 
         exe_out = work / ("m2_app" if is_linux else "m2_app.exe")
-        res = run_qi(compiler, work, "build", "-o", str(exe_out), "m2_app.qi")
+        res = run_qi(compiler, work, "build", "-o", str(exe_out), "m2_app.dp")
         if res.returncode != 0 or not exe_out.is_file():
-            print(f"  FAIL  m2_app.qi failed qi build:\n{res.stdout}")
+            print(f"  FAIL  m2_app.dp failed dopant build:\n{res.stdout}")
             return 1
         run_app = subprocess.run([str(exe_out)], cwd=work, capture_output=True, text=True, timeout=5)
         if run_app.returncode != 0 or run_app.stdout.strip() != "42":
@@ -353,7 +353,7 @@ def main() -> int:
             return 1
 
         cross_out = work / "m2_cross"
-        res = run_qi(compiler, work, "build", "--target", cross_target, "-o", str(cross_out), "m2_app.qi")
+        res = run_qi(compiler, work, "build", "--target", cross_target, "-o", str(cross_out), "m2_app.dp")
         if res.returncode != 0 or not cross_out.read_bytes().startswith(cross_magic):
             print(f"  FAIL  m2_app cross-compile ({cross_target}) failed:\n{res.stdout}")
             return 1
@@ -361,10 +361,10 @@ def main() -> int:
 
         # 2. M2 error diagnostics: missing field, unknown field, method/field clash,
         #    untyped none, non-exhaustive match, duplicate arm, ? outside result, ? error mismatch
-        (work / "m2_err.qi").write_text(M2_ERRORS_SRC, encoding="utf-8", newline="\n")
-        res = run_qi(compiler, work, "check", "--error-format=json", "m2_err.qi")
+        (work / "m2_err.dp").write_text(M2_ERRORS_SRC, encoding="utf-8", newline="\n")
+        res = run_qi(compiler, work, "check", "--error-format=json", "m2_err.dp")
         if res.returncode == 0:
-            print("  FAIL  m2_err.qi unexpectedly passed qi check")
+            print("  FAIL  m2_err.dp unexpectedly passed dopant check")
             return 1
         diags = json.loads(res.stdout)
         codes = [d["code"] for d in diags]
@@ -382,15 +382,15 @@ def main() -> int:
         print("  PASS  M2 diagnostics caught all 8 exact errors in one pass with missing-variant details")
 
         # 3. Default text diagnostics show source line, at: slice, def: context, and rich payload variant shapes
-        res_txt = run_qi(compiler, work, "check", "m2_err.qi")
+        res_txt = run_qi(compiler, work, "check", "m2_err.dp")
         if res_txt.returncode == 0:
-            print("  FAIL  m2_err.qi unexpectedly passed default qi check")
+            print("  FAIL  m2_err.dp unexpectedly passed default dopant check")
             return 1
         for needle in [
-            "def: type Item { label: str, value: i64 } (m2_err.qi:1)",
-            "def: enum Color { Red, Green, Blue } (m2_err.qi:6)",
-            "def: fun bad_struct_and_match(c: Color, o: option[i64]): i64 (m2_err.qi:16)",
-            "def: fun bad_err_mismatch(): option[i64] (m2_err.qi:33)",
+            "def: type Item { label: str, value: i64 } (m2_err.dp:1)",
+            "def: enum Color { Red, Green, Blue } (m2_err.dp:6)",
+            "def: fun bad_struct_and_match(c: Color, o: option[i64]): i64 (m2_err.dp:16)",
+            "def: fun bad_err_mismatch(): option[i64] (m2_err.dp:33)",
             "17 |     let a = Item { value: 10 }",
             "at: Item",
             "at: none",
@@ -411,15 +411,15 @@ fun explain(e: CalcErr): str {
     }
 }
 """
-        (work / "rich_enum.qi").write_text(rich_enum_src, encoding="utf-8", newline="\n")
-        res_rich = run_qi(compiler, work, "check", "rich_enum.qi")
+        (work / "rich_enum.dp").write_text(rich_enum_src, encoding="utf-8", newline="\n")
+        res_rich = run_qi(compiler, work, "check", "rich_enum.dp")
         if res_rich.returncode == 0:
-            print("  FAIL  rich_enum.qi unexpectedly passed qi check")
+            print("  FAIL  rich_enum.dp unexpectedly passed dopant check")
             return 1
         for needle in [
             "CalcErr.Negative(i64)",
             "CalcErr.Range { lo: i64, hi: i64 }",
-            "def: enum CalcErr { DivZero, Negative(i64), Range { lo: i64, hi: i64 } } (rich_enum.qi:1)",
+            "def: enum CalcErr { DivZero, Negative(i64), Range { lo: i64, hi: i64 } } (rich_enum.dp:1)",
         ]:
             if needle not in res_rich.stdout:
                 print(f"  FAIL  rich enum text diagnostic missing {needle!r}:\n{res_rich.stdout}")
@@ -428,7 +428,7 @@ fun explain(e: CalcErr): str {
 
         # Alternative patterns share one body, retain nominal typing, and count
         # as individual covered variants. Exercise both enum representations.
-        (work / "grouped.qi").write_text("""import "./palette"
+        (work / "grouped.dp").write_text("""import "./palette"
 enum Shade {
     Dark
     Light
@@ -482,22 +482,22 @@ fun main() {
     println("groups OK")
 }
 """, encoding="utf8")
-        (work / "palette.qi").write_text("pub enum Pigment {\n    A\n    B\n    C\n}\n", encoding="utf8")
+        (work / "palette.dp").write_text("pub enum Pigment {\n    A\n    B\n    C\n}\n", encoding="utf8")
         grouped = work / ("grouped" if is_linux else "grouped.exe")
-        res = run_qi(compiler, work, "build", "-o", str(grouped), "grouped.qi")
+        res = run_qi(compiler, work, "build", "-o", str(grouped), "grouped.dp")
         assert res.returncode == 0, res.stdout
         p = subprocess.run([str(grouped)], cwd=work, capture_output=True, text=True, timeout=5)
         assert p.returncode == 0 and p.stdout.strip() == "groups OK", p
         legacy = work / ("grouped-legacy" if is_linux else "grouped-legacy.exe")
-        res = run_qi(compiler, work, "build", "--legacy-asm", "-o", str(legacy), "grouped.qi")
+        res = run_qi(compiler, work, "build", "--legacy-asm", "-o", str(legacy), "grouped.dp")
         assert res.returncode == 0 and legacy.read_bytes() == grouped.read_bytes(), res.stdout
-        res = run_qi(compiler, work, "build", "--target", cross_target, "-o", "grouped-cross", "grouped.qi")
+        res = run_qi(compiler, work, "build", "--target", cross_target, "-o", "grouped-cross", "grouped.dp")
         assert res.returncode == 0 and (work/"grouped-cross").read_bytes().startswith(cross_magic), res.stdout
-        res = run_qi(compiler, work, "fmt", "grouped.qi")
+        res = run_qi(compiler, work, "fmt", "grouped.dp")
         assert res.returncode == 0, res.stdout
-        res = run_qi(compiler, work, "fmt", "--check", "grouped.qi")
+        res = run_qi(compiler, work, "fmt", "--check", "grouped.dp")
         assert res.returncode == 0, res.stdout
-        res = run_qi(compiler, work, "build", "-o", str(grouped), "grouped.qi")
+        res = run_qi(compiler, work, "build", "-o", str(grouped), "grouped.dp")
         assert res.returncode == 0, res.stdout
         p = subprocess.run([str(grouped)], cwd=work, capture_output=True, text=True, timeout=5)
         assert p.returncode == 0 and p.stdout.strip() == "groups OK", p
@@ -515,11 +515,11 @@ fun main() {
             ("_ | E.A => 1", "E0119", "pattern alternatives"),
         )
         for arms, code, message in negative:
-            (work / "negative_group.qi").write_text(header + "fun classify(v: E): i64 { ret match v {\n" + arms + "\n} }\n", encoding="utf8")
-            res = run_qi(compiler, work, "check", "--error-format=json", "negative_group.qi")
+            (work / "negative_group.dp").write_text(header + "fun classify(v: E): i64 { ret match v {\n" + arms + "\n} }\n", encoding="utf8")
+            res = run_qi(compiler, work, "check", "--error-format=json", "negative_group.dp")
             assert res.returncode != 0 and any(d["code"] == code and message in d["message"] for d in json.loads(res.stdout)), (arms, res.stdout)
-        (work / "selective_group.qi").write_text(header + "fun fail(): !i64 { err E.A }\nfun probe(): !i64 { ret fail()? { E.A | E.B => 1 } }\n", encoding="utf8")
-        res = run_qi(compiler, work, "check", "selective_group.qi")
+        (work / "selective_group.dp").write_text(header + "fun fail(): !i64 { err E.A }\nfun probe(): !i64 { ret fail()? { E.A | E.B => 1 } }\n", encoding="utf8")
+        res = run_qi(compiler, work, "check", "selective_group.dp")
         assert res.returncode != 0 and "pattern alternatives" in res.stdout, res.stdout
         print("  PASS grouped unit patterns: scalar/mixed, qualified, generic, once-only, legacy/structured, cross-build, formatter and 11 negative cases")
 
@@ -533,8 +533,8 @@ fun main() {
             ("E", "E.B(some(v))"),
             ("E", "E.C { item: some(v) }"),
         ]:
-            (work / "nested_pattern.qi").write_text(nested_header + f"fun probe(v: {typ}): i64 {{ ret match v {{\n    {pat} => 1\n    _ => 0\n}} }}\n", encoding="utf8")
-            res = run_qi(compiler, work, "check", "--error-format=json", "nested_pattern.qi")
+            (work / "nested_pattern.dp").write_text(nested_header + f"fun probe(v: {typ}): i64 {{ ret match v {{\n    {pat} => 1\n    _ => 0\n}} }}\n", encoding="utf8")
+            res = run_qi(compiler, work, "check", "--error-format=json", "nested_pattern.dp")
             assert res.returncode != 0, pat
             errors = json.loads(res.stdout)
             assert any(d["code"] == "E0119" and "nested patterns are not supported" in d["message"] and "compare or match" in d["hint"] for d in errors), (pat, errors)

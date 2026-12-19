@@ -16,12 +16,12 @@ The command prints a unique directory under `build/agent-bench/runs/`.
 For each independent trial, start a **new agent conversation with no Qi
 history**, restrict its filesystem tools to that directory, and provide **only**
 `TASK.md` and `AI_SPEC.md` there. The hidden test vectors and reference solutions
-are *not copied into the workspace*. The agent must write `main.qi` there.
+are *not copied into the workspace*. The agent must write `main.dp` there.
 No previously generated solution, supplementary docs, or prior model memory.
 
 To compare a fixed old spec with a new one, prepare separate workspaces with
 `--spec path/to/pinned-spec.md` and use the corresponding compiled Qi binary
-when grading (`--compiler path/to/qi.exe`). Keep the task text, model/version,
+when grading (`--compiler path/to/dopant.exe`). Keep the task text, model/version,
 budget, agent tools, and hardware fixed; alternate the trial order and
 repeat the tasks multiple times.
 

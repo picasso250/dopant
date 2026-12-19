@@ -17,7 +17,7 @@ import sys
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = ROOT / 'build' / ('qi.exe' if sys.platform == 'win32' else 'qi')
+COMPILER = ROOT / 'build' / ('dopant.exe' if sys.platform == 'win32' else 'dopant')
 OUTPUT = ROOT / 'build/metrics/compile-perf.json'
 sys.path.insert(0, str(ROOT))
 from build import STAGE2_SOURCES  # keep measured sources in sync with bootstrap
@@ -73,7 +73,7 @@ def main() -> None:
     # ../std discovery path therefore differs from the installed compiler.
     # Keep the input check meaningful by passing the real standard-library root.
     result = subprocess.run([str(exe), 'check', '--std-root', str(ROOT / 'std'),
-                             'tests/metrics/cases/even_sum/qi.qi'],
+                             'tests/metrics/cases/even_sum/dopant.dp'],
                             cwd=ROOT, capture_output=True, timeout=15)
     if result.returncode or result.stdout.strip() != b'OK':
         detail = (result.stdout + result.stderr).decode('utf8', errors='replace')[:700]

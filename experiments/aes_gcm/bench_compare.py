@@ -13,7 +13,7 @@ base=root/'build'/'aes-gcm-bench'
 base.mkdir(exist_ok=True)
 qi=root/'build'/'aes_gcm_bench.exe'
 go=root/'build'/'aes_gcm_go_bench.exe'
-subprocess.run([str(root/'build/qi.exe'),'build','-o',str(qi),str(root/'experiments/aes_gcm/bench')],cwd=root,check=True,capture_output=True,text=True)
+subprocess.run([str(root/'build/dopant.exe'),'build','-o',str(qi),str(root/'experiments/aes_gcm/bench')],cwd=root,check=True,capture_output=True,text=True)
 subprocess.run(['go','build','-o',str(go),str(root/'experiments/aes_gcm/go_bench.go')],cwd=root,check=True,capture_output=True,text=True)
 
 def trial(exe, source, reps):

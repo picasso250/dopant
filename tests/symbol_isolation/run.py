@@ -7,7 +7,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HOST = "windows" if os.name == "nt" else "linux"
-QI = Path(os.environ.get("QI_TEST_COMPILER", ROOT / "build" / ("qi.exe" if HOST == "windows" else "qi")))
+QI = Path(os.environ.get("DOPANT_TEST_COMPILER", ROOT / "build" / ("dopant.exe" if HOST == "windows" else "dopant")))
 
 def put(p, source):
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -25,7 +25,7 @@ def run(*args, error=None):
 def main():
     with tempfile.TemporaryDirectory(prefix="qi-symbols-",ignore_cleanup_errors=True) as td:
         root=Path(td)
-        main_src=put(root/"main.qi",'''import "native"
+        main_src=put(root/"main.dp",'''import "native"
 import "other"
 fun _rt_print(): i64 { ret 1 }
 fun _rt_alloc(): i64 { ret 2 }
@@ -53,9 +53,9 @@ fun main(): void {
     println("SYMBOLS_OK")
 }
 ''')
-        put(root/"native.qi",'pub asm "./native.asm" fun same(): i64\n')
+        put(root/"native.dp",'pub asm "./native.asm" fun same(): i64\n')
         put(root/"native.asm","same:\n    mov eax, 42\n    ret\n")
-        put(root/"other.qi","pub fun same(): i64 { ret 9 }\n")
+        put(root/"other.dp","pub fun same(): i64 { ret 9 }\n")
         for target in ("windows","linux"):
             exe=root/("symbols.exe" if target=="windows" else "symbols")
             asm=root/"symbols.asm"
@@ -64,15 +64,15 @@ fun main(): void {
             run("build","--target",target,"--asm",asm,"-o",exe,main_src)
             assert code==exe.read_bytes(),target
             text=asm.read_text(encoding="utf8")
-            assert "$qi$rax:" in text and "$qi$_start:" in text and "$qi$_rt_print:" in text
-            assert "same:" in text and "$qi$same:" in text
+            assert "$dp$rax:" in text and "$dp$_start:" in text and "$dp$_rt_print:" in text
+            assert "same:" in text and "$dp$same:" in text
             assert "$m$A__B$C:" in text and "$m$A$B__C:" in text
             if target==HOST:
                 p=subprocess.run([str(exe)],capture_output=True,timeout=10)
                 assert (p.returncode,p.stdout)==(0,b"SYMBOLS_OK\n"),p
-        # Same DLL export and Qi function names, in distinct source modules.
-        foreign=put(root/"foreign.qi",'pub extern "kernel32.dll" fun GetCurrentProcessId(): i64\n')
-        win=put(root/"win.qi",'''import "foreign"
+        # Same DLL export and Dopant function names, in distinct source modules.
+        foreign=put(root/"foreign.dp",'pub extern "kernel32.dll" fun GetCurrentProcessId(): i64\n')
+        win=put(root/"win.dp",'''import "foreign"
 fun GetCurrentProcessId(): i64 { ret 42 }
 fun main(): void {
     assert(GetCurrentProcessId() == 42)
@@ -87,7 +87,7 @@ fun main(): void {
             assert (p.returncode,p.stdout)==(0,b"DLL_OK\n"),p
         # An unsafe assembly label that collides with an external must fail,
         # regardless of which directive the assembler encounters first.
-        bad=put(root/"bad.qi",'asm "./bad.asm" fun probe(): i64\nfun main(): void { println(str(probe())) }\n')
+        bad=put(root/"bad.dp",'asm "./bad.asm" fun probe(): i64\nfun main(): void { println(str(probe())) }\n')
         for asm in ("extern clash\nclash:\n    ret\n", "clash:\n    ret\nextern clash\n"):
             put(root/"bad.asm",asm+"probe:\n    ret\n")
             run("check",bad,error="symbol is both external and defined: clash")

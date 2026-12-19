@@ -11,7 +11,7 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = ROOT / "build" / ("qi.exe" if os.name == "nt" else "qi")
+COMPILER = ROOT / "build" / ("dopant.exe" if os.name == "nt" else "dopant")
 TARGET = "windows" if os.name == "nt" else "linux"
 
 
@@ -45,8 +45,8 @@ def main() -> None:
         work = Path(temporary)
         for target in ("windows", "linux"):
             suffix = ".exe" if target == "windows" else ""
-            build(target, ROOT / "examples" / "guarded_run.qi", work / ("guard-" + target + suffix))
-            build(target, ROOT / "tests" / "process" / "child.qi", work / ("child-" + target + suffix))
+            build(target, ROOT / "examples" / "guarded_run.dp", work / ("guard-" + target + suffix))
+            build(target, ROOT / "tests" / "process" / "child.dp", work / ("child-" + target + suffix))
         suffix = ".exe" if TARGET == "windows" else ""
         runner = work / ("guard-" + TARGET + suffix)
         child = work / ("child-" + TARGET + suffix)

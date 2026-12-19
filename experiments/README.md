@@ -17,7 +17,7 @@ These reports are indexed, not copied or revalidated. Paths are relative to the 
 | JSON R2 DS | `qi-json-bench-r2-ds/REPORT.md` | `262f1be29ce5baed5bc2a09e4d597af74da6fd862801e04cc97a0a6ee414f6a5` |
 | JSON R3 | `qi-json-bench-r3/REPORT.md` | `f622e6b5be0339375da72772c353076676a80c784e0df68e0340dbb71b5c0e73` |
 | Agent Search | `qi-agent-search/FRICTION_REPORT.md` | `061c4732a7cb25fc71f00672e342e8393f04b9693e68f5d4f2946cadc55ab4d1` |
-| Go stdlib port | `qi-lang-go-std-port/experiments/go_std_port/report.md` | `078d59ca01751183f2130c17992820a5875a530b6a7092206a39ae899e32d1a2` |
+| Go stdlib port | `dopant-go-std-port/experiments/go_std_port/report.md` | `078d59ca01751183f2130c17992820a5875a530b6a7092206a39ae899e32d1a2` |
 
 ## Compiler and runtime experiments
 
@@ -27,7 +27,7 @@ These reports are indexed, not copied or revalidated. Paths are relative to the 
 - [Error effects](error-effects/README.md)
 - [GPU SM89](gpu_sm89/README.md)
 - [Lazyguard ETW](lazyguard_etw/README.md)
-- [Win32 callbacks](qi_win32_callback/README.md)
+- [Win32 callbacks](dopant_win32_callback/README.md)
 - [SSD dashboard (retired; historical results)](ssd_dashboard/README.md)
 - [Direct Win32/GDI smoke test](gui_smoke/smoke.py)
 

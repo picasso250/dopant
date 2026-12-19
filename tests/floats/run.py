@@ -12,7 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 
 
 def exact_value(bits: int, fraction: int, bias: int) -> Fraction:
@@ -147,9 +147,9 @@ def main() -> None:
     ]
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
-        oracle = work / "oracle.qi"
+        oracle = work / "oracle.dp"
         oracle.write_text(oracle_program(), encoding="ascii")
-        for src, expected in [(oracle, b"oracle OK\n"), (HERE / "features.qi", b"native floats OK\n")]:
+        for src, expected in [(oracle, b"oracle OK\n"), (HERE / "features.dp", b"native floats OK\n")]:
             for target in ("windows", "linux"):
                 exe = work / (src.stem + (".exe" if target == "windows" else ".elf"))
                 run(qi, "build", "--target", target, "-o", exe, src)
@@ -157,7 +157,7 @@ def main() -> None:
                 if target == host:
                     assert run(exe) == expected
 
-        probe = work / "probe.qi"
+        probe = work / "probe.dp"
         for source, code in [(f"fun f(): void {{\n{body}\n}}", c) for body, c in diagnostics] + decls:
             probe.write_text(source + "\n", encoding="ascii")
             errors = json.loads(run(qi, "check", "--error-format=json", probe, code=1))
@@ -171,7 +171,7 @@ def main() -> None:
             run(qi, "build", "-o", exe, probe)
             trap_out = run(exe, code=1)
             assert trap_out.startswith(b"RUNTIME ERROR: float outside i64 range at "), trap_out
-            assert b"probe.qi:1:" in trap_out, trap_out
+            assert b"probe.dp:1:" in trap_out, trap_out
 
         probe.write_text('test "float" {\nlet x:f32=-01.2500E-03\n'
                          'for i in 0..2 {x+=2.0e+04}\n'
@@ -183,7 +183,7 @@ def main() -> None:
         run(qi, "test", probe)
     print("PASS native floats: both images, 156 exact rounding vectors, "
           f"150 format/parse roundtrips, unordered branches, "
-          f"{len(diagnostics)+len(decls)} diagnostics, five traps, fmt and qi test")
+          f"{len(diagnostics)+len(decls)} diagnostics, five traps, fmt and dopant test")
 
 
 if __name__ == "__main__":

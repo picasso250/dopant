@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
-COMPILER = Path(os.environ.get('QI_TEST_COMPILER', ROOT / 'build' / 'qi.exe')).resolve()
+COMPILER = Path(os.environ.get('DOPANT_TEST_COMPILER', ROOT / 'build' / 'dopant.exe')).resolve()
 HOST = 'linux' if sys.platform.startswith('linux') else 'windows'
 
 EXPECTED = """4
@@ -48,7 +48,7 @@ def qi(*args: str, ok: bool = True) -> subprocess.CompletedProcess:
 
 
 def error_case(work: Path, name: str, body: str, message: str) -> None:
-    source = work / (name + '.qi')
+    source = work / (name + '.dp')
     source.write_text(body, encoding='utf8')
     out = qi('check', '--error-format=json', source, ok=False)
     diags = json.loads(out.stdout)
@@ -90,7 +90,7 @@ def compact_immediate_oracle(work: Path) -> None:
               '    assert(w > 2147483647 && w == 4294967295)',
               '    assert((w & 0x80000000) == 2147483648)',
               '    println("QI_COMPACT_IMMEDIATE_OK")', '}']
-    src = work / 'compact.qi'
+    src = work / 'compact.dp'
     src.write_text(chr(10).join(lines) + chr(10), encoding='utf8')
     for target in ('windows', 'linux'):
         image = work / ('compact-' + target + ('.exe' if target == 'windows' else ''))
@@ -102,7 +102,7 @@ def compact_immediate_oracle(work: Path) -> None:
 
 
 def main() -> None:
-    source = HERE / 'bitops.qi'
+    source = HERE / 'bitops.dp'
     for target in ('windows', 'linux'):
         qi('check', '--target', target, source)
     with tempfile.TemporaryDirectory(dir=ROOT / 'build', prefix='bitops-') as folder:
@@ -121,7 +121,7 @@ def main() -> None:
         ):
             error_case(work, name, body, message)
 
-        messy = work / 'messy.qi'
+        messy = work / 'messy.dp'
         messy.write_text('fun main():void{\nlet a=1^2\nlet b=~ a\nlet c=a^ ~b\nprintln(str(c))\n}\n',
                          encoding='utf8')
         normalized = qi('fmt', '--stdout', str(messy)).stdout

@@ -9,8 +9,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-DEMO = ROOT / 'experiments' / 'qi_win32_callback'
-COMPILER = Path(os.environ.get('QI_TEST_COMPILER', str(ROOT / 'build' / ('qi.exe' if os.name == 'nt' else 'qi'))))
+DEMO = ROOT / 'experiments' / 'dopant_win32_callback'
+COMPILER = Path(os.environ.get('DOPANT_TEST_COMPILER', str(ROOT / 'build' / ('dopant.exe' if os.name == 'nt' else 'dopant'))))
 
 # Every case must produce a real compiler error rather than silently yielding
 # the address of a closure descriptor, builtin, main, or non-Win64-ABI function.
@@ -42,14 +42,14 @@ def check(*args: str, ok: int = 0, marker: bytes | None = None) -> None:
 
 def main() -> None:
     host = 'windows' if os.name == 'nt' else 'linux'
-    for rel in ('addr_probe.qi', 'enum_windows.qi', 'enum_locales.qi', 'wndproc.qi'):
+    for rel in ('addr_probe.dp', 'enum_windows.dp', 'enum_locales.dp', 'wndproc.dp'):
         check('fmt', '--check', str(DEMO / rel))
 
     with tempfile.TemporaryDirectory(prefix='qi-fnptr-', ignore_cleanup_errors=True) as name:
         temp = Path(name)
         # Raw function address works as a compile-time symbol reference on both
         # native image targets; no wrapper is executed at runtime.
-        src = DEMO / 'addr_probe.qi'
+        src = DEMO / 'addr_probe.dp'
         for target in ('windows', 'linux'):
             output = temp / ('fnaddr.exe' if target == 'windows' else 'fnaddr')
             check('build', '--target', target, '-o', str(output), str(src))
@@ -61,7 +61,7 @@ def main() -> None:
 
         for target in ('windows', 'linux'):
             output = temp / ('borrow.exe' if target == 'windows' else 'borrow')
-            check('build', '--target', target, '-o', str(output), str(Path(__file__).with_name('borrow.qi')))
+            check('build', '--target', target, '-o', str(output), str(Path(__file__).with_name('borrow.dp')))
             if target == host:
                 run = subprocess.run([str(output)], capture_output=True, timeout=10)
                 assert run.returncode == 0 and b'QI_FOREIGN_STRUCT_OK' in run.stdout, (run.returncode, run.stdout, run.stderr)
@@ -70,17 +70,17 @@ def main() -> None:
         # Foreign Win64 call back into Qi without using an interactive desktop.
         if os.name == 'nt':
             output = temp / 'locale_callback.exe'
-            check('build', '--target', 'windows', '-o', str(output), str(DEMO / 'enum_locales.qi'))
+            check('build', '--target', 'windows', '-o', str(output), str(DEMO / 'enum_locales.dp'))
             run = subprocess.run([str(output)], capture_output=True, timeout=10)
             assert run.returncode == 0, (run.returncode, run.stdout, run.stderr)
             assert b'QI_NATIVE_ABI_CALLBACK_OK' in run.stdout and b'QI_NATIVE_ABI_EXIT_OK' in run.stdout, run.stdout
-            print('PASS kernel32 EnumSystemLocalesEx synchronously calls real Qi function', flush=True)
+            print('PASS kernel32 EnumSystemLocalesEx synchronously calls real Dopant function', flush=True)
         else:
             print('SKIP Windows-specific callback execution on non-Windows host', flush=True)
 
         # Ordinary raw byte-buffer address can be placed in a Win64 structure,
         # but ptr(f) must not quietly accept function descriptors.
-        raw = temp / 'raw_ptr.qi'
+        raw = temp / 'raw_ptr.dp'
         raw.write_text("fun main(): void {\n    let s = \"ok\"\n    let p = ptr(s.data)\n    assert(p != 0)\n}\n", encoding="utf8")
         output = temp / ('raw_ptr.exe' if host == 'windows' else 'raw_ptr')
         check('build', '--target', host, '-o', str(output), str(raw))
@@ -88,7 +88,7 @@ def main() -> None:
         print('PASS raw data pointer cast is nonzero', flush=True)
 
         for label, source, expected in NEGATIVE:
-            path = temp / f'{label}.qi'
+            path = temp / f'{label}.dp'
             path.write_text(source.replace(chr(92) + "n", "\n").replace("; ", "\n    ") + "\n", encoding="utf8")
             result = subprocess.run([str(COMPILER), 'check', '--error-format=json', str(path)],
                                     cwd=ROOT, capture_output=True, text=True, timeout=15)

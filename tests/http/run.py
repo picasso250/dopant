@@ -13,8 +13,8 @@ from threading import Thread
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'examples' / 'http_server.qi'
-COMPILER = ROOT / 'build' / ('qi.exe' if os.name == 'nt' else 'qi')
+SOURCE = ROOT / 'examples' / 'http_server.dp'
+COMPILER = ROOT / 'build' / ('dopant.exe' if os.name == 'nt' else 'dopant')
 HOST = 'windows' if os.name == 'nt' else 'linux'
 
 
@@ -29,7 +29,7 @@ def post(body: bytes, headers: bytes = b'Content-Type: application/json\r\n') ->
 
 
 CASES = (
-    ('root', b'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n', 200, b'<h1>Hello from Qi HTTP/1.1</h1>\n', False),
+    ('root', b'GET / HTTP/1.1\r\nHost: localhost\r\n\r\n', 200, b'<h1>Hello from Dopant HTTP/1.1</h1>\n', False),
     ('health', b'GET /health HTTP/1.1\r\nHost: localhost\r\n\r\n', 200, b'OK\n', False),
     ('lowercase Host', b'GET /health HTTP/1.1\r\nhost: localhost\r\n\r\n', 200, b'OK\n', False),
     ('token punctuation', b'GET /health HTTP/1.1\r\nHost: localhost\r\nX_Trace: pass\r\n\r\n', 200, b'OK\n', False),

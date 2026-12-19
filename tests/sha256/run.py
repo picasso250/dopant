@@ -9,8 +9,8 @@ import tempfile
 import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-QI = pathlib.Path(os.environ.get("QI_BIN", str(ROOT / "build" / ("qi.exe" if sys.platform == "win32" else "qi"))))
-SRC = pathlib.Path(__file__).with_name("sha256_file.qi")
+QI = pathlib.Path(os.environ.get("DOPANT_BIN", str(ROOT / "build" / ("dopant.exe" if sys.platform == "win32" else "dopant"))))
+SRC = pathlib.Path(__file__).with_name("sha256_file.dp")
 
 def main():
     if not QI.exists():

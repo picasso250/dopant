@@ -1,0 +1,185 @@
+# End-to-end coverage for the filesystem temp API. Tests run with
+# `dopant test std/fs`. Every created path is removed by the test that made it;
+# no unrelated path is touched. No symlink-containment or Windows ACL claim
+# is made here.
+
+fun new_parent(): str {
+    ret mkdir_temp(".", "qi_fs_temp_e2e_") ?? panic("create test parent")
+}
+
+fun path_in(parent: str, candidate: str): bool {
+    if candidate.len < parent.len + 2 { ret false }
+    if candidate[..parent.len] != parent { ret false }
+    ret candidate[parent.len] == u8(47)
+}
+
+fun name_has_prefix(parent: str, candidate: str, prefix: str): bool {
+    let start = parent.len + 1
+    if candidate.len < start + prefix.len { ret false }
+    ret candidate[start..start + prefix.len] == prefix
+}
+
+fun assert_invalid_path(e: error): void {
+    let fs_error = e.as (Error) ?? panic("not an fs.Error")
+    assert(fs_error == Error.InvalidPath)
+}
+
+test "create_temp creates distinct, empty, caller-owned files" {
+    let parent = new_parent()
+    let a = create_temp(parent, "a_") ?? panic("first temp file")
+    let b = create_temp(parent, "a_") ?? panic("second temp file")
+    assert(path_in(parent, a.path))
+    assert(path_in(parent, b.path))
+    assert(name_has_prefix(parent, a.path, "a_"))
+    assert(name_has_prefix(parent, b.path, "a_"))
+    assert(a.path != b.path)
+    # 32 hex characters of CSPRNG-derived suffix.
+    assert(a.path.len == parent.len + 1 + 2 + 32)
+
+    let fa = a.file
+    let fb = b.file
+    assert((fa.size() ?? panic("size a")) == 0)
+    assert((fb.size() ?? panic("size b")) == 0)
+    assert((fa.write(view("alpha")) ?? panic("write a")) == 5)
+    fa.seek(0) ?? panic("seek a")
+    let buf = list_fill(5, u8(0))
+    assert((fa.read(buf) ?? panic("read handle")) == 5)
+    assert(str(view(buf)) == "alpha")
+    fa.close() ?? panic("close a")
+    fb.close() ?? panic("close b")
+    assert((read_to_string(a.path) ?? panic("read a")) == "alpha")
+    assert((read_to_string(b.path) ?? panic("read b")) == "")
+
+    remove(a.path) ?? panic("remove a")
+    remove(b.path) ?? panic("remove b")
+    remove_dir(parent) ?? panic("remove parent")
+}
+
+test "empty prefix is allowed and names stay unique" {
+    let parent = new_parent()
+    let seen: map[str, bool] = {}
+    let paths: list[str] = []
+    let files: list[File] = []
+    for i in 0..32 {
+        let t = create_temp(parent, "") ?? panic("create " + str(i))
+        assert(!seen.has(t.path))
+        seen[t.path] = true
+        assert(t.path.len == parent.len + 1 + 32)
+        push(paths, t.path)
+        push(files, t.file)
+    }
+    for f in files { f.close() ?? panic("close") }
+    for p in paths { remove(p) ?? panic("remove") }
+    remove_dir(parent) ?? panic("remove parent")
+}
+
+test "create_temp does not overwrite existing files" {
+    let parent = new_parent()
+    let seed_path = parent + "/keep_me.txt"
+    write_all(seed_path, view("keep")) ?? panic("seed")
+    let t = create_temp(parent, "keep_me") ?? panic("temp")
+    assert(t.path != seed_path)
+    t.file.close() ?? panic("close")
+    remove(t.path) ?? panic("remove")
+    assert((read_to_string(seed_path) ?? panic("read seed")) == "keep")
+    remove(seed_path) ?? panic("remove seed")
+    remove_dir(parent) ?? panic("remove parent")
+}
+
+test "mkdir_temp creates an empty directory and remove_dir is empty-only" {
+    let parent = new_parent()
+    let child = mkdir_temp(parent, "d_") ?? panic("child directory")
+    assert(path_in(parent, child))
+    assert(name_has_prefix(parent, child, "d_"))
+    assert(is_dir(child))
+    assert((list_names(child) ?? panic("list child")).len == 0)
+
+    let inner = create_temp(child, "x_") ?? panic("inner file")
+    inner.file.close() ?? panic("close inner")
+    match remove_dir(child) {
+        ok(_) => panic("removed a non-empty directory")
+        err(_) => {}
+    }
+    remove(inner.path) ?? panic("remove inner")
+    remove_dir(child) ?? panic("remove child")
+    remove_dir(parent) ?? panic("remove parent")
+}
+
+test "invalid prefixes and missing parents are rejected" {
+    let parent = new_parent()
+    let bad = ["a/b", "a.b", "a b", "a+b", "a=b", str(view([u8(195), u8(169)]))]
+    for p in bad {
+        match create_temp(parent, p) {
+            ok(t) => {
+                t.file.close() ?? panic("close unexpected file")
+                remove(t.path) ?? panic("remove unexpected file")
+                panic("accepted invalid prefix: " + p)
+            }
+            err(e) => assert_invalid_path(e)
+        }
+        match mkdir_temp(parent, p) {
+            ok(dir) => {
+                remove_dir(dir) ?? panic("remove unexpected directory")
+                panic("accepted invalid prefix: " + p)
+            }
+            err(e) => assert_invalid_path(e)
+        }
+    }
+    match create_temp("", "x") {
+        ok(t) => {
+            t.file.close() ?? panic("close unexpected file")
+            remove(t.path) ?? panic("remove unexpected file")
+            panic("accepted empty parent")
+        }
+        err(e) => assert_invalid_path(e)
+    }
+    match mkdir_temp("", "x") {
+        ok(dir) => {
+            remove_dir(dir) ?? panic("remove unexpected directory")
+            panic("accepted empty parent")
+        }
+        err(e) => assert_invalid_path(e)
+    }
+    match create_temp(parent + "/missing", "x") {
+        ok(_) => panic("accepted missing parent")
+        err(e: Error) => assert(e == Error.NotDirectory)
+        err(e) => panic(str(e))
+    }
+    match mkdir_temp(parent + "/missing", "x") {
+        ok(_) => panic("accepted missing parent")
+        err(e: Error) => assert(e == Error.NotDirectory)
+        err(e) => panic(str(e))
+    }
+    match remove_dir("") {
+        ok(_) => panic("accepted empty path")
+        err(e) => assert_invalid_path(e)
+    }
+    remove_dir(parent) ?? panic("remove parent")
+}
+
+test "exclusive create collisions preserve existing bytes and directory" {
+    let parent = new_parent()
+    let candidate = parent + "/fixed"
+    let raw = file_open_new(candidate) ?? panic("exclusive open")
+    let f = File { raw: raw, writable: true, scratch: list_fill(144, u8(0)) }
+    f.write(view("sentinel")) ?? panic("write")
+    f.close() ?? panic("close")
+    match file_open_new(candidate) {
+        ok(fd) => {
+            let unexpected = File { raw: fd, writable: true, scratch: list_fill(144, u8(0)) }
+            unexpected.close() ?? panic("close")
+            panic("exclusive open overwrote existing file")
+        }
+        err(e) => assert(is_collision(e))
+    }
+    assert((read_to_string(candidate) ?? panic("read")) == "sentinel")
+    remove(candidate) ?? panic("remove")
+    make_temp_dir(candidate) ?? panic("mkdir")
+    match make_temp_dir(candidate) {
+        ok(_) => panic("directory collision accepted")
+        err(e) => assert(is_collision(e))
+    }
+    assert(is_dir(candidate))
+    remove_dir(candidate) ?? panic("remove dir")
+    remove_dir(parent) ?? panic("remove parent")
+}

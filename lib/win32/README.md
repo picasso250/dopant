@@ -22,7 +22,7 @@ No window framework, hidden initialization, or resource ownership policy.
   library when needed.
 
 Test on an interactive Windows x64 machine:
-  build/qi.exe test lib/win32
-  build/qi.exe test lib/gdi
-  build/qi.exe build -o build/gui-smoke.exe experiments/gui_smoke
+  build/dopant.exe test lib/win32
+  build/dopant.exe test lib/gdi
+  build/dopant.exe build -o build/gui-smoke.exe experiments/gui_smoke
   python experiments/gui_smoke/smoke.py build/gui-smoke.exe

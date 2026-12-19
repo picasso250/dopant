@@ -12,14 +12,14 @@ Qi builds an independent Windows PE executable that:
 
 This deliberately uses **Windows' existing STATIC window procedure**. There is **no Qi callback / custom WndProc** yet. It is a native window but not a fully custom window class.
 
-step1.qi: 38 lines, step1.exe: 15,360 bytes; qi check: passes; qi build: passes. Only Qi source + existing Qi compiler; no C shim, WPF, Electron or PowerShell in the GUI executable. PowerShell was used only to drive the external smoke test.
+step1.dp: 38 lines, step1.exe: 15,360 bytes; dopant check: passes; dopant build: passes. Only Qi source + existing Qi compiler; no C shim, WPF, Electron or PowerShell in the GUI executable. PowerShell was used only to drive the external smoke test.
 
 ## Run
 
 From repo root, in PowerShell:
 
-    .\build\qi.exe check --error-format=json experiments\ai_quota_gui\step1.qi
-    .\build\qi.exe build -o experiments\ai_quota_gui\step1.exe experiments\ai_quota_gui\step1.qi
+    .\build\dopant.exe check --error-format=json experiments\ai_quota_gui\step1.dp
+    .\build\dopant.exe build -o experiments\ai_quota_gui\step1.exe experiments\ai_quota_gui\step1.dp
     .\experiments\ai_quota_gui\step1.exe
 
 Close the AI Quota - Qi Step 1 window. On normal close, the Qi program prints: Step 1: window closed, Qi process exiting
@@ -55,11 +55,11 @@ Do not run GUI interactively in CI; it waits for a human close event.
 
 ## Step 1 callback rewrite — 2026-12-05, new Qi capability
 
-New file: step1_callback.qi, compiled with current HEAD aa475ca (raw top-level Win64 function addresses added in d974e1a).
+New file: step1_callback.dp, compiled with current HEAD aa475ca (raw top-level Win64 function addresses added in d974e1a).
 - Uses ptr(wnd_proc) as an actual Windows WNDCLASSA callback, no C shim, no built-in STATIC class.
 - Qi itself handles WM_CLOSE -> DestroyWindow, WM_DESTROY -> PostQuitMessage, and GetMessageA loop -> process exit.
-- First-pass qi check + qi build succeeded. The generated executable is 16,384 bytes.
-- Existing independent experiments/qi_win32_callback/smoke.py passed GDI drawing, repaint, native callback, WM_CLOSE, and exit code 0.
+- First-pass dopant check + dopant build succeeded. The generated executable is 16,384 bytes.
+- Existing independent experiments/dopant_win32_callback/smoke.py passed GDI drawing, repaint, native callback, WM_CLOSE, and exit code 0.
 
 **A/B window caption hit test, twice:** old STATIC demo returned -1 (HTTRANSPARENT) at the close-button coordinates and stayed alive after pointer input. New Qi callback window returned 20 (HTCLOSE) and exited successfully (code 0, QI_DIRECT_CALLBACK_CLOSED) both times following injected pointer down/up at the caption close zone. This aligns with the user's earlier observation, but is a test of simulated physical pointer input rather than a personal hand-click.
 
@@ -72,12 +72,12 @@ Previous Step 1 source and disputed test result are kept unchanged as a control 
 **Scope:** Qi creates the native window, uses a real top-level WndProc via ptr(wnd_proc), and paints four solid-color ellipses with text. AGY is deliberately the largest. No quotas, no animation, no wave-shaped fill yet. This is a language-ergonomics experiment rather than a production UI.
 
 **Concrete artifacts:**
-- step2_bubbles.qi — 143 lines; 24 native extern declarations, 7 Qi functions.
+- step2_bubbles.dp — 143 lines; 24 native extern declarations, 7 Dopant functions.
 - step2_bubbles.exe — 20,480 bytes.
 - smoke_step2.py — external-only test harness; it uses ctypes to inspect the Qi process belonging to the spawned PID. It does not implement the GUI or move the real mouse.
 
 **Observed outcomes:**
-- First qi check: [], exit 0; first qi build: success. No compiler/runtime changes.
+- First dopant check: [], exit 0; first dopant build: success. No compiler/runtime changes.
 - A real desktop window appeared with all four shapes and visible English labels. GDI paint draws distinguishable colors at four sampled points.
 - Repainted 32 times with InvalidateRect + UpdateWindow; all four pixel samples stable. GDI resource count was 7 before / 7 after in one run and 13 before / 14 after in a later run. The test allows a small drift; these samples do not show a substantial leak, but cannot prove perfect resource cleanup (some GDI resources initialize lazily).
 - The spawned window was closed with programmatic WM_CLOSE; it exited code 0 and printed QI_STEP2_CLOSED.
@@ -102,11 +102,11 @@ Added pure-Qi `std/ffi` with `ffi.cstr(s): !list[u8]`. It copies the bytes, reje
 
 Primary experiment: native compositing ergonomics in Qi. Secondary: 65%-filled green AGY vessel, still a DEMO and not a real quota value. No GC/lifetime stress test was requested; caller owns ffi.cstr() buffers.
 
-**Artifacts and scope:** step3_liquid.qi contains 182 Qi lines / 29 extern declarations and builds a 24,064-byte Win64 executable. Step 2 contains 144 lines / 24 externs (22,528-byte EXE with std/ffi). Incremental cost: +38 Qi lines and +5 externs for the first liquid-filled ellipse. Independent external tests are smoke_step3.py and gdi_stress.py. Neither moves the user's mouse.
+**Artifacts and scope:** step3_liquid.dp contains 182 Qi lines / 29 extern declarations and builds a 24,064-byte Win64 executable. Step 2 contains 144 lines / 24 externs (22,528-byte EXE with std/ffi). Incremental cost: +38 Qi lines and +5 externs for the first liquid-filled ellipse. Independent external tests are smoke_step3.py and gdi_stress.py. Neither moves the user's mouse.
 
 **Implementation:** Draw pale ellipse with border; create an inset CreateEllipticRgn; save device context; select clip; select green brush; draw a partial-height PatBlt (PATCOPY); restore context; delete brush and region; label AGY and 65% DEMO. Original three satellite circles and native Qi Win32 callback remain.
 
-**Results:** First qi check: [] (zero diagnostics); first qi build succeeded. Real screenshot showed green liquid below pale region and retained outline. Seven GetPixel samples passed including liquid, air, outside the vessel, and three satellites. 1,024 WM_PAINT repaints produced stable colors. Programmatic WM_CLOSE closed the window with exit 0 and QI_STEP3_CLOSED; this is not a human-mouse-click claim.
+**Results:** First dopant check: [] (zero diagnostics); first dopant build succeeded. Real screenshot showed green liquid below pale region and retained outline. Seven GetPixel samples passed including liquid, air, outside the vessel, and three satellites. 1,024 WM_PAINT repaints produced stable colors. Programmatic WM_CLOSE closed the window with exit 0 and QI_STEP3_CLOSED; this is not a human-mouse-click claim.
 
 **Important controlled test:** An initially strict test flagged GDI resource handles growing during early repaint (7 -> 14 -> 42). Instead of attributing this to Step 3, we ran identical instrumentation against Step 2. Both versions had exactly the same trajectory across 0/16/32/64/128/256/512/1024 repaints: 5,7,7,7,14,42,42,42. The handle count plateaued. This is compatible with lazy GDI resource initialization/caches, not evidence for continued growth caused by the new clipping. Test now compares counts after 512 and 1,024 repaints.
 
@@ -120,10 +120,10 @@ Primary experiment: native compositing ergonomics in Qi. Secondary: 65%-filled g
 **Goal:** test process launch, stdout capture, JSON decoding and window updates as a Qi developer-experience experiment. This is separate from the older production PowerShell/WPF quota GUI; no changes to its implementation or CLI.
 
 **Implementation files:**
-- step4_live.qi — 224 Qi lines, 30 extern declarations; native Qi Win32 WndProc and GDI paint, click-to-refresh handler, labels and liquid.
-- proc/proc_windows.qi — 137 Qi lines, 10 extern declarations: a Windows-only native synchronous subprocess stdout capture experiment using CreatePipe, SetHandleInformation, CreateProcessA (STARTUPINFOA manual layout, STARTF_USESTDHANDLES), ReadFile, CloseHandle, WaitForSingleObject, GetExitCodeProcess. No shell helper and no model calls. Command is the local node.exe executing the existing ai-quota/cli.js json.
-- quota/quota_windows.qi — 158 Qi lines: uses existing std/encoding/json parser, extracts meaningful AGY/Codex/Gemini percentages and raw WorkBuddy credits, stores the last successfully decoded JSON snapshot in LOCALAPPDATA/ai-quota/qi-gui-snapshot.json; accepts an isolated snapshot path through QI_GUI_QUOTA_SNAPSHOT for tests.
-- probe/main_windows.qi and probe/quota_probe_windows.qi — standalone Qt-free native capture and parsing probes.
+- step4_live.dp — 224 Qi lines, 30 extern declarations; native Qi Win32 WndProc and GDI paint, click-to-refresh handler, labels and liquid.
+- proc/proc_windows.dp — 137 Qi lines, 10 extern declarations: a Windows-only native synchronous subprocess stdout capture experiment using CreatePipe, SetHandleInformation, CreateProcessA (STARTUPINFOA manual layout, STARTF_USESTDHANDLES), ReadFile, CloseHandle, WaitForSingleObject, GetExitCodeProcess. No shell helper and no model calls. Command is the local node.exe executing the existing ai-quota/cli.js json.
+- quota/quota_windows.dp — 158 Qi lines: uses existing std/encoding/json parser, extracts meaningful AGY/Codex/Gemini percentages and raw WorkBuddy credits, stores the last successfully decoded JSON snapshot in LOCALAPPDATA/ai-quota/qi-gui-snapshot.json; accepts an isolated snapshot path through QI_GUI_QUOTA_SNAPSHOT for tests.
+- probe/main_windows.dp and probe/quota_probe_windows.dp — standalone Qt-free native capture and parsing probes.
 - smoke_step4.py — external black-box tests (PID-bound HWND selection, GetPixel, WM_PAINT, WM_LBUTTONUP, WM_CLOSE). Python only tests native GUI; the app implementation is entirely Qi. Test uses a temporary snapshot file and never modifies the user's real snapshot or moves the cursor.
 
 **Measured results:**

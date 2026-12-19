@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-QI = ROOT / "build" / ("qi.exe" if sys.platform == "win32" else "qi")
+QI = ROOT / "build" / ("dopant.exe" if sys.platform == "win32" else "dopant")
 
 
 def main():
@@ -18,7 +18,7 @@ def main():
         "fmt": ("--stdout", "--check"),
         "doc": ("builtin", "std/<package>", "independently"),
         "lint": ("--exact-only", "advisory"),
-        "fetch": ("qi.json", "--pkg-cache"),
+        "fetch": ("dopant.json", "--pkg-cache"),
     }
     with tempfile.TemporaryDirectory(prefix="qi-help-") as tmp:
         work = Path(tmp)
@@ -37,7 +37,7 @@ def main():
         for command, expected in commands.items():
             assert command in root
             help_text = success(command, "--help")
-            assert help_text.startswith("usage: qi " + command)
+            assert help_text.startswith("usage: dopant " + command)
             if command in ("build", "run", "check", "test", "doc", "lint"):
                 assert any(line.startswith("  --std-root ") for line in help_text.splitlines()), help_text
             assert all(item in help_text for item in expected), help_text
@@ -47,7 +47,7 @@ def main():
         for args in [("help", "bogus"), ("doc", "--bogus"), ("doc",)]:
             result = call(*args)
             assert result.returncode != 0, result
-        source = work / "probe.qi"
+        source = work / "probe.dp"
         source.write_text('import "std/os"' + chr(10) +
                           'fun main() { for a in os.args()[1..] { println(a) } }' + chr(10),
                           encoding="utf8")

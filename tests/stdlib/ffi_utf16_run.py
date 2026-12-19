@@ -6,7 +6,7 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -62,9 +62,9 @@ def main():
     host = "windows" if sys.platform.startswith("win") else "linux"
     with tempfile.TemporaryDirectory(dir=ROOT/"build", ignore_cleanup_errors=True) as folder:
         folder = Path(folder)
-        source = folder/"utf16_oracle.qi"
+        source = folder/"utf16_oracle.dp"
         source.write_text(program(), encoding="utf-8")
-        for src, marker in [(source,b"QI_UTF16_ORACLE_OK"), (Path(__file__).with_name("ffi_memory.qi"),b"QI_FFI_MEMORY_OK")]:
+        for src, marker in [(source,b"QI_UTF16_ORACLE_OK"), (Path(__file__).with_name("ffi_memory.dp"),b"QI_FFI_MEMORY_OK")]:
             for target in ("windows","linux"):
                 exe = folder/(src.stem+(".exe" if target=="windows" else "-linux"))
                 p = subprocess.run([str(compiler),"build","--target",target,"-o",str(exe),str(src)], cwd=ROOT, capture_output=True, timeout=60)

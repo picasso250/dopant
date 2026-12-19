@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 SELF = Path(__file__).resolve().parent
-COMPILER = ROOT / "build" / ("qi.exe" if os.name == "nt" else "qi")
+COMPILER = ROOT / "build" / ("dopant.exe" if os.name == "nt" else "dopant")
 
 def compile_qi(source: Path, dest: Path, target: str) -> None:
     result = subprocess.run(
@@ -24,12 +24,12 @@ def compile_qi(source: Path, dest: Path, target: str) -> None:
 def native_test(temp: Path, target: str) -> None:
     child = temp / ("capture child.exe" if target == "windows" else "capture-child")
     parent = temp / ("capture parent.exe" if target == "windows" else "capture-parent")
-    compile_qi(SELF / "child.qi", child, target)
-    source = SELF / ("parent_windows.qi" if target == "windows" else "parent_linux.qi")
+    compile_qi(SELF / "child.dp", child, target)
+    source = SELF / ("parent_windows.dp" if target == "windows" else "parent_linux.dp")
     compile_qi(source, parent, target)
     if target == "windows" and os.name == "nt":
         raw_compiled = temp / "raw child.exe"
-        compile_qi(SELF / "raw_child_windows.qi", raw_compiled, target)
+        compile_qi(SELF / "raw_child_windows.dp", raw_compiled, target)
         # Test Unicode execution separately from Qi's executable-output naming.
         raw_child = temp / "raw 🪴 UTF8.exe"
         shutil.copy2(raw_compiled, raw_child)
@@ -55,13 +55,13 @@ def vm_test(temp: Path) -> None:
     kernel = vm.kernel_path(None)
     qemu = vm.qemu_path(None)
     token = secrets.token_hex(8)
-    init_src = temp / "init.qi"
-    init_src.write_text((ROOT / "tests/linux_vm/init.qi").read_text(encoding="utf-8").replace("__RUN_TOKEN__", token),encoding="utf-8")
+    init_src = temp / "init.dp"
+    init_src.write_text((ROOT / "tests/linux_vm/init.dp").read_text(encoding="utf-8").replace("__RUN_TOKEN__", token),encoding="utf-8")
     init_elf = temp / "init.elf"
     compile_qi(init_src, init_elf, "linux")
-    code, log = vm.boot_case("os-capture", SELF / "parent_linux.qi", COMPILER, init_elf,
+    code, log = vm.boot_case("os-capture", SELF / "parent_linux.dp", COMPILER, init_elf,
                             token, qemu, kernel, 70, temp,
-                            extra_sources=[("child", SELF / "child.qi")])
+                            extra_sources=[("child", SELF / "child.dp")])
     assert code == 0, (code,log[-2000:])
     assert b"OS_CAPTURE_LINUX_OK" in log, log[-3000:]
     print("PASS Linux QEMU: fork/execve + argv + inherited environment + stdout / timeout / cap / exit",flush=True)

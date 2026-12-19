@@ -1,26 +1,26 @@
-# Qi (契)
+# Dopant
 
-> **An AI-first native programming language where AI can write both high-level code and machine-level code.**
+> **An AI-first native programming language where AI can write both high-level code and machine-level code.** *(Formerly Dopant.)*
 
-Write Qi for the structure of a program. Write x86-64 assembly when you need direct control over the machine. Build, check, test, and ship both as one native program.
+Write Dopant for the structure of a program. Write x86-64 assembly when you need direct control over the machine. Build, check, test, and ship both as one native program.
 
-Qi is a self-hosting x86-64 language and compiler for **Windows (PE32+)** and **Linux (static zero-libc ELF64)**. It includes its own assembler, linker, runtime, formatter, test runner, and documentation extractor.
+Dopant is a self-hosting x86-64 language and compiler for **Windows (PE32+)** and **Linux (static zero-libc ELF64)**. It includes its own assembler, linker, runtime, formatter, test runner, and documentation extractor.
 
 **No GCC. No LLVM. No NASM. No MSVC. No libc.**
 
 The point is not to hide the machine from AI. It is to give AI a practical way to work at both levels, with explicit interfaces and a repeatable verification loop.
 
-**Website & docs:** [qi-lang.pages.dev](https://qi-lang.pages.dev/) · [AI Quick Spec](https://qi-lang.pages.dev/AI_SPEC.md) · [Standard Library](https://qi-lang.pages.dev/stdlib.html)
+**Website & docs:** [dopant.pages.dev](https://dopant.pages.dev/) · [AI Quick Spec](https://dopant.pages.dev/AI_SPEC.md) · [Standard Library](https://dopant.pages.dev/stdlib.html)
 
 ---
 
 ## AI can write the assembly, too
 
-In Qi, native assembly is not a separate project or an external build step. An AI agent can create a .qi file, create a companion .asm file, declare the typed boundary, and let the Qi compiler assemble and link them together.
+In Dopant, native assembly is not a separate project or an external build step. An AI agent can create a .dp file, create a companion .asm file, declare the typed boundary, and let the Dopant compiler assemble and link them together.
 
-For example, place the declaration in math/math.qi and the assembly file beside it:
+For example, place the declaration in math/math.dp and the assembly file beside it:
 
-~~~qi
+~~~dopant
 pub asm "./arithmetic.asm"
 fun asm_add(a: i64, b: i64): i64
 ~~~
@@ -34,9 +34,9 @@ asm_add:
     ret
 ~~~
 
-From a separate Qi module, import the declaration and call it like any other typed function:
+From a separate Dopant module, import the declaration and call it like any other typed function:
 
-~~~qi
+~~~dopant
 import "./math"
 
 fun main() {
@@ -44,15 +44,15 @@ fun main() {
 }
 ~~~
 
-The .asm file is assembled by Qi's built-in assembler and linked into the same native executable. There is no NASM invocation, generated C shim, or separate DLL required.
+The .asm file is assembled by Dopant's built-in assembler and linked into the same native executable. There is no NASM invocation, generated C shim, or separate DLL required.
 
-This is a deliberately direct boundary: the Qi declaration gives the compiler the function signature; the assembly body gives the programmer—or the AI agent—control over the instructions.
+This is a deliberately direct boundary: the Dopant declaration gives the compiler the function signature; the assembly body gives the programmer—or the AI agent—control over the instructions.
 
 ### CPU-specific implementations, with a fallback
 
 The same function can have multiple native implementations selected according to CPU capabilities:
 
-~~~qi
+~~~dopant
 asm "./compress_shani.asm" requires("sha")
     "./compress_avx2.asm" requires("avx2")
 fun compress(state: i64, data: i64, count: i64): void {
@@ -60,7 +60,7 @@ fun compress(state: i64, data: i64, count: i64): void {
 }
 ~~~
 
-Qi probes CPU capabilities at startup and selects the first supported variant in declaration order. If none matches, it uses the ordinary Qi implementation.
+Dopant probes CPU capabilities at startup and selects the first supported variant in declaration order. If none matches, it uses the ordinary Dopant implementation.
 
 Currently recognized feature requirements include:
 
@@ -74,9 +74,9 @@ This lets an agent write a portable baseline first, then add specialized assembl
 
 ### The boundary is explicit
 
-Qi's native assembly interface currently supports i64/i32 parameters and i64/i32/void results. Both Windows and Linux targets use Qi's internal Win64-style x86-64 calling convention.
+Dopant's native assembly interface currently supports i64/i32 parameters and i64/i32/void results. Both Windows and Linux targets use Dopant's internal Win64-style x86-64 calling convention.
 
-The built-in assembler implements a supported x86-64 instruction subset; it is **not a drop-in replacement for the full NASM language**. Native code is unsafe: register preservation, ABI correctness, pointer validity, memory lifetime, and CPU feature requirements remain the caller's responsibility. Qi does not automatically pin GC-managed objects for native code.
+The built-in assembler implements a supported x86-64 instruction subset; it is **not a drop-in replacement for the full NASM language**. Native code is unsafe: register preservation, ABI correctness, pointer validity, memory lifetime, and CPU feature requirements remain the caller's responsibility. Dopant does not automatically pin GC-managed objects for native code.
 
 See [Native Interfaces](docs/UNSAFE_FFI.md) for the exact ABI, instruction coverage, FFI rules, and working examples.
 
@@ -84,39 +84,39 @@ See [Native Interfaces](docs/UNSAFE_FFI.md) for the exact ABI, instruction cover
 
 ## A verification loop designed for AI agents
 
-AI-generated code is useful only when it can be checked. Qi puts the main feedback tools in the compiler toolchain:
+AI-generated code is useful only when it can be checked. Dopant puts the main feedback tools in the compiler toolchain:
 
 ~~~powershell
-qi check --error-format=json path\to\module
-qi build -o app.exe path\to\main.qi
-qi test path\to\tests
-qi fmt --check path\to\source.qi
-qi doc std/net
+dopant check --error-format=json path\to\module
+dopant build -o app.exe path\to\main.dp
+dopant test path\to\tests
+dopant fmt --check path\to\source.dp
+dopant doc std/net
 ~~~
 
-- **qi check** — self-contained parsing, type checking, and structured diagnostics, including JSON output.
-- **qi test** — native tests for focused behavior and cross-module end-to-end workflows.
-- **qi fmt** — lossless canonical formatting.
-- **qi doc** — extracts built-in and package API references from the actual source.
-- **qi run** — build and execute a program, forward arguments, and return the child's exit status.
-- **qi lint** — advisory detection of exact and near-duplicate function structures.
+- **dopant check** — self-contained parsing, type checking, and structured diagnostics, including JSON output.
+- **dopant test** — native tests for focused behavior and cross-module end-to-end workflows.
+- **dopant fmt** — lossless canonical formatting.
+- **dopant doc** — extracts built-in and package API references from the actual source.
+- **dopant run** — build and execute a program, forward arguments, and return the child's exit status.
+- **dopant lint** — advisory detection of exact and near-duplicate function structures.
 
-The intended workflow is simple: **write → check → run tests → inspect concrete failures → revise**. Agents can consult the compact [AI Quick Spec](docs/AI_SPEC.md) first and query API details with qi doc, rather than reading the entire codebase before starting.
+The intended workflow is simple: **write → check → run tests → inspect concrete failures → revise**. Agents can consult the compact [AI Quick Spec](docs/AI_SPEC.md) first and query API details with dopant doc, rather than reading the entire codebase before starting.
 
 ---
 
-## What has been built with Qi
+## What has been built with Dopant
 
 These experiments are executable evidence, not feature promises. Each project records its inputs, measurements, acceptance results, and limitations under [experiments/](experiments/README.md).
 
 | Experiment | What it demonstrates |
 | --- | --- |
-| [SM89 GPU assembler](experiments/gpu_sm89/README.md) | A pure-Qi program parses NVIDIA SM89 SASS text, encodes machine code, assembles an ELF64 CUBIN in memory, and runs it through the driver—without PTX, NVCC, LLVM, or an external assembler. |
-| [Win32 callbacks + GDI](experiments/qi_win32_callback/README.md) | Windows calls a Qi WndProc through ptr(...); GDI draws an ellipse and GetPixel verifies it. No C DLL, C# helper, or GUI framework. |
-| [Native ETW consumer](experiments/lazyguard_etw/README.md) | Reads process lifecycle events through OpenTraceW/ProcessTrace using Qi function pointers. |
+| [SM89 GPU assembler](experiments/gpu_sm89/README.md) | A pure-Dopant program parses NVIDIA SM89 SASS text, encodes machine code, assembles an ELF64 CUBIN in memory, and runs it through the driver—without PTX, NVCC, LLVM, or an external assembler. |
+| [Win32 callbacks + GDI](experiments/dopant_win32_callback/README.md) | Windows calls a Dopant WndProc through ptr(...); GDI draws an ellipse and GetPixel verifies it. No C DLL, C# helper, or GUI framework. |
+| [Native ETW consumer](experiments/lazyguard_etw/README.md) | Reads process lifecycle events through OpenTraceW/ProcessTrace using Dopant function pointers. |
 | [AES-128-GCM](experiments/aes_gcm/README.md) | Implemented from the NIST specification. An allocation fix improved measured 1 MiB throughput from 234 to 882 MiB/s; still about 24% of Go stdlib in that benchmark. |
-| [Agent A/B against Go](experiments/agent-harness/README.md) | Same task and model: both passed 11/11 preregistered cases. Qi cost 2.0× wall time and 1.6× credits, but passed 4/4 supplemental null/missing-field cases where Go failed 3/4. |
-| [GUI in Qi](experiments/ai_quota_gui/README.md) | A Windows PE was built and synthetic close passed; real click acceptance failed. Recorded honestly as **PARTIAL**. |
+| [Agent A/B against Go](experiments/agent-harness/README.md) | Same task and model: both passed 11/11 preregistered cases. Dopant cost 2.0× wall time and 1.6× credits, but passed 4/4 supplemental null/missing-field cases where Go failed 3/4. |
+| [GUI in Dopant](experiments/ai_quota_gui/README.md) | A Windows PE was built and synthetic close passed; real click acceptance failed. Recorded honestly as **PARTIAL**. |
 
 The Python seed bootstrap was also optimized from 31.4 s to 9.4 s (3.36×), with byte-identical output: [report](SEED_OPT_REPORT.md).
 
@@ -124,35 +124,35 @@ The Python seed bootstrap was also optimized from 31.4 s to 9.4 s (3.36×), with
 
 ## Quick Start
 
-Download the standalone **Windows x86-64 ZIP** or **Linux x86-64 tar.gz** from [GitHub Releases](https://github.com/picasso250/qi-lang/releases).
+Download the standalone **Windows x86-64 ZIP** or **Linux x86-64 tar.gz** from [GitHub Releases](https://github.com/picasso250/dopant/releases).
 
-Extract it and keep the bundled std/ directory next to qi.exe / qi. The prebuilt compiler needs no Python installation or external compiler toolchain.
+Extract it and keep the bundled std/ directory next to dopant.exe / dopant. The prebuilt compiler needs no Python installation or external compiler toolchain.
 
 ### Build and run
 
 ~~~powershell
 # Check a program and emit machine-readable diagnostics
-.\qi.exe check --error-format=json examples\00_hello_world.qi
+.\dopant.exe check --error-format=json examples\00_hello_world.dp
 
 # Run a program (builds a temporary executable)
-.\qi.exe run examples\00_hello_world.qi
+.\dopant.exe run examples\00_hello_world.dp
 
 # Build for Windows
-.\qi.exe build -o hello.exe examples\00_hello_world.qi
+.\dopant.exe build -o hello.exe examples\00_hello_world.dp
 
 # Cross-compile a static Linux ELF64 executable
-.\qi.exe build --target linux -o hello-linux examples\00_hello_world.qi
+.\dopant.exe build --target linux -o hello-linux examples\00_hello_world.dp
 
 # Run tests and inspect APIs
-.\qi.exe test std\crypto\sha256
-.\qi.exe doc std/net
+.\dopant.exe test std\crypto\sha256
+.\dopant.exe doc std/net
 ~~~
 
-On Linux, use ./qi with the equivalent commands.
+On Linux, use ./dopant with the equivalent commands.
 
-qi run uses a temporary executable in the current working directory (which must be writable), forwards arguments after --, and returns the child's exit status. It does not use a shell or build cache. Normal completion removes the executable; abrupt termination may leave it behind. Use qi build for persistent or cross-target output.
+dopant run uses a temporary executable in the current working directory (which must be writable), forwards arguments after --, and returns the child's exit status. It does not use a shell or build cache. Normal completion removes the executable; abrupt termination may leave it behind. Use dopant build for persistent or cross-target output.
 
-### Build Qi from source
+### Build Dopant from source
 
 Cold bootstrap requires **Python 3.10+** (standard library only):
 
@@ -171,7 +171,7 @@ For maintainers, python release.py builds verified archives and SHA-256 checksum
 
 ## Language at a glance
 
-Qi is deliberately explicit and compact:
+Dopant is deliberately explicit and compact:
 
 - **No semicolons and no null**; statements are newline-terminated.
 - **Explicit types and containers:** bool, i32, i64, u8, u16, u32, f32, f64, str, list[T], view[T], map[K, V], option[T].
@@ -183,7 +183,7 @@ Qi is deliberately explicit and compact:
 
 Example:
 
-~~~qi
+~~~dopant
 enum FileError {
     NotFound(str)
     PermissionDenied
@@ -218,25 +218,25 @@ The std/ tree ships alongside the compiler and is resolved automatically. It inc
 
 Non-std companion packages under lib/ include experimental HTTP, networking, key-value, Win32, GDI, and dependency-fetching code. See [lib/README.md](lib/README.md).
 
-Use qi doc std for the package catalog and qi doc std/<package> for package APIs. The [offline standard-library reference](docs/stdlib.html) is verified against source by the documentation tests.
+Use dopant doc std for the package catalog and dopant doc std/<package> for package APIs. The [offline standard-library reference](docs/stdlib.html) is verified against source by the documentation tests.
 
 ---
 
 ## Architecture
 
-Qi is self-hosting. Its experimental source bootstrap is:
+Dopant is self-hosting. Its experimental source bootstrap is:
 
 ~~~text
 Python live-source translator (bootstrap/seed.py)
                     |
                     v
-             Native Qi Gen 1
+             Native Dopant Gen 1
                     |
                     v
-             Native Qi Gen 2
+             Native Dopant Gen 2
 ~~~
 
-The released compiler is built from the live Qi compiler source; there are no frozen source copies or external compiler toolchains in the native compilation path. verify.py checks the Gen 2 == Gen 3 fixed point.
+The released compiler is built from the live Dopant compiler source; there are no frozen source copies or external compiler toolchains in the native compilation path. verify.py checks the Gen 2 == Gen 3 fixed point.
 
 | Directory | Contents |
 | --- | --- |
@@ -251,13 +251,13 @@ The released compiler is built from the live Qi compiler source; there are no fr
 
 ## Documentation
 
-- **[AI Quick Spec](docs/AI_SPEC.md)** — compact coding-agent guide: start writing, then verify with qi check.
+- **[AI Quick Spec](docs/AI_SPEC.md)** — compact coding-agent guide: start writing, then verify with dopant check.
 - **[Native Interfaces](docs/UNSAFE_FFI.md)** — native asm, CPU dispatch, Linux syscall, Windows extern, std/ffi, raw pointers, callbacks, layouts, and safety contracts.
 - **[Standard Library Reference](docs/stdlib.html)** — offline API documentation.
 - **[Showcase](docs/showcase.html)** — visual project showcase and verified runnable demos.
 - **[Design](DESIGN.md)** — language charter, design philosophy, and milestone history.
 - **[Structured ASM](docs/STRUCTURED_ASM.md)** — typed assembler backend, parity tests, and measurements.
-- **[Standard Library README](std/README.md)** — package layout, target-specific source selection, and qi doc.
+- **[Standard Library README](std/README.md)** — package layout, target-specific source selection, and dopant doc.
 - **[Stage 2](docs/STAGE2.md) · [Stdlib Benchmarks](docs/STD_BENCH.md)** — bootstrap and performance records.
 
 ## License

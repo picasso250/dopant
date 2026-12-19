@@ -1,6 +1,6 @@
 # Structured x86-64 assembly — Stage 2 experiment
 
-The **normal** Qi Stage 2 compiler now produces `AsmProgram.items: AsmItem[]`
+The **normal** Dopant Stage 2 compiler now produces `AsmProgram.items: AsmItem[]`
 with typed `AsmOperand`s and encodes the program directly. This removes the
 mandatory, multi-megabyte NASM text round-trip from native compilation.
 **Frozen Stage 1 and Python Stage 0 remain unchanged.**
@@ -8,7 +8,7 @@ mandatory, multi-megabyte NASM text round-trip from native compilation.
 ## Paths and contracts
 
 ```
-                 Qi AST
+                 Dopant AST
                     |
                Codegen (Stage 2)
                     |
@@ -30,7 +30,7 @@ mandatory, multi-megabyte NASM text round-trip from native compilation.
 ```
 
 Each `AsmItem` represents a typed instruction (`name`, `AsmOperand a/b`) or a
-legacy data/section/label directive. `AsmOperand` already existed in Qi's
+legacy data/section/label directive. `AsmOperand` already existed in Dopant's
 assembler; the new path avoids parsing every instruction **after** forming a
 complete ASM file. High-frequency helpers for MOV, MOV immediate, stack
 load/store, LEA references, CALL, JMP and labels now directly append typed
@@ -47,8 +47,8 @@ text buffer. The line assembler's scope rules (including local labels),
 relocations, import symbols, data directives and numeric width semantics are
 shared by both backends.
 
-**`qi build --legacy-asm ...`** is the independently working reference path.
-**`qi build --asm out.asm ...`** continues to emit readable ASM using the
+**`dopant build --legacy-asm ...`** is the independently working reference path.
+**`dopant build --asm out.asm ...`** continues to emit readable ASM using the
 legacy renderer. Both render the pre-link assembly (including DCE boundary
 labels and unused functions); `--asm-only` does not run link-time DCE. Structured instruction rendering to a separate canonical text
 format is a possible follow-up, **not implemented in this experiment**.
@@ -65,7 +65,7 @@ python tests/metrics/measure.py
 ```
 
 `test_structured_asm.py` compiles five source cases (even sum, interpolated strings, selective errors,
-floating point with a function named `xmm0`, the **entire Qi compiler**)
+floating point with a function named `xmm0`, the **entire Dopant compiler**)
 for **both Windows PE
 and Linux ELF**, with both backends. It compares the entire output binaries,
 not only machine code sections; also checks the Stage 2 fixed point on the
@@ -87,7 +87,7 @@ On the same machine, source and outputs, five timed rounds (medians):
 
 | Measurement | Wall time |
 |---|---:|
-| `qi check` (front end only) | 0.267 s |
+| `dopant check` (front end only) | 0.267 s |
 | Legacy `--asm-only` (text generation; not part of structured pipeline) | 0.323 s |
 | Normal **structured** native compile | **0.672 s** |
 | Legacy text-assembly native compile | **0.786 s** |
@@ -97,8 +97,8 @@ The binaries are byte-identical, not merely behavior-compatible.
 
 | Whole compiler source/output metric | Before (commit `5ef0a45`) | Structured branch working tree |
 |---|---:|---:|
-| Stage 2 Qi code LOC (nonempty, non-comment lines) | 16,320 | 16,536 |
-| Stage 2 Qi `cl100k_base` tokens | 154,292 | 156,465 |
+| Stage 2 Dopant code LOC (nonempty, non-comment lines) | 16,320 | 16,536 |
+| Stage 2 Dopant `cl100k_base` tokens | 154,292 | 156,465 |
 | Windows compiler EXE | 877,056 B | 885,760 B |
 | `AI_SPEC.md` tokens | 6,451 | 6,451 |
 

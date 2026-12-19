@@ -10,21 +10,21 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path  # noqa: E402
+from dopant_runner import compiler_path  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 PROGRAMS = (
-    ('simple.qi', b'QI_GENERIC_SIMPLE_OK'),
-    ('sort.qi', b'QI_GENERIC_SORT_OK'),
-    ('queue.qi', b'QI_GENERIC_QUEUE_OK'),
-    ('nested.qi', b'QI_GENERIC_NESTED_OK'),
-    ('recursion.qi', b'QI_GENERIC_RECURSION_OK'),
-    ('lowercase.qi', b'QI_GENERIC_LOWERCASE_OK'),
-    ('closure_use.qi', b'QI_GENERIC_CLOSURE_OK'),
-    ('shadowing.qi', b'QI_GENERIC_SHADOW_OK'),
-    ('portable/main.qi', b'QI_GENERIC_PACKAGE_OK'),
-    ('cross_scope/main.qi', b'QI_CROSS_SCOPE_GENERIC_OK'),
+    ('simple.dp', b'QI_GENERIC_SIMPLE_OK'),
+    ('sort.dp', b'QI_GENERIC_SORT_OK'),
+    ('queue.dp', b'QI_GENERIC_QUEUE_OK'),
+    ('nested.dp', b'QI_GENERIC_NESTED_OK'),
+    ('recursion.dp', b'QI_GENERIC_RECURSION_OK'),
+    ('lowercase.dp', b'QI_GENERIC_LOWERCASE_OK'),
+    ('closure_use.dp', b'QI_GENERIC_CLOSURE_OK'),
+    ('shadowing.dp', b'QI_GENERIC_SHADOW_OK'),
+    ('portable/main.dp', b'QI_GENERIC_PACKAGE_OK'),
+    ('cross_scope/main.dp', b'QI_CROSS_SCOPE_GENERIC_OK'),
 )
 NEGATIVE = (
     ('type_arity', 'type Box[T] { value: T }\nfun main(): void { let x: Box[i64,str] = Box[i64,str] {value: 3} }\n', 'E0203'),
@@ -38,7 +38,7 @@ NEGATIVE = (
 
 
 def main() -> None:
-    compiler = compiler_path() if os.environ.get('QI_TEST_COMPILER') else ROOT / 'build' / ('qi' if os.name != 'nt' else 'qi.exe')
+    compiler = compiler_path() if os.environ.get('DOPANT_TEST_COMPILER') else ROOT / 'build' / ('dopant' if os.name != 'nt' else 'dopant.exe')
     host = 'linux' if sys.platform.startswith('linux') else 'windows'
     with tempfile.TemporaryDirectory(prefix='qi-generics-', ignore_cleanup_errors=True) as name:
         work = Path(name)
@@ -60,7 +60,7 @@ def main() -> None:
                     assert result.returncode == 0 and marker in result.stdout, (rel, result.returncode, result.stdout, result.stderr)
             print(f'PASS generic {rel}: both native images and host execution', flush=True)
         for name, source, code in NEGATIVE:
-            file = work / f'{name}.qi'
+            file = work / f'{name}.dp'
             file.write_text(source, encoding='utf8')
             proc = subprocess.run([str(compiler), 'check', '--error-format=json', str(file)],
                                   capture_output=True, text=True, timeout=25)
@@ -68,7 +68,7 @@ def main() -> None:
             codes = [diag['code'] for diag in json.loads(proc.stdout)]
             assert code in codes, (name, code, codes)
         print(f'PASS generic negative diagnostics ({len(NEGATIVE)} cases)', flush=True)
-    private = HERE / 'private_scope/main.qi'
+    private = HERE / 'private_scope/main.dp'
     result = subprocess.run([str(compiler), 'check', '--error-format=json', str(private)],
                             cwd=ROOT, capture_output=True, text=True, timeout=25)
     assert result.returncode == 1, (result.returncode, result.stdout, result.stderr)

@@ -13,8 +13,8 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-SRC = ROOT / "examples" / "mcp_probe_server.qi"
-COMPILER = ROOT / "build" / ("qi.exe" if os.name == "nt" else "qi")
+SRC = ROOT / "examples" / "mcp_probe_server.dp"
+COMPILER = ROOT / "build" / ("dopant.exe" if os.name == "nt" else "dopant")
 TARGET = "windows" if os.name == "nt" else "linux"
 ACCEPT = "application/json, text/event-stream"
 LEGACY = "2025-11-25"

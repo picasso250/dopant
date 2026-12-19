@@ -550,7 +550,7 @@ _os_run_child:
     mov [rbp-32], rdi               ; argv[0] = filename
     mov qword [rbp-24], 0           ; argv[1] = NULL
     ; Match Windows os_run: inherit the caller's environment.
-    ; This preserves Git proxy and config variables for qi fetch on Linux.
+    ; This preserves Git proxy and config variables for dopant fetch on Linux.
     lea rsi, [rbp-32]
     mov rdx, [_os_envp_ptr]
     mov eax, 59                     ; sys_execve

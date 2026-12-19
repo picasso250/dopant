@@ -7,7 +7,7 @@ import tempfile
 import json
 
 ROOT = Path(__file__).resolve().parents[2]
-QI = Path(os.environ.get("QI_TEST_COMPILER", str(ROOT/"build"/("qi.exe" if os.name=="nt" else "qi"))))
+QI = Path(os.environ.get("DOPANT_TEST_COMPILER", str(ROOT/"build"/("dopant.exe" if os.name=="nt" else "dopant"))))
 
 def run(*args, ok=0):
     p = subprocess.run([str(QI), *map(str,args)],cwd=ROOT,capture_output=True,timeout=40)
@@ -19,13 +19,13 @@ def main():
         d=Path(tmp)
         lib=d/"pkg"
         lib.mkdir()
-        (lib/"lib.qi").write_text("""pub let exported = secret + 3
+        (lib/"lib.dp").write_text("""pub let exported = secret + 3
 let secret = 7
 pub let label = "hi" + "!"
 """,encoding="utf8")
         api=run("doc",lib).decode()
         assert "pub let exported: i64" in api and "pub let label: str" in api and "secret" not in api,api
-        src=d/"main.qi"
+        src=d/"main.dp"
         src.write_text("""import "./pkg"
 let cap = 1 << 9
 let later = base + pkg.exported

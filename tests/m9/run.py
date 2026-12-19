@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-COMPILER = ROOT / 'build' / ('qi' if sys.platform.startswith('linux') else 'qi.exe')
+COMPILER = ROOT / 'build' / ('dopant' if sys.platform.startswith('linux') else 'dopant.exe')
 HOST = 'linux' if sys.platform.startswith('linux') else 'windows'
 
 
@@ -38,11 +38,11 @@ def main() -> None:
     assert COMPILER.is_file(), f'missing Qi compiler: {COMPILER}'
     with tempfile.TemporaryDirectory(prefix='qi-m9-', ignore_cleanup_errors=True) as td:
         work = Path(td)
-        probe = write(work/'main.qi', '''import "std/os"
+        probe = write(work/'main.dp', '''import "std/os"
 fun main(): void { println(os.platform()) }
 ''')
         # Independently of cwd and any shadowing ./std, use compiler std root.
-        write(work/'std/os/os.qi', 'pub fun platform(): str { ret "SHADOW" }\n')
+        write(work/'std/os/os.dp', 'pub fun platform(): str { ret "SHADOW" }\n')
         for target in ('windows', 'linux'):
             qi('check', '--target', target, str(probe), cwd=work)
             suffix = '.exe' if target == 'windows' else ''
@@ -55,8 +55,8 @@ fun main(): void { println(os.platform()) }
 
         # Explicit --std-root supports a relocated library; no silent fallback.
         custom = work/'installed-std'
-        write(custom/'custompkg/hello.qi', 'pub fun number(): i64 { ret 73 }\n')
-        custom_main = write(work/'custom_main.qi', '''import "std/custompkg"
+        write(custom/'custompkg/hello.dp', 'pub fun number(): i64 { ret 73 }\n')
+        custom_main = write(work/'custom_main.dp', '''import "std/custompkg"
 fun main(): void { println(str(custompkg.number())) }
 ''')
         qi('check', str(custom_main), cwd=work, success=False)
@@ -68,11 +68,11 @@ fun main(): void { println(str(custompkg.number())) }
 
         # Imported directory: shared code plus exactly one OS implementation.
         pkg = work/'fixture'
-        write(pkg/'public.qi', '''pub fun selected(): str { ret platform_value() }
+        write(pkg/'public.dp', '''pub fun selected(): str { ret platform_value() }
 ''')
-        write(pkg/'impl_windows.qi', 'fun platform_value(): str { ret "windows" }\n')
-        write(pkg/'impl_linux.qi', 'fun platform_value(): str { ret "linux" }\n')
-        package_main = write(work/'package_main.qi', '''import "fixture"
+        write(pkg/'impl_windows.dp', 'fun platform_value(): str { ret "windows" }\n')
+        write(pkg/'impl_linux.dp', 'fun platform_value(): str { ret "linux" }\n')
+        package_main = write(work/'package_main.dp', '''import "fixture"
 fun main(): void { println(fixture.selected()) }
 ''')
         for target in ('windows', 'linux'):
@@ -82,19 +82,19 @@ fun main(): void { println(fixture.selected()) }
             if target == HOST:
                 check_run(binary, target)
         # Deliberately invalid syntax in non-selected variant must be ignored.
-        write(pkg/'impl_linux.qi', '%% intentionally invalid Linux-only syntax\n')
+        write(pkg/'impl_linux.dp', '%% intentionally invalid Linux-only syntax\n')
         qi('check', '--target', 'windows', str(package_main))
         qi('check', '--target', 'linux', str(package_main), success=False)
         print('PASS M9.1 package imported sources select only --target implementation')
 
         # Root directory packages obey the same selection rule.
         root_pkg = work/'root_pkg'
-        write(root_pkg/'main.qi', '''import "std/os"
+        write(root_pkg/'main.dp', '''import "std/os"
 fun main(): void { println(platform_value()) }
 test "target selection" { assert(platform_value() == os.platform()) }
 ''')
-        write(root_pkg/'flavor_windows.qi', 'fun platform_value(): str { ret "windows" }\n')
-        write(root_pkg/'flavor_linux.qi', 'fun platform_value(): str { ret "linux" }\n')
+        write(root_pkg/'flavor_windows.dp', 'fun platform_value(): str { ret "windows" }\n')
+        write(root_pkg/'flavor_linux.dp', 'fun platform_value(): str { ret "linux" }\n')
         for target in ('windows', 'linux'):
             binary = work/f'root-{target}{"" if target == "linux" else ".exe"}'
             qi('build', '--target', target, '-o', str(binary), str(root_pkg))
@@ -106,24 +106,24 @@ test "target selection" { assert(platform_value() == os.platform()) }
         emitted = work/('target-test.exe' if other == 'windows' else 'target-test')
         qi('test', '--target', other, '--emit-only', '-o', str(emitted), str(root_pkg))
         assert emitted.is_file()
-        print('PASS M9.1 root package selection; qi test native/cross-target')
+        print('PASS M9.1 root package selection; dopant test native/cross-target')
 
         # M9.1.1 regression: either suffix order means a *target-specific test*.
         # Test files are excluded by `build` for BOTH targets; `test` loads
         # them only for the requested target. Invalid non-selected source must
         # never poison another target's compilation or check.
         test_pkg = work/'target_tests'
-        write(test_pkg/'main.qi', 'fun main(): void { println("test pkg main") }' + chr(10))
+        write(test_pkg/'main.dp', 'fun main(): void { println("test pkg main") }' + chr(10))
         variants = (
-            ('windows', 'alpha_windows_test.qi'),
-            ('windows', 'beta_test_windows.qi'),
-            ('linux', 'gamma_linux_test.qi'),
-            ('linux', 'delta_test_linux.qi'),
+            ('windows', 'alpha_windows_test.dp'),
+            ('windows', 'beta_test_windows.dp'),
+            ('linux', 'gamma_linux_test.dp'),
+            ('linux', 'delta_test_linux.dp'),
         )
         for selected, filename in variants:
             path = write(test_pkg/filename, '%% invalid test file' + chr(10))
             opposite = 'linux' if selected == 'windows' else 'windows'
-            # No tests at all in the opposite platform, even for `qi check`.
+            # No tests at all in the opposite platform, even for `dopant check`.
             qi('check', '--target', opposite, str(test_pkg))
             qi('build', '--target', opposite, '-o',
                str(work/f'other-{filename}.bin'), str(test_pkg))
@@ -148,8 +148,8 @@ test "target selection" { assert(platform_value() == os.platform()) }
 
         # Target with no matching implementation reports missing usable Qi source.
         only_pkg = work/'only'
-        write(only_pkg/'feature_windows.qi', 'pub fun feature(): i64 { ret 1 }\n')
-        only_main = write(work/'only_main.qi', '''import "only"
+        write(only_pkg/'feature_windows.dp', 'pub fun feature(): i64 { ret 1 }\n')
+        only_main = write(work/'only_main.dp', '''import "only"
 fun main(): void { println(str(only.feature())) }
 ''')
         qi('check', '--target', 'windows', str(only_main))
@@ -158,9 +158,9 @@ fun main(): void { println(str(only.feature())) }
 
         # Shared + selected platform duplicate symbols must not silently override.
         collision = work/'collision'
-        write(collision/'common.qi', 'pub fun which(): str { ret "shared" }\n')
-        write(collision/'other_windows.qi', 'pub fun which(): str { ret "bad" }\n')
-        conflicting = write(work/'duplicate.qi', '''import "collision"
+        write(collision/'common.dp', 'pub fun which(): str { ret "shared" }\n')
+        write(collision/'other_windows.dp', 'pub fun which(): str { ret "bad" }\n')
+        conflicting = write(work/'duplicate.dp', '''import "collision"
 fun main(): void { println(collision.which()) }
 ''')
         clash = qi('check', '--target', 'windows', str(conflicting), success=False)
@@ -169,33 +169,33 @@ fun main(): void { println(collision.which()) }
         print('PASS M9.1 missing target implementations and duplicate definitions')
 
         # Imported aliases, malformed std paths, and relative compatibility.
-        alias = write(work/'alias.qi', '''import "std/fs" as thing
+        alias = write(work/'alias.dp', '''import "std/fs" as thing
 import "std/os" as thing
 fun main(): void {}
 ''')
         duplicate = qi('check', str(alias), success=False)
         assert 'E0503' in duplicate.stdout, duplicate.stdout
         for path in ('std/../os', 'std//os', 'std/./os', 'std/a-b', 'std/os/', 'std/2num'):
-            bad = write(work/'bad.qi', f'import "{path}"\nfun main(): void {{}}\n')
+            bad = write(work/'bad.dp', f'import "{path}"\nfun main(): void {{}}\n')
             check = qi('check', str(bad), success=False)
             assert 'E0502' in check.stdout and 'invalid std import path' in check.stdout, (path, check.stdout)
-        legacy = write(work/'legacy/foo.qi', 'pub fun number(): i64 { ret 42 }\n')
+        legacy = write(work/'legacy/foo.dp', 'pub fun number(): i64 { ret 42 }\n')
         assert legacy.is_file()
-        legacy_main = write(work/'legacy_main.qi', '''import "legacy"
+        legacy_main = write(work/'legacy_main.dp', '''import "legacy"
 fun main(): void { println(str(legacy.number())) }
 ''')
         legacy_binary = work/('legacy.exe' if HOST == 'windows' else 'legacy_elf')
         qi('build', '-o', str(legacy_binary), str(legacy_main))
         check_run(legacy_binary, '42')
-        write(work/'cycle_a/a.qi', 'import "../cycle_b"' + chr(10) + 'pub fun a(): i64 { ret 1 }' + chr(10))
-        write(work/'cycle_b/b.qi', 'import "../cycle_a"' + chr(10) + 'pub fun b(): i64 { ret 2 }' + chr(10))
-        cycle_root = write(work/'cycle_root.qi', 'import "cycle_a"' + chr(10) + 'fun main(): void {}' + chr(10))
+        write(work/'cycle_a/a.dp', 'import "../cycle_b"' + chr(10) + 'pub fun a(): i64 { ret 1 }' + chr(10))
+        write(work/'cycle_b/b.dp', 'import "../cycle_a"' + chr(10) + 'pub fun b(): i64 { ret 2 }' + chr(10))
+        cycle_root = write(work/'cycle_root.dp', 'import "cycle_a"' + chr(10) + 'fun main(): void {}' + chr(10))
         cyclic = qi('check', str(cycle_root), success=False)
         assert 'E0501' in cyclic.stdout, cyclic.stdout
         print('PASS M9.1 diagnostics, relative imports and circular imports')
 
         # Real repo fixture uses both std/fs and std/os, on both targets.
-        fixture = ROOT/'tests/m9/smoke.qi'
+        fixture = ROOT/'tests/m9/smoke.dp'
         for target in ('windows', 'linux'):
             qi('check', '--target', target, str(fixture))
             binary = work/f'm9-{target}{".exe" if target == "windows" else ""}'

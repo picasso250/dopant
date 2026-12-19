@@ -1,0 +1,45 @@
+import "std/fs"
+import "std/os"
+
+enum LocalError { Missing }
+
+fun write_note(path: str): !i64 {
+    let n = fs.write_all(path, view("QI_M9_2_NATIVE"))?
+    ret n
+}
+
+fun fail_local(): !i64 {
+    err LocalError.Missing
+}
+
+fun combined(path: str, want_fail: bool): !i64 {
+    let n = write_note(path)?
+    if want_fail {
+        let x = fail_local()?
+        ret x
+    }
+    ret n
+}
+
+fun main(): void {
+    let path = "build/m9-2-native.tmp"
+    if os.platform() == "linux" && !fs.exists("tests/m9_2/native_smoke.dp") {
+        path = "/m9-2-native.tmp"
+    }
+    match combined(path, false) {
+        ok(n) => assert(n == 14)
+        err(e) => panic("unexpected error: " + str(e))
+    }
+    match fail_local() {
+        ok(_) => panic("should fail")
+        err(e) => {
+            assert(e.is(LocalError))
+            match e.as(LocalError) {
+                some(original) => assert(original == LocalError.Missing)
+                none => panic("lost original error")
+            }
+        }
+    }
+    fs.remove(path) ?? panic("remove failed")
+    println("QI_M9_2_NATIVE_OK")
+}

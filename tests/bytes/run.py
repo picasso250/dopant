@@ -5,8 +5,8 @@ import os
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = Path(__file__).resolve().parent / 'bytes_test.qi'
-COMPILER = ROOT / 'build' / ('qi.exe' if os.name == 'nt' else 'qi')
+SOURCE = Path(__file__).resolve().parent / 'bytes_test.dp'
+COMPILER = ROOT / 'build' / ('dopant.exe' if os.name == 'nt' else 'dopant')
 
 def qi(*args: object) -> str:
     proc = subprocess.run([str(COMPILER), *map(str, args)], cwd=ROOT,

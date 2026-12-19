@@ -13,10 +13,10 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TESTS))
-import qi_runner
+import dopant_runner
 
 
-FEATURES = Path(__file__).with_name("features.qi")
+FEATURES = Path(__file__).with_name("features.dp")
 
 STR_OOB = """fun main(): void {
     let s = "abc"
@@ -184,7 +184,7 @@ def check_codes(compiler: Path, work: Path, name: str, source: str, expected: li
 def run_trap(compiler: Path, work: Path, name: str, source: str, needle: str) -> bool:
     path = work / name
     path.write_text(source, encoding="utf-8", newline="\n")
-    exe = work / (name.removesuffix(".qi") + ("" if sys.platform.startswith("linux") else ".exe"))
+    exe = work / (name.removesuffix(".dp") + ("" if sys.platform.startswith("linux") else ".exe"))
     res = run_qi(compiler, work, "build", "-o", str(exe), name)
     if res.returncode != 0:
         print(f"  FAIL  {name}: build failed:\n{res.stdout}\n{res.stderr}")
@@ -201,7 +201,7 @@ def run_trap(compiler: Path, work: Path, name: str, source: str, needle: str) ->
 def run_clean(compiler: Path, work: Path, name: str, source: str, needle: str) -> bool:
     path = work / name
     path.write_text(source, encoding="utf-8", newline="\n")
-    exe = work / (name.removesuffix(".qi") + ("" if sys.platform.startswith("linux") else ".exe"))
+    exe = work / (name.removesuffix(".dp") + ("" if sys.platform.startswith("linux") else ".exe"))
     res = run_qi(compiler, work, "build", "-o", str(exe), name)
     if res.returncode != 0:
         print(f"  FAIL  {name}: build failed:\n{res.stdout}\n{res.stderr}")
@@ -230,7 +230,7 @@ def check_native(compiler: Path, work: Path, target: str) -> bool:
         if struct.unpack_from("<Q", data, optional + 72)[0] != 8 * 1024 * 1024:
             print("  FAIL  features.exe does not reserve an 8 MiB stack")
             return False
-        print("  PASS  features.qi native build (PE32+, 8 MiB stack)")
+        print("  PASS  features.dp native build (PE32+, 8 MiB stack)")
     else:
         if data[:6] != b"\x7fELF\x02\x01":
             print("  FAIL  features is not ELF64")
@@ -241,19 +241,19 @@ def check_native(compiler: Path, work: Path, target: str) -> bool:
         if 1 not in headers or 2 in headers or 3 in headers:
             print(f"  FAIL  features is not a static zero-libc ELF64: {headers}")
             return False
-        print("  PASS  features.qi native build (static zero-libc ELF64)")
+        print("  PASS  features.dp native build (static zero-libc ELF64)")
     host = "linux" if sys.platform.startswith("linux") else "windows"
     if target == host:
         run = subprocess.run([str(exe)], cwd=work, capture_output=True, text=True, timeout=120)
         if run.returncode != 0 or run.stdout.strip() != "M5.2 OK":
             print(f"  FAIL  features run: rc={run.returncode} out={run.stdout!r} err={run.stderr!r}")
             return False
-        print("  PASS  features.qi runtime (for..in, string stdlib, panic typecheck)")
+        print("  PASS  features.dopant runtime (for..in, string stdlib, panic typecheck)")
     return True
 
 
 def main() -> int:
-    compiler = qi_runner.compiler_path()
+    compiler = dopant_runner.compiler_path()
     failed = False
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
@@ -263,28 +263,28 @@ def main() -> int:
             if not check_native(compiler, work, target):
                 failed = True
 
-        if not run_trap(compiler, work, "str_oob.qi", STR_OOB, "RUNTIME ERROR: str index out of bounds"):
+        if not run_trap(compiler, work, "str_oob.dp", STR_OOB, "RUNTIME ERROR: str index out of bounds"):
             failed = True
-        if not run_trap(compiler, work, "str_oob_neg.qi", STR_OOB_NEG, "RUNTIME ERROR: str index out of bounds"):
+        if not run_trap(compiler, work, "str_oob_neg.dp", STR_OOB_NEG, "RUNTIME ERROR: str index out of bounds"):
             failed = True
-        if not run_trap(compiler, work, "panic_if.qi", PANIC_IF, "PANIC (panic_if.qi:2): if branch"):
+        if not run_trap(compiler, work, "panic_if.dp", PANIC_IF, "PANIC (panic_if.dp:2): if branch"):
             failed = True
-        if not run_trap(compiler, work, "panic_match.qi", PANIC_MATCH, "PANIC (panic_match.qi:4): missing"):
+        if not run_trap(compiler, work, "panic_match.dp", PANIC_MATCH, "PANIC (panic_match.dp:4): missing"):
             failed = True
-        if not run_trap(compiler, work, "panic_return.qi", PANIC_RETURN, "PANIC (panic_return.qi:3): no value"):
+        if not run_trap(compiler, work, "panic_return.dp", PANIC_RETURN, "PANIC (panic_return.dp:3): no value"):
             failed = True
-        if not run_trap(compiler, work, "panic_diverging.qi", PANIC_DIVERGING, "PANIC (panic_diverging.qi:2): todo"):
+        if not run_trap(compiler, work, "panic_diverging.dp", PANIC_DIVERGING, "PANIC (panic_diverging.dp:2): todo"):
             failed = True
-        if not run_clean(compiler, work, "in_contextual.qi", IN_CONTEXTUAL, "5"):
+        if not run_clean(compiler, work, "in_contextual.dp", IN_CONTEXTUAL, "5"):
             failed = True
 
         cases = [
-            ("bad_iter.qi", BAD_ITER, ["E0310", "E0310"]),
-            ("bad_str_method.qi", BAD_STR_METHOD, ["E0311", "E0311", "E0311", "E0311"]),
-            ("bad_str_assign.qi", BAD_STR_ASSIGN, ["E0317", "E0317"]),
-            ("bad_panic.qi", BAD_PANIC, ["E0312", "E0312", "E0311"]),
-            ("bad_short_circuit.qi", BAD_SHORT_CIRCUIT, ["E0205", "E0205"]),
-            ("bad_range.qi", BAD_RANGE, ["E0310", "E0304"]),
+            ("bad_iter.dp", BAD_ITER, ["E0310", "E0310"]),
+            ("bad_str_method.dp", BAD_STR_METHOD, ["E0311", "E0311", "E0311", "E0311"]),
+            ("bad_str_assign.dp", BAD_STR_ASSIGN, ["E0317", "E0317"]),
+            ("bad_panic.dp", BAD_PANIC, ["E0312", "E0312", "E0311"]),
+            ("bad_short_circuit.dp", BAD_SHORT_CIRCUIT, ["E0205", "E0205"]),
+            ("bad_range.dp", BAD_RANGE, ["E0310", "E0304"]),
         ]
         for name, source, expected in cases:
             if not check_codes(compiler, work, name, source, expected):

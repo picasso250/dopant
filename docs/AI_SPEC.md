@@ -1,16 +1,16 @@
-# Qi · Agent Quick Reference
+# Dopant · Agent Quick Reference
 
 Read this specification once, then start implementing. Use your best guess. Prefer compiler feedback over speculation.
 
-Use `qi doc builtin` for builtin APIs, `qi doc std` for the package catalog, and `qi doc std/<pkg> ...` for package APIs when needed. Read library implementations only when public signatures and diagnostics are insufficient. Do not exhaustively investigate the standard library before writing code.
+Use `dopant doc builtin` for builtin APIs, `dopant doc std` for the package catalog, and `dopant doc std/<pkg> ...` for package APIs when needed. Read library implementations only when public signatures and diagnostics are insufficient. Do not exhaustively investigate the standard library before writing code.
 
 Build early, iterate on concrete errors, and verify behavior with end-to-end tests.
 
 ## CLI
 
-Use `qi --help` and `qi <command> --help` for options. Check one compilation unit (one directory or explicit .qi files) with `qi check --error-format=json INPUT`. `qi build` / `qi run` require `fun main()`; `qi run INPUT -- args...` passes arguments to the program. `qi test INPUT` runs `test "name" { ... }` (including `*_test.qi`; prefer cross-module E2E tests).
+Use `dopant --help` and `dopant <command> --help` for options. Check one compilation unit (one directory or explicit .dp files) with `dopant check --error-format=json INPUT`. `dopant build` / `dopant run` require `fun main()`; `dopant run INPUT -- args...` passes arguments to the program. `dopant test INPUT` runs `test "name" { ... }` (including `*_test.dp`; prefer cross-module E2E tests).
 
-- Optional root `qi.json`: `{"deps":{"pkg":{"repo":"...","rev":"<40-hex>"}}}` (`qi fetch` caches under `<root>/.qi/pkg/`; `import "./pkg"` selects local).
+- Optional root `dopant.json`: `{"deps":{"pkg":{"repo":"...","rev":"<40-hex>"}}}` (`dopant fetch` caches under `<root>/.dopant/pkg/`; `import "./pkg"` selects local).
 
 ## Syntax & Types
 
@@ -22,7 +22,7 @@ Use `qi --help` and `qi <command> --help` for options. Check one compilation uni
 - Primitives: `i64`, `i32`, `u8`, `u16`, `u32`, `bool`, `str`, `f32`, `f64`, `void`. Lossless widening is implicit: `u8→u16→u32→i64` and `u8/u16→i32→i64`. In-range signed literals (including a leading minus) adapt to `i32` in context. `u8/u16/u32(x)` truncate low N bits; `i32(x)` truncates to low 32 bits and sign-extends; ordinary int math yields `i64`; integer `/` truncates toward zero, `%` is the remainder with the dividend’s sign (e.g. `-7 % 3 == -1`); no implicit int↔float or narrowing. Floats support `+ - * /` (no `%`, bitwise, or map keys).
 - Compound assignments `+= -= *= /= %= &= |= ^= <<= >>=` evaluate target once (narrow integer targets compute in `i64` and wrap to low 8/16/32 bits; `i32` interprets the result as signed; shift counts 0..63; div/mod by zero traps).
 - Strings: immutable, byte-indexed UTF-8; `s[i]` is a byte, slicing copies; unsigned byte ordering; `+`/`+=` concatenate, `'x'` is a byte char. `str(view[u8])` copies raw bytes without UTF-8 validation. String algorithms are in `std/strings`. Opt-in `f"hi {x}"` uses `str(x)` (including user-defined zero-argument `str(): str` methods; `{{` escapes `{`; no format specifiers).
-- Containers: `list[T]` uses `[]`; `view[T]` is an explicit zero-copy read-only window (`view(xs)`, `xs[a..b]`), fixed range following owner growth, traps past live owner length; no implicit conversions. `map[K, V]` uses `{}`; lookup `m[k]` returns `option[V]`, assignment `m[k] = v` inserts/replaces. Empty `[]`/`{}`/`none` require type context. API signatures: `qi doc builtin`.
+- Containers: `list[T]` uses `[]`; `view[T]` is an explicit zero-copy read-only window (`view(xs)`, `xs[a..b]`), fixed range following owner growth, traps past live owner length; no implicit conversions. `map[K, V]` uses `{}`; lookup `m[k]` returns `option[V]`, assignment `m[k] = v` inserts/replaces. Empty `[]`/`{}`/`none` require type context. API signatures: `dopant doc builtin`.
 - Structs & enums: `type P { ... }` (one `field: Type` per line; construct all fields `P { x: 1, y: 2 }`). `enum E { ... }` (**one variant per line, no commas**; unit, `Tuple(T)`, or `Struct { a: A }`; recursive allowed). Exhaustive `match` arms: `E.V(x) => expr` or `=> { stmts }` (or single `ret`/`err`/`break`/`continue`/assign); patterns are not recursive; unit variants may share an arm `E.A | E.B => expr`. `option[T]` uses `some(v)`/`none`.
 - First-class `fun(A): R` and read-only value-capture closures `fun(x: i64): i64 { ret x + n }`.
 - Explicit Tier-2 generics: `type Box[T] { v: T }`, `fun id[T](x: T): T { ret x }`. **Always pass `[T]` explicitly** (`Box[str]`, `id[i64](1)`). No inference, traits, generic methods, generic enums, or closures inside generic functions.
@@ -37,6 +37,6 @@ Use `qi --help` and `qi <command> --help` for options. Check one compilation uni
 
 ## Packages, `std/` & Builtins
 
-- Modules: extensionless `import "path/name"` resolves `path/name.qi` or `path/name/` (both = error; same for `std/` and cached dep submodules). Directory modules own immediate selected `.qi` files (no file in two modules). Export with `pub`. File-scope imports may appear anywhere (`qi fmt` hoists them). `*_windows.qi`/`*_linux.qi` auto-select by `--target`.
+- Modules: extensionless `import "path/name"` resolves `path/name.dp` or `path/name/` (both = error; same for `std/` and cached dep submodules). Directory modules own immediate selected `.dp` files (no file in two modules). Export with `pub`. File-scope imports may appear anywhere (`dopant fmt` hoists them). `*_windows.dp`/`*_linux.dp` auto-select by `--target`.
 - CLI arguments come from `std/os` (`os.args()[1..]` excludes executable; there is no global `argv`). Prefer `std/process` for subprocesses (explicit executable path, args exclude argv[0]); `std/fs` for filesystem operations.
 - Unsafe native interfaces (`asm`, `extern`, `syscall`, `std/ffi`, `ptr`, `sizeof`/`alignof`/`offsetof`, struct layout & callbacks): see `docs/UNSAFE_FFI.md`.

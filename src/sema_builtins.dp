@@ -1,0 +1,1066 @@
+# Package let declarations are compile-time literals, never runtime roots.
+fun sema_find_global(program: AstProgram, name: str): i64 {
+    for i in 0..program.globals.len {
+        if program.globals[i].name == name { ret i }
+    }
+    ret -1
+}
+fun sema_global_scalar(t: str): bool {
+    ret sema_is_int(t) == 1 || t == "bool" || t == "str" || is_float_type(t) == 1
+}
+fun sema_const_error(ctx: SemaCtx, e: AstExpr, message: str): str {
+    sema_err_expr(ctx, "E0320", e, message)
+    ret "<error>"
+}
+fun sema_const_shape(e: AstExpr): bool {
+    if e.kind == ExprKind.Literal || e.kind == ExprKind.Bool || e.kind == ExprKind.String || e.kind == ExprKind.Float || e.kind == ExprKind.Var || e.kind == ExprKind.LayoutQuery { ret true }
+    if e.kind == ExprKind.FieldAccess { ret expr_object(e).kind == ExprKind.Var }
+    if e.kind == ExprKind.Unary { ret sema_const_shape(expr_right(e)) }
+    if e.kind == ExprKind.Binary { ret sema_const_shape(expr_left(e)) && sema_const_shape(expr_right(e)) }
+    ret false
+}
+fun sema_const_int(e: AstExpr, n: i64): void {
+    e.kind = ExprKind.Literal
+    e.value = str(n)
+    e.type_name = ""
+}
+fun sema_const_bool(e: AstExpr, b: bool): void {
+    e.kind = ExprKind.Bool
+    e.value = "0"
+    if b { e.value = "1" }
+    e.type_name = ""
+}
+fun sema_fold_const(ctx: SemaCtx, e: AstExpr): bool {
+    if e.kind == ExprKind.Literal || e.kind == ExprKind.Bool || e.kind == ExprKind.String || e.kind == ExprKind.Float { ret true }
+    if e.kind == ExprKind.Unary {
+        let r = expr_right(e)
+        if !sema_fold_const(ctx, r) { ret false }
+        if e.op == "!" && r.kind == ExprKind.Bool {
+            sema_const_bool(e, r.value != "1")
+            ret true
+        }
+        if r.kind == ExprKind.Literal {
+            let n = asm_number(r.value)
+            if e.op == "-" { sema_const_int(e, 0 - n)
+                ret true }
+            if e.op == "~" { sema_const_int(e, ~n)
+                ret true }
+        }
+        if r.kind == ExprKind.Float && e.op == "-" {
+            let mask = -9223372036854775808
+            if r.resolved_type == "f32" { mask = 2147483648 }
+            e.kind = ExprKind.Float
+            e.type_name = str(asm_number(r.type_name) ^ mask)
+            e.value = "-" + r.value
+            ret true
+        }
+    }
+    if e.kind == ExprKind.Binary {
+        let l = expr_left(e)
+        let r = expr_right(e)
+        if !sema_fold_const(ctx, l) { ret false }
+        let op = e.op
+        # Runtime short-circuit semantics, even when the skipped side divides by zero.
+        if l.kind == ExprKind.Bool && ((op == "&&" && l.value == "0") || (op == "||" && l.value == "1")) {
+            sema_const_bool(e, l.value == "1")
+            ret true
+        }
+        if !sema_fold_const(ctx, r) { ret false }
+        if l.kind == ExprKind.Literal && r.kind == ExprKind.Literal {
+            let a = asm_number(l.value)
+            let b = asm_number(r.value)
+            if op == "+" { sema_const_int(e, a + b)
+                ret true }
+            if op == "-" { sema_const_int(e, a - b)
+                ret true }
+            if op == "*" { sema_const_int(e, a * b)
+                ret true }
+            if op == "/" || op == "%" {
+                if b == 0 || (a == -9223372036854775808 && b == -1) {
+                    sema_const_error(ctx, e, "invalid constant integer division")
+                    ret false
+                }
+                if op == "/" { sema_const_int(e, a / b) } else { sema_const_int(e, a % b) }
+                ret true
+            }
+            if op == "&" { sema_const_int(e, a & b)
+                ret true }
+            if op == "|" { sema_const_int(e, a | b)
+                ret true }
+            if op == "^" { sema_const_int(e, a ^ b)
+                ret true }
+            if op == "<<" || op == ">>" {
+                if b < 0 || b > 63 {
+                    sema_const_error(ctx, e, "constant shift count must be 0..63")
+                    ret false
+                }
+                if op == "<<" { sema_const_int(e, a << b) } else { sema_const_int(e, a >> b) }
+                ret true
+            }
+            if op == "==" { sema_const_bool(e, a == b)
+                ret true }
+            if op == "!=" { sema_const_bool(e, a != b)
+                ret true }
+            if op == "<" { sema_const_bool(e, a < b)
+                ret true }
+            if op == "<=" { sema_const_bool(e, a <= b)
+                ret true }
+            if op == ">" { sema_const_bool(e, a > b)
+                ret true }
+            if op == ">=" { sema_const_bool(e, a >= b)
+                ret true }
+        }
+        if l.kind == ExprKind.Bool && r.kind == ExprKind.Bool {
+            if op == "&&" { sema_const_bool(e, l.value == "1" && r.value == "1")
+                ret true }
+            if op == "||" { sema_const_bool(e, l.value == "1" || r.value == "1")
+                ret true }
+            if op == "==" { sema_const_bool(e, l.value == r.value)
+                ret true }
+            if op == "!=" { sema_const_bool(e, l.value != r.value)
+                ret true }
+        }
+        if l.kind == ExprKind.String && r.kind == ExprKind.String {
+            if op == "+" { e.kind = ExprKind.String
+                e.value = l.value + r.value
+                ret true }
+            if op == "==" { sema_const_bool(e, l.value == r.value)
+                ret true }
+            if op == "!=" { sema_const_bool(e, l.value != r.value)
+                ret true }
+            if op == "<" { sema_const_bool(e, l.value < r.value)
+                ret true }
+            if op == "<=" { sema_const_bool(e, l.value <= r.value)
+                ret true }
+            if op == ">" { sema_const_bool(e, l.value > r.value)
+                ret true }
+            if op == ">=" { sema_const_bool(e, l.value >= r.value)
+                ret true }
+        }
+    }
+    sema_const_error(ctx, e, "unsupported compile-time expression in global let")
+    ret false
+}
+fun sema_eval_global(ctx: SemaCtx, g: AstGlobalLet): str {
+    if g.state == 2 { ret g.typ }
+    if g.state == 1 { ret sema_const_error(ctx, g.decl.value_expr, "cyclic global let: " + g.name) }
+    g.state = 1
+    let old_file = ctx.current_file
+    let old_pkg = ctx.current_pkg
+    ctx.current_file = g.decl.file
+    ctx.current_pkg = g.pkg
+    let e = g.decl.value_expr
+    let typ = "<error>"
+    if g.decl.has_init == 0 || !sema_const_shape(e) {
+        sema_err_stmt(ctx, "E0320", g.decl, "global let requires a compile-time scalar or string initializer")
+    } else {
+        let hint = g.decl.type_name
+        if hint.len > 0 && !sema_global_scalar(hint) {
+            sema_err_stmt(ctx, "E0320", g.decl, "global let type must be scalar or str")
+        } else {
+            let errors = ctx.bag.error_count
+            let actual = sema_check_expr_expect(ctx, e, hint)
+            if ctx.bag.error_count == errors && sema_is_err(actual) == 0 {
+                if !sema_global_scalar(actual) || (hint.len > 0 && sema_types_compat(hint, actual) == 0) {
+                    sema_err_stmt(ctx, "E0320", g.decl, "global let initializer type mismatch")
+                } else if sema_fold_const(ctx, e) {
+                    typ = actual
+                    if hint.len > 0 { typ = hint }
+                }
+            }
+        }
+    }
+    g.typ = typ
+    g.state = 2
+    ctx.current_file = old_file
+    ctx.current_pkg = old_pkg
+    ret typ
+}
+fun sema_use_global(ctx: SemaCtx, e: AstExpr, idx: i64): str {
+    let g = ctx.program.globals[idx]
+    if g.pkg != ctx.current_pkg && g.is_pub == 0 {
+        sema_err_expr(ctx, "E0504", e, "global let is private: " + g.name)
+        ret sema_set_type(e, "<error>")
+    }
+    let t = sema_eval_global(ctx, g)
+    if sema_is_err(t) == 1 { ret sema_set_type(e, t) }
+    let v = g.decl.value_expr
+    e.kind = v.kind
+    e.value = v.value
+    e.type_name = v.type_name
+    e.args = []
+    e.kids = []
+    ret sema_set_type(e, t)
+}
+fun sema_check_globals(ctx: SemaCtx): void {
+    for i in 0..ctx.program.globals.len {
+        let g = ctx.program.globals[i]
+        let name = g.decl.name
+        if sema_find_global(ctx.program, g.name) != i || sema_find_func(ctx.program, g.name) >= 0 || sema_find_struct(ctx.program, g.name) >= 0 || sema_find_enum(ctx.program, g.name) >= 0 || sema_find_extern(ctx.program, g.pkg, name) >= 0 || sema_is_builtin_value(name) == 1 || name == "none" || name == "main" {
+            sema_err_stmt(ctx, "E0201", g.decl, "duplicate or reserved global let name: " + name)
+        }
+    }
+    for g in ctx.program.globals { sema_eval_global(ctx, g) }
+}
+
+# Builtin call typechecking (split from sema.dp).
+# Native callbacks may receive a borrowed scalar-only struct by address.
+# Its payload has no GC header, and matches the ordinary field layout.
+fun sema_native_callback_param(program: AstProgram, typ: str): i64 {
+    if sema_is_int(typ) == 1 { ret 1 }
+    let idx = sema_find_struct(program, typ)
+    if idx < 0 { ret 0 }
+    let fields = program.structs[idx].fields
+    if fields.len == 0 { ret 0 }
+    for field in fields {
+        let t = field.type_name
+        if sema_is_int(t) == 0 && t != "bool" && is_float_type(t) == 0 { ret 0 }
+    }
+    ret 1
+}
+
+# Preserve contextual byte-list typing for str(view([65, ...])) without
+# imposing a view type on arbitrary expressions such as match or if.
+fun sema_check_str_operand(ctx: SemaCtx, value: AstExpr): str {
+    if value.kind == ExprKind.Call && value.name == "view" && sema_resolve_var(ctx, "view") < 0 {
+        ret sema_check_expr_expect(ctx, value, "view[u8]")
+    }
+    ret sema_check_expr(ctx, value)
+}
+# Both explicit str(x) and interpolation lower through this rule. The operand
+# is already checked: never resolve it again after semantic rewriting.
+fun sema_lower_str(ctx: SemaCtx, expr: AstExpr, value: AstExpr, typ: str): str {
+    if sema_is_err(typ) == 1 { ret "<error>" }
+    if typ == "str" || typ == "bool" || typ == "view[u8]" || sema_is_int(typ) == 1 {
+        ret "str"
+    }
+    if is_float_type(typ) == 1 {
+        expr.name = "$float$format_" + typ
+        ctx.program.uses_float_text = 1
+        ret "str"
+    }
+    if typ == "error" {
+        expr.kind = ExprKind.ErrorMethod
+        expr.name = "str"
+        expr_set_object(expr, value)
+        expr.args = []
+        ret "str"
+    }
+    let midx = sema_find_method(ctx.program, typ, "str")
+    if midx >= 0 {
+        let fn = ctx.program.funcs.data[midx]
+        if fn.params.len == 0 && fn.type_name == "str" {
+            if fn.pkg != ctx.current_pkg && fn.is_pub == 0 {
+                let d = sema_err_expr(ctx, "E0504", value, "str conversion method is private to its package")
+                diag_def(d, sema_fmt_func_def(fn))
+                ret "<error>"
+            }
+            expr.kind = ExprKind.MethodCall
+            expr.name = "str"
+            expr.type_name = fn.symbol_name
+            expr_set_object(expr, value)
+            expr.args = []
+            ret "str"
+        }
+    }
+    let d = sema_err_expr(ctx, "E0304", value, "type '" + sema_fmt_type(typ) + "' has no str conversion")
+    diag_detail(d, "str | integer | bool | float | view[u8] | error | str(): str method", sema_fmt_type(typ), "define a zero-argument str(): str method or convert explicitly")
+    ret "<error>"
+}
+# Public builtin documentation and diagnostic signatures. Internal __* hooks
+# are deliberately not part of the public API.
+fun builtin_signatures(): list[str] {
+    ret [
+        "# Output and control",
+        "print(text: str): void",
+        "println(text: str): void",
+        "eprint(text: str): void",
+        "eprintln(text: str): void",
+        "exit(code: i64): void",
+        "panic(message: str): never",
+        "assert(condition: bool[, message: str]): void",
+        "# Conversion and numeric text",
+        "str(value: str | integer | bool | float | view[u8] | error | str(): str method): str",
+        "error(value: any non-void value): error",
+        "i64(value: integer | float): i64",
+        "u8(value: integer): u8",
+        "u16(value: integer): u16",
+        "u32(value: integer): u32",
+        "i32(value: integer): i32",
+        "f32(value: integer | float): f32",
+        "f64(value: integer | float): f64",
+        "parse_i64(text: str): option[i64]",
+        "parse_f32(text: str): option[f32]",
+        "parse_f64(text: str): option[f64]",
+        "format_f32(value: f32): str",
+        "format_f64(value: f64): str",
+        "# Floating-point bit conversion",
+        "f32_bits(value: f32): i64",
+        "f64_bits(value: f64): i64",
+        "f32_from_bits(bits: i64): f32",
+        "f64_from_bits(bits: i64): f64",
+        "# Bytes, lists and views",
+        "bytes(text: str): list[u8]",
+        "view(value: list[T] | view[T]): view[T]",
+        "view(text: str): view[u8]",
+        "list_fill(count: i64, value: T): list[T]",
+        "push(xs: list[T], value: T): void",
+        "pop(xs: list[T]): option[T]",
+        "truncate(xs: list[T], length: i64): void",
+        "extend(dst: list[T], src: view[T] | list[T]): void",
+        "extend(dst: list[u8], src: str): void",
+        "# Option constructors and fallible returns",
+        "some(value: T): option[T]",
+        "none: option[T] (requires type context)",
+        "err value: failure return statement (not a value constructor)",
+        "# Compile-time embedding and native interop",
+        "embed(path: string literal): list[u8]",
+        "sizeof(Type): i64",
+        "alignof(Type): i64",
+        "offsetof(Struct, field): i64",
+        "ptr(value: top-level callback | struct | raw pointer): i64",
+        "ref[T](address: i64): T (unsafe; nonempty scalar-only struct)",
+        "syscall(nr: i64[, a1..a6: i64 | raw pointer]): i64 (Linux only)",
+    ]
+}
+
+fun builtin_signature(name: str): str {
+    let out = ""
+    for sig in builtin_signatures() {
+        if text_starts_with(sig, name + "(") == 1 || text_starts_with(sig, name + ":") == 1 || text_starts_with(sig, name + "[") == 1 {
+            if out.len > 0 { out += " | " }
+            out += sig
+        }
+    }
+    ret out
+}
+
+fun builtin_map_doc(): str {
+    ret "m.len: i64; m[key: K]: option[V]; m[key] = value; m.has(key: K): bool; m.del(key: K): bool; m.keys(): list[K]"
+}
+
+fun builtin_error_doc(): str {
+    ret "e.is(Type): bool; e.as(Type): option[Type]; str(e): str"
+}
+
+fun builtin_doc(): str {
+    let out = "# Predeclared identifiers (no import; signatures are descriptive)\n"
+    for sig in builtin_signatures() {
+        if text_starts_with(sig, "# ") == 1 { out += "\n" }
+        out += sig + "\n"
+    }
+    out += "\n# Types\ni64, i32, u8, u16, u32, bool, str, f32, f64, void, error\nlist[T], view[T], map[K, V], option[T], fun(A): R\n"
+    out += "!T (fallible return only)\n"
+    out += "\n# map[K, V]\n" + builtin_map_doc() + "\n"
+    out += "\n# error\n" + builtin_error_doc() + "\n"
+    out += "\n# str\ns.len: i64; s[i]: u8; s[a..b]: str; str(view[u8]) copies raw bytes without UTF-8 validation; bytes(s) copies bytes; string algorithms: dopant doc std/strings\n"
+    out += "\n# list[T]\nxs.len: i64; xs.cap: i64; xs[i]: T (mutable); xs[a..b]: view[T]\n"
+    out += "pop removes the last element, or returns none when empty. truncate only shrinks (0 <= length <= xs.len).\n"
+    out += "extend appends a shallow snapshot; self-extension is valid; element types must match.\n"
+    out += "\n# view[T]\nv.len: i64; v[i]: T; v[a..b]: view[T]; read-only, zero-copy, fixed range following its owner; access checks live owner length.\n"
+    out += "\n# Unsafe representation access (see docs/UNSAFE_FFI.md)\ns.data: read-only raw pointer to u8; xs.data: raw pointer to T; v.data: read-only raw pointer to T.\n"
+    out += "Direct writes to list descriptor fields (len, cap, data) are low-level; use push, extend, pop and truncate for ordinary code.\nKeep pointer owners alive; do not retain raw data pointers across resize or asynchronous use.\n"
+    ret out
+}
+
+fun sema_builtin_error(ctx: SemaCtx, name: str, code: str, expr: AstExpr, message: str): Diagnostic {
+    let d = sema_err_expr(ctx, code, expr, message)
+    let signature = builtin_signature(name)
+    if signature.len > 0 { diag_def(d, signature) }
+    ret d
+}
+
+fun sema_check_builtin_call(ctx: SemaCtx, expr: AstExpr, expected: str): str {
+    let name = expr.name
+    let argc = expr.args.len
+    # A borrowed native payload has exactly the ordinary struct reference
+    # representation. The RawPtrAddr IR node is a representation identity
+    # in either direction; no allocation or memory access occurs here.
+    if mono_head(name) == "ref" {
+        let types = mono_args(name)
+        if types.len != 1 || argc != 1 {
+            sema_builtin_error(ctx, "ref", "E0312", expr, "ref expects one struct type argument and one i64 address")
+            ret "<error>"
+        }
+        let typ = sema_resolve_type(ctx.program, ctx.current_file, types[0])
+        if sema_find_struct(ctx.program, typ) < 0 || sema_native_callback_param(ctx.program, typ) == 0 {
+            sema_builtin_error(ctx, "ref", "E0312", expr, "ref requires a nonempty ordinary struct containing only scalar fields")
+            ret "<error>"
+        }
+        sema_check_generic_arg_visibility(ctx, expr, name)
+        let hidden = sema_first_private_type(ctx.program, ctx.current_pkg, typ)
+        if hidden.len > 0 {
+            let inherited = 0
+            for arg in ctx.current_mono_args {
+                if arg == hidden || sema_first_private_type(ctx.program, ctx.current_pkg, arg) == hidden { inherited = 1 }
+            }
+            if inherited == 0 {
+                sema_err_expr(ctx, "E0504", expr, "ref of private type '" + sema_display_name(hidden) + "'")
+                ret "<error>"
+            }
+        }
+        let address = expr.args[0]
+        let at = sema_check_expr(ctx, address)
+        if at != "i64" {
+            if sema_is_err(at) == 0 {
+                sema_builtin_error(ctx, "ref", "E0312", expr, "ref address must be i64; use ptr(...) for raw data pointers")
+            }
+            ret "<error>"
+        }
+        expr.kind = ExprKind.RawPtrAddr
+        expr_set_right(expr, address)
+        expr.args = []
+        ret typ
+    }
+    # Address of a top-level Dopant function for a native Windows callback.
+    # Unlike a first-class fun value, this is the raw code entry, not a
+    # closure descriptor. Do not evaluate the argument as a function value.
+    if name == "ptr" {
+        if argc != 1 {
+            sema_builtin_error(ctx, name, "E0312", expr, "ptr expects exactly one top-level function name")
+            ret "<error>"
+        }
+        let target = expr.args.data[0]
+        if target.kind == ExprKind.Var && sema_resolve_var(ctx, target.name) < 0 {
+            let qname = sema_qualify_name(ctx.current_pkg, target.name)
+            let fidx = sema_find_func(ctx.program, qname)
+            if fidx >= 0 {
+                let fn = ctx.program.funcs.data[fidx]
+                if sema_is_main_fn(fn) == 1 || fn.recv_type.len > 0 {
+                    sema_builtin_error(ctx, name, "E0312", expr, "ptr cannot take main or a method")
+                    ret "<error>"
+                }
+                if sema_is_int(fn.type_name) == 0 && fn.type_name != "void" {
+                    sema_builtin_error(ctx, name, "E0312", expr, "ptr callback return must be an integer or void (Win64 integer ABI)")
+                    ret "<error>"
+                }
+                let i = 0
+                for i < fn.params.len {
+                    let typ = fn.params.data[i].type_name
+                    if sema_native_callback_param(ctx.program, typ) == 0 {
+                        sema_builtin_error(ctx, name, "E0312", expr, "ptr callback parameters must be integers or scalar-only struct references (Win64 ABI)")
+                        ret "<error>"
+                    }
+                    i = i + 1
+                }
+                expr.kind = ExprKind.FnAddr
+                expr.name = fn.symbol_name
+                if expr.name.len == 0 { expr.name = fn.name }
+                expr.args = []
+                ret "i64"
+            }
+            sema_builtin_error(ctx, name, "E0312", expr, "ptr requires a declared top-level Dopant function, not a method, builtin or extern")
+            ret "<error>"
+        }
+        # Raw .data pointers may also be converted to i64 for native ABI
+        # structs. The caller must keep the backing allocation alive.
+        let t = sema_check_expr(ctx, target)
+        if sema_is_any_ptr(t) == 1 || sema_find_struct(ctx.program, t) >= 0 {
+            expr.kind = ExprKind.RawPtrAddr
+            expr_set_right(expr, target)
+            expr.args = []
+            ret "i64"
+        }
+        if sema_is_err(t) == 0 {
+            sema_builtin_error(ctx, name, "E0312", expr, "ptr requires a top-level function, ordinary struct or raw .data pointer, not a closure/other value")
+        }
+        ret "<error>"
+    }
+    if name == "view" {
+        if argc != 1 {
+            sema_builtin_error(ctx, name, "E0312", expr, "view expects one list, str or view")
+            ret "<error>"
+        }
+        let arg = expr.args.data[0]
+        let t = ""
+        if sema_is_slice(expected) == 1 && (arg.kind == ExprKind.EmptyList || arg.kind == ExprKind.ListLit) {
+            t = sema_check_expr_expect(ctx, arg, sema_list_type(sema_slice_elem(expected)))
+        } else {
+            t = sema_check_expr(ctx, arg)
+        }
+        if sema_is_array(t) == 1 { ret "view[" + sema_array_elem(t) + "]" }
+        if t == "str" { ret "view[u8]" }
+        if sema_is_slice(t) == 1 || sema_is_err(t) == 1 { ret t }
+        let d = sema_builtin_error(ctx, name, "E0312", expr, "view requires a list, str or view")
+        diag_detail(d, "list[T] | str | view[T]", sema_fmt_type(t), "")
+        ret "<error>"
+    }
+    if is_float_text_builtin(name) == 1 {
+        let src = "str"
+        let dst = "str"
+        if name == "parse_f32" {
+            dst = "option[f32]"
+        } else if name == "parse_f64" {
+            dst = "option[f64]"
+        } else if name == "format_f32" {
+            src = "f32"
+        } else {
+            src = "f64"
+        }
+        if argc != 1 {
+            sema_builtin_error(ctx, name, "E0312", expr, name + " expects one argument")
+            ret "<error>"
+        }
+        let t = sema_check_expr_expect(ctx, expr.args.data[0], src)
+        if sema_types_compat(src, t) == 0 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "invalid argument to " + name)
+            diag_detail(d, src, t, "")
+        }
+        ctx.program.uses_float_text = 1
+        expr.name = "$float$" + name
+        ret dst
+    }
+    if is_float_bits_builtin(name) == 1 {
+        let src = "i64"
+        let dst = "i64"
+        if name == "f32_bits" {
+            src = "f32"
+        } else if name == "f64_bits" {
+            src = "f64"
+        } else if name == "f32_from_bits" {
+            dst = "f32"
+        } else {
+            dst = "f64"
+        }
+        if argc != 1 {
+            sema_builtin_error(ctx, name, "E0312", expr, name + " expects one argument")
+            ret "<error>"
+        }
+        let t = sema_check_expr(ctx, expr.args.data[0])
+        if t != src && sema_is_err(t) == 0 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "invalid bit conversion")
+            diag_detail(d, src, t, "")
+        }
+        ret dst
+    }
+    if sema_is_int(name) == 1 || is_float_type(name) == 1 {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "numeric conversion expects one argument")
+            diag_detail(d, "one numeric argument", str(argc) + " args", "")
+            ret "<error>"
+        }
+        let context = ""
+        if is_float_type(name) == 1 {
+            context = name
+        }
+        let t = sema_check_expr_expect(ctx, expr.args.data[0], context)
+        if sema_is_err(t) == 1 {
+            ret "<error>"
+        }
+        if is_float_type(t) == 1 && narrow_width(name) == 0 {
+            ret name
+        }
+        if sema_is_int(t) == 0 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "integer conversion requires an integer")
+            diag_detail(d, "i64 | i32 | u8 | u16 | u32", sema_fmt_type(t), "")
+            ret "<error>"
+        }
+        ret name
+    }
+    if name == "some" {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "some expects 1 argument, got " + str(argc))
+            diag_detail(d, "some(value)", str(argc) + " args", "")
+            ret "<error>"
+        }
+        let inner_exp = ""
+        if sema_is_option(expected) == 1 {
+            inner_exp = sema_option_inner(expected)
+        }
+        let vt = sema_check_expr_expect(ctx, expr.args.data[0], inner_exp)
+        if vt == "void" {
+            let d = sema_builtin_error(ctx, name, "E0314", expr.args.data[0], "cannot wrap void value in some(...)")
+            diag_detail(d, "non-void value", "void", "")
+            ret "<error>"
+        }
+        expr.kind = ExprKind.OptSome
+        expr_set_right(expr, expr.args.data[0])
+        if inner_exp.len > 0 {
+            if sema_types_compat(inner_exp, vt) == 0 {
+                let d = sema_builtin_error(ctx, name, "E0304", expr.args.data[0], "some(...) value type mismatch")
+                diag_detail(d, sema_fmt_type(inner_exp), sema_fmt_type(vt), "")
+            }
+            ret expected
+        }
+        if sema_is_err(vt) == 1 {
+            ret "<error>"
+        }
+        ret "option[" + vt + "]"
+    }
+    if name == "ok" {
+        let d = sema_builtin_error(ctx, name, "E0114", expr, "obsolete ok(...) constructor")
+        diag_detail(d, "ret value", "ok(...)", "use 'ret value' in !T functions; ok(v) is only a match pattern")
+        ret "<error>"
+    }
+    if name == "error" {
+        if argc != 1 {
+            sema_builtin_error(ctx, name, "E0312", expr, "error expects exactly one argument")
+            ret "<error>"
+        }
+        let typ = sema_check_expr(ctx, expr.args.data[0])
+        if sema_is_err(typ) == 1 { ret "<error>" }
+        if typ == "void" {
+            sema_builtin_error(ctx, name, "E0314", expr, "cannot convert void to error")
+            ret "<error>"
+        }
+        ret "error"
+    }
+    if name == "list_fill" {
+        if argc != 2 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "list_fill expects 2 arguments (count, value), got " + str(argc))
+            diag_detail(d, "list_fill(i64, T)", str(argc) + " args", "")
+            ret "<error>"
+        }
+        let ct = sema_check_expr(ctx, expr.args.data[0])
+        if sema_is_err(ct) == 0 && sema_is_int(ct) == 0 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "list_fill count must be an integer")
+            diag_detail(d, "i64", sema_fmt_type(ct), "")
+        }
+        let elem_exp = ""
+        if sema_is_array(expected) == 1 {
+            elem_exp = sema_array_elem(expected)
+        }
+        let vt = sema_check_expr_expect(ctx, expr.args.data[1], elem_exp)
+        if sema_is_err(vt) == 1 {
+            ret "<error>"
+        }
+        if vt == "void" {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[1], "list_fill initial value cannot be void")
+            diag_detail(d, "non-void value", "void", "")
+            ret "<error>"
+        }
+        if elem_exp.len > 0 && sema_types_compat(elem_exp, vt) == 0 {
+            let d = sema_builtin_error(ctx, name, "E0304", expr.args.data[1], "list_fill initial value type mismatch")
+            diag_detail(d, sema_fmt_type(elem_exp), sema_fmt_type(vt), "")
+            ret sema_list_type(elem_exp)
+        }
+        if elem_exp.len > 0 && sema_types_compat(elem_exp, vt) == 1 {
+            ret sema_list_type(elem_exp)
+        }
+        ret sema_list_type(vt)
+    }
+    if name == "print" || name == "println" || name == "eprint" || name == "eprintln" {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, name + " expects 1 argument, got " + str(argc))
+            diag_detail(d, "(str)", str(argc) + " args", "")
+            ret "void"
+        }
+        let t0 = sema_check_expr_expect(ctx, expr.args.data[0], "str")
+        if sema_is_err(t0) == 0 && t0 != "str" {
+            if name == "print" {
+                let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "print expects str argument")
+                diag_detail(d, "str", sema_fmt_type(t0), "convert integers with str(x)")
+            } else {
+                let d = sema_builtin_error(ctx, name, "E0304", expr.args.data[0], name + " expects str argument")
+                diag_detail(d, "str", sema_fmt_type(t0), "convert integers with str(x)")
+            }
+        }
+        ret "void"
+    }
+    if name == "exit" {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "exit expects (i64)")
+            diag_detail(d, "(i64)", str(argc) + " args", "")
+            ret "void"
+        }
+        let t0 = sema_check_expr(ctx, expr.args.data[0])
+        if sema_is_err(t0) == 0 && sema_is_int(t0) == 0 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "exit expects i64 status code")
+            diag_detail(d, "i64", sema_fmt_type(t0), "")
+        }
+        ret "void"
+    }
+    if name == "assert" {
+        if argc != 1 && argc != 2 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "assert expects (bool) or (bool, str)")
+            diag_detail(d, "(bool, str)", str(argc) + " args", "")
+            ret "void"
+        }
+        let t0 = sema_check_expr_expect(ctx, expr.args.data[0], "bool")
+        if sema_is_err(t0) == 0 && t0 != "bool" {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "assert condition must be bool")
+            diag_detail(d, "bool", sema_fmt_type(t0), "use a comparison like x == y")
+        }
+        if argc == 2 {
+            let t1 = sema_check_expr_expect(ctx, expr.args.data[1], "str")
+            if sema_is_err(t1) == 0 && t1 != "str" {
+                let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[1], "assert message must be str")
+                diag_detail(d, "str", sema_fmt_type(t1), "")
+            }
+        }
+        ret "void"
+    }
+    if name == "str" {
+        if argc != 1 {
+            sema_builtin_error(ctx, name, "E0312", expr, "str expects exactly one argument")
+            ret "<error>"
+        }
+        let value = expr.args.data[0]
+        let typ = sema_check_str_operand(ctx, value)
+        ret sema_lower_str(ctx, expr, value, typ)
+    }
+    if name == "__str_new" {
+        if argc != 2 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__str_new expects 2 arguments")
+            diag_detail(d, "(ptr, i64)", str(argc) + " args", "")
+            ret "str"
+        }
+        let t0 = sema_check_expr(ctx, expr.args.data[0])
+        let t1 = sema_check_expr(ctx, expr.args.data[1])
+        if sema_is_err(t0) == 0 && sema_is_any_ptr(t0) == 0 && sema_is_int(t0) == 0 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "__str_new first argument must be a byte pointer or address")
+            diag_detail(d, "ptr | i64", sema_fmt_type(t0), "")
+        }
+        if sema_is_err(t1) == 0 && sema_is_int(t1) == 0 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[1], "__str_new length must be i64")
+            diag_detail(d, "i64", sema_fmt_type(t1), "")
+        }
+        ret "str"
+    }
+    if name == "bytes" || name == "parse_i64" {
+        let rt = "u8[]"
+        if name == "parse_i64" {
+            rt = "option[i64]"
+        }
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, name + " expects (str)")
+            diag_detail(d, "(str)", str(argc) + " args", "")
+            ret rt
+        }
+        let t0 = sema_check_expr(ctx, expr.args.data[0])
+        if sema_is_err(t0) == 0 && t0 != "str" {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], name + " expects str argument")
+            diag_detail(d, "str", sema_fmt_type(t0), "")
+        }
+        ret rt
+    }
+    if name == "__fs_read_file" {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__fs_read_file expects (str)")
+            diag_detail(d, "(str)", str(argc) + " args", "")
+            ret "u8[]"
+        }
+        let t0 = sema_check_expr(ctx, expr.args.data[0])
+        if sema_is_err(t0) == 0 && t0 != "str" {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "__fs_read_file expects (str)")
+            diag_detail(d, "str", sema_fmt_type(t0), "")
+        }
+        ret "u8[]"
+    }
+    if name == "__fs_write_file" {
+        if argc != 2 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__fs_write_file expects (str, u8[])")
+            diag_detail(d, "(str, list[u8])", str(argc) + " args", "")
+            ret "i64"
+        }
+        let t0 = sema_check_expr(ctx, expr.args.data[0])
+        let t1 = sema_check_expr(ctx, expr.args.data[1])
+        if (sema_is_err(t0) == 0 && t0 != "str") || (sema_is_err(t1) == 0 && t1 != "u8[]") {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__fs_write_file expects (str, u8[])")
+            diag_detail(d, "(str, list[u8])", "(" + sema_fmt_type(t0) + ", " + sema_fmt_type(t1) + ")", "")
+        }
+        ret "i64"
+    }
+    if name == "__fs_exists" {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__fs_exists expects (str)")
+            diag_detail(d, "(str)", str(argc) + " args", "")
+            ret "i64"
+        }
+        let t0 = sema_check_expr(ctx, expr.args.data[0])
+        if sema_is_err(t0) == 0 && t0 != "str" {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "__fs_exists expects (str)")
+            diag_detail(d, "str", sema_fmt_type(t0), "")
+        }
+        ret "i64"
+    }
+    if name == "__os_platform" {
+        if argc != 0 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__os_platform expects no arguments")
+            diag_detail(d, "()", str(argc) + " args", "")
+        }
+        ret "str"
+    }
+    if name == "__os_pid" {
+        if argc != 0 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__os_pid expects no arguments")
+            diag_detail(d, "()", str(argc) + " args", "")
+        }
+        ret "i64"
+    }
+    if name == "__os_run" {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__os_run expects (str)")
+            diag_detail(d, "(str)", str(argc) + " args", "")
+            ret "i64"
+        }
+        let t0 = sema_check_expr(ctx, expr.args.data[0])
+        if sema_is_err(t0) == 0 && t0 != "str" {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "__os_run expects (str)")
+            diag_detail(d, "str", sema_fmt_type(t0), "")
+        }
+        ret "i64"
+    }
+    if name == "__fs_remove" {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__fs_remove expects (str)")
+            diag_detail(d, "(str)", str(argc) + " args", "")
+            ret "i64"
+        }
+        let t0 = sema_check_expr(ctx, expr.args.data[0])
+        if sema_is_err(t0) == 0 && t0 != "str" {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "__fs_remove expects (str)")
+            diag_detail(d, "str", sema_fmt_type(t0), "")
+        }
+        ret "i64"
+    }
+    if name == "__fs_is_dir" {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__fs_is_dir expects (str)")
+            diag_detail(d, "(str)", str(argc) + " args", "")
+            ret "i64"
+        }
+        let t0 = sema_check_expr(ctx, expr.args.data[0])
+        if sema_is_err(t0) == 0 && t0 != "str" {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "__fs_is_dir expects (str)")
+            diag_detail(d, "str", sema_fmt_type(t0), "")
+        }
+        ret "i64"
+    }
+    if name == "__fs_list_dir" || name == "__fs_list_dir_checked" {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, name + " expects (str)")
+            diag_detail(d, "(str)", str(argc) + " args", "")
+            ret "str[]"
+        }
+        let t0 = sema_check_expr(ctx, expr.args.data[0])
+        if sema_is_err(t0) == 0 && t0 != "str" {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], name + " expects (str)")
+            diag_detail(d, "str", sema_fmt_type(t0), "")
+        }
+        ret "str[]"
+    }
+    if name == "__os_getenv" || name == "__os_chdir" || name == "__os_mkdir" || name == "__os_sleep_ms" || name == "__os_stdin_read" {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, name + " expects 1 argument")
+            diag_detail(d, "1 argument", str(argc) + " arguments", "")
+        }
+        let wanted = "str"
+        if name == "__os_sleep_ms" { wanted = "i64" }
+        if name == "__os_stdin_read" { wanted = "u8[]" }
+        let i = 0
+        for i < argc {
+            let found = sema_check_expr(ctx, expr.args.data[i])
+            if i == 0 && sema_is_err(found) == 0 && found != wanted {
+                let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[i], name + " argument type mismatch")
+                diag_detail(d, wanted, sema_fmt_type(found), "")
+            }
+            i = i + 1
+        }
+        if name == "__os_getenv" { ret "str" }
+        ret "i64"
+    }
+    if name == "__os_args" {
+        if argc != 0 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__os_args expects no arguments")
+            diag_detail(d, "()", str(argc) + " arguments", "")
+        }
+        ret "str[]"
+    }
+    if name == "__os_cwd" || name == "__os_unix_ms" || name == "__os_envp" {
+        if argc != 0 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, name + " expects no arguments")
+            diag_detail(d, "()", str(argc) + " arguments", "")
+        }
+        if name == "__os_cwd" { ret "str" }
+        ret "i64"
+    }
+    if name == "__gc_collect" {
+        if argc != 0 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__gc_collect expects no arguments")
+            diag_detail(d, "()", str(argc) + " arguments", "")
+        }
+        ret "void"
+    }
+    if name == "__gc_set_auto" {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__gc_set_auto expects one bool argument")
+            diag_detail(d, "bool", str(argc) + " arguments", "")
+            ret "bool"
+        }
+        let typ = sema_check_expr_expect(ctx, expr.args.data[0], "bool")
+        if sema_is_err(typ) == 0 && typ != "bool" {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "__gc_set_auto argument type mismatch")
+            diag_detail(d, "bool", sema_fmt_type(typ), "")
+        }
+        ret "bool"
+    }
+    if name == "__gc_stat" {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "__gc_stat expects one i64 argument")
+            diag_detail(d, "i64", str(argc) + " arguments", "")
+            ret "i64"
+        }
+        let typ = sema_check_expr_expect(ctx, expr.args.data[0], "i64")
+        if sema_is_err(typ) == 0 && sema_is_int(typ) == 0 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "__gc_stat argument type mismatch")
+            diag_detail(d, "i64", sema_fmt_type(typ), "")
+        }
+        ret "i64"
+    }
+    if name == "__net_tcp_listen" || name == "__net_tcp_connect" || name == "__net_tcp_accept" || name == "__net_tcp_local_port" || name == "__net_tcp_recv" || name == "__net_tcp_send" || name == "__net_tcp_close" {
+        let expected_count = 1
+        if name == "__net_tcp_listen" || name == "__net_tcp_connect" || name == "__net_tcp_recv" || name == "__net_tcp_send" {
+            expected_count = 2
+        }
+        if argc != expected_count {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, name + " expects " + str(expected_count) + " arguments")
+            diag_detail(d, str(expected_count) + " arguments", str(argc) + " arguments", "")
+        }
+        let i = 0
+        for i < argc {
+            let typ = sema_check_expr(ctx, expr.args.data[i])
+            let wanted = "i64"
+            if i == 1 && name == "__net_tcp_recv" {
+                wanted = "u8[]"
+            }
+            if i == 1 && name == "__net_tcp_send" {
+                wanted = "view[u8]"
+            }
+            if sema_is_err(typ) == 0 && typ != wanted && (wanted != "i64" || sema_is_int(typ) == 0) {
+                let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[i], name + " argument type mismatch")
+                diag_detail(d, wanted, sema_fmt_type(typ), "")
+            }
+            i = i + 1
+        }
+        ret "i64"
+    }
+    if name == "syscall" {
+        if argc < 1 || argc > 7 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "syscall expects 1 to 7 arguments (nr [, a1..a6]), got " + str(argc))
+            diag_detail(d, "1..7 args", str(argc) + " args", "")
+            let i = 0
+            for i < argc {
+                sema_check_expr(ctx, expr.args.data[i])
+                i = i + 1
+            }
+            ret "i64"
+        }
+        let i = 0
+        for i < argc {
+            let arg_t = sema_check_expr(ctx, expr.args.data[i])
+            if sema_is_err(arg_t) == 0 {
+                if i == 0 && sema_is_int(arg_t) == 0 {
+                    let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "syscall number must be an integer")
+                    diag_detail(d, "i64", sema_fmt_type(arg_t), "")
+                } else if i > 0 && sema_is_int(arg_t) == 0 && sema_is_any_ptr(arg_t) == 0 {
+                    let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[i], "syscall argument " + str(i) + " must be i64 or raw pointer")
+                    diag_detail(d, "i64 | ptr", sema_fmt_type(arg_t), "pass raw pointers explicitly via .data")
+                }
+            }
+            i = i + 1
+        }
+        ret "i64"
+    }
+    if name == "push" {
+        if argc != 2 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "push expects (list[T], T)")
+            diag_detail(d, "(list[T], T)", str(argc) + " args", "")
+            ret "void"
+        }
+        let t0 = sema_check_expr(ctx, expr.args.data[0])
+        let elem_exp = ""
+        if sema_is_array(t0) == 1 {
+            elem_exp = sema_array_elem(t0)
+        }
+        let t1 = sema_check_expr_expect(ctx, expr.args.data[1], elem_exp)
+        if sema_is_err(t0) == 0 {
+            if sema_is_array(t0) == 0 {
+                let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "push first argument must be a list")
+                diag_detail(d, "list[T]", sema_fmt_type(t0), "")
+            } else {
+                if sema_types_compat(elem_exp, t1) == 0 {
+                    let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[1], "push element type mismatch")
+                    diag_detail(d, sema_fmt_type(elem_exp), sema_fmt_type(t1), "")
+                }
+            }
+        }
+        ret "void"
+    }
+    if name == "pop" || name == "truncate" {
+        let n = 1
+        if name == "truncate" { n = 2 }
+        if argc != n {
+            sema_builtin_error(ctx, name, "E0312", expr, name + " has wrong argument count")
+            ret "<error>"
+        }
+        let t = sema_check_expr(ctx, expr.args.data[0])
+        if sema_is_array(t) == 0 {
+            if sema_is_err(t) == 0 {
+                let d = sema_builtin_error(ctx, name, "E0312", expr, name + " requires a mutable list")
+                diag_detail(d, "list[T]", sema_fmt_type(t), "")
+            }
+            ret "<error>"
+        }
+        if name == "pop" { ret "option[" + sema_array_elem(t) + "]" }
+        let nt = sema_check_expr_expect(ctx, expr.args.data[1], "i64")
+        if sema_is_err(nt) == 0 && sema_is_int(nt) == 0 {
+            sema_builtin_error(ctx, name, "E0312", expr, "truncate length must be an integer")
+        }
+        ret "void"
+    }
+    if name == "extend" {
+        let signature = "(list[T], view[T] | list[T])"
+        if argc != 2 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "extend expects two arguments")
+            diag_detail(d, signature, str(argc) + " args", "")
+            ret "void"
+        }
+        let t0 = sema_check_expr(ctx, expr.args.data[0])
+        let arg1 = expr.args.data[1]
+        let t1 = ""
+        if sema_is_array(t0) == 1 {
+            if arg1.kind == ExprKind.EmptyList || arg1.kind == ExprKind.ListLit {
+                t1 = sema_check_expr_expect(ctx, arg1, t0)
+            } else if arg1.kind == ExprKind.Call && arg1.name == "view" && arg1.type_name == "" {
+                t1 = sema_check_expr_expect(ctx, arg1, "view[" + sema_array_elem(t0) + "]")
+            } else {
+                t1 = sema_check_expr(ctx, arg1)
+            }
+        } else {
+            t1 = sema_check_expr(ctx, arg1)
+        }
+        if sema_is_err(t0) == 1 || sema_is_err(t1) == 1 { ret "void" }
+        let elem = sema_array_elem(t0)
+        let valid = false
+        if sema_is_array(t0) == 1 {
+            if sema_is_array(t1) == 1 { valid = elem == sema_array_elem(t1) }
+            if sema_is_slice(t1) == 1 { valid = elem == sema_slice_elem(t1) }
+            if elem == "u8" && t1 == "str" { valid = true }
+        }
+        if !valid {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "extend requires matching element types")
+            diag_detail(d, signature + " (str allowed for list[u8])", "(" + sema_fmt_type(t0) + ", " + sema_fmt_type(t1) + ")", "")
+        }
+        ret "void"
+    }
+    if name == "panic" {
+        if argc != 1 {
+            let d = sema_builtin_error(ctx, name, "E0312", expr, "panic expects 1 argument, got " + str(argc))
+            diag_detail(d, "(str)", str(argc) + " args", "")
+            let i = 0
+            for i < argc {
+                sema_check_expr(ctx, expr.args.data[i])
+                i = i + 1
+            }
+            ret "<never>"
+        }
+        let t0 = sema_check_expr_expect(ctx, expr.args.data[0], "str")
+        if sema_is_err(t0) == 0 && t0 != "str" {
+            let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "panic message must be str")
+            diag_detail(d, "str", sema_fmt_type(t0), "convert integers with str(x)")
+        }
+        ret "<never>"
+    }
+    ret ""
+}

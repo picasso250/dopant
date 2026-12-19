@@ -1,5 +1,5 @@
 * text=auto
-*.qi text eol=lf
+*.dp text eol=lf
 *.asm text eol=lf
 *.py text eol=lf
 *.md text eol=lf

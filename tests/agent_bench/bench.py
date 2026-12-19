@@ -22,7 +22,7 @@ HERE = Path(__file__).resolve().parent
 TASKS = HERE / 'tasks.json'
 RUNS = ROOT / 'build' / 'agent-bench' / 'runs'
 RESULTS = ROOT / 'build' / 'agent-bench' / 'results.jsonl'
-COMPILER = ROOT / 'build' / ('qi.exe' if sys.platform.startswith('win') else 'qi')
+COMPILER = ROOT / 'build' / ('dopant.exe' if sys.platform.startswith('win') else 'dopant')
 
 
 def sha(raw: bytes) -> str:
@@ -55,7 +55,7 @@ def prepare(task_id: str, directory: Path, *, spec: Path | None = None) -> dict:
     raw_spec = spec.read_bytes()
     (directory / 'AI_SPEC.md').write_bytes(raw_spec)
     (directory / 'TASK.md').write_text(task['prompt'] + '\n\n'
-        'Deliver a single main.qi. You may inspect AI_SPEC.md but do not read '
+        'Deliver a single main.dp. You may inspect AI_SPEC.md but do not read '
         'any other Qi repository files or previous benchmark answers.\n', 'utf8')
     meta = {
         'schema': 1, 'task_id': task_id,
@@ -95,7 +95,7 @@ def grade(directory: Path, *, compiler: Path = COMPILER,
     task = get_tasks()[metadata['task_id']]
     if sha(task['prompt'].encode('utf8')) != metadata['prompt_sha256']:
         raise ValueError('benchmark task definition changed after preparation')
-    src = directory / 'main.qi'
+    src = directory / 'main.dp'
     if not src.is_file():
         raise ValueError(f'no agent submission: {src}')
     if not compiler.is_file():
@@ -154,7 +154,7 @@ def main() -> int:
     setup.add_argument('--spec', type=Path, help='optional frozen alternate specification for A/B comparisons')
     setup.add_argument('--out', type=Path, help='empty destination, defaults to build/agent-bench/runs/<unique-id>')
     check = commands.add_parser('grade', help='compile and optionally execute one submission')
-    check.add_argument('directory', type=Path, help='prepared run folder, containing main.qi')
+    check.add_argument('directory', type=Path, help='prepared run folder, containing main.dp')
     check.add_argument('--compiler', type=Path, default=COMPILER, help='compiler for control/candidate studies')
     check.add_argument('--unsafe-run-native', action='store_true',
                        help='explicitly run AGENT-GENERATED native binary without sandbox; use only for trusted submissions')

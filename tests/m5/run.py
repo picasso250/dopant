@@ -9,10 +9,10 @@ import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from qi_runner import compiler_path
+from dopant_runner import compiler_path
 
 
-FEATURES = Path(__file__).with_name("features.qi")
+FEATURES = Path(__file__).with_name("features.dp")
 # Each snippet must identify the root cause without unrelated diagnostics.
 ERRORS = [
     ("let x = []", "E0403"),
@@ -68,7 +68,7 @@ def main():
     with tempfile.TemporaryDirectory() as directory:
         work = Path(directory)
         # Give the main fixture a nonzero closure ID base when merging source files.
-        prelude = work / "prelude.qi"
+        prelude = work / "prelude.dp"
         prelude.write_text("fun dummy(): fun(): i64 { ret fun(): i64 { ret 1 } }\nfun main(): void { run_features() }\n", encoding="utf-8")
         fixture = work / FEATURES.name
         fixture.write_bytes(FEATURES.read_bytes())
@@ -92,7 +92,7 @@ def main():
             if target == ("linux" if sys.platform.startswith("linux") else "windows"):
                 proc = subprocess.run([exe], capture_output=True, check=True, timeout=30)
                 assert proc.stdout.strip() == b"M5.1 OK", proc.stdout
-        path = work / "invalid.qi"
+        path = work / "invalid.dp"
         for snippet, expected in ERRORS:
             # An independent error after the damaged construct proves recovery stayed in the function.
             path.write_text(PREFIX + snippet + '\nprint(missing)\n}\n', encoding="utf-8")
