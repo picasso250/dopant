@@ -39,15 +39,15 @@ fun main(): void {
     assert(y == x)
     x -= 1
     assert(x == 2147483647)
-    let r = Rect {x: -9, y: -20, tag: 17}
+    let r = Rect { x: -9, y: -20, tag: 17 }
     assert(r.x == -9 && r.y == -20 && r.tag == 17)
     assert(ffi.load_u32(ptr(r)) == 4294967287)
     ffi.store_u32(ptr(r) + 4, 4294967295)
     assert(r.y == -1)
     r.x >>= 1
     assert(r.x == -5)
-    assert(r == Rect {x: -5, y: -1, tag: 17})
-    let xs: list[i32] = [-1, -2, -2147483648]
+    assert(r == Rect { x: -5, y: -1, tag: 17 })
+    let xs: list[i32] = list[i32] { -1, -2, -2147483648 }
     assert(xs[0] == -1 && xs[1] == -2 && xs[2] == -2147483648)
     assert(ffi.load_u32(ptr(xs.data) + 4) == 4294967294)
     xs[0] *= 3
@@ -64,16 +64,16 @@ fun main(): void {
     let ys = list_fill(3, i32(-8))
     extend(ys, vv)
     assert(ys[0] == -8 && ys[3] == -3)
-    let m: map[i32,i32] = {-1: -42, -3: -9}
+    let m: map[i32, i32] = map[i32, i32] { -1: -42, -3: -9 }
     assert((m[i32(-1)] ?? 0) == -42)
     m[i32(-2)] = -88
     assert((m[i32(-2)] ?? 0) == -88 && m.has(i32(-3)))
     for k, val in m { assert(k < 0 && val < 0) }
     let keys = m.keys()
     for k in keys { assert(k < 0) }
-    assert(pass(-1,-2,-3,-4,-5) == -5)
+    assert(pass(-1, -2, -3, -4, -5) == -5)
     assert(id[i32](-13) == -13)
-    let b = Box[i32] {value: -2}
+    let b = Box[i32] { value: -2 }
     assert(b.value == -2)
     let f = fun(n: i32): i32 { ret n }
     assert(f(-42) == -42)

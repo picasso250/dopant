@@ -36,7 +36,7 @@ fun platform_wait(watches: list[Watch], timeout_ms: i64): !list[Ready] {
     # WSAPoll returns int; the upper half of rax may not be sign extended.
     let rc = WSAPoll(pfds.data, watches.len, timeout_ms)
     if (rc & 4294967295) == 4294967295 { err Error.Os(-WSAGetLastError()) }
-    let out: list[Ready] = []
+    let out: list[Ready] = list[Ready] {}
     for i in 0..watches.len {
         let bits = get16(pfds, i * 16 + 10)
         push(out, Ready {

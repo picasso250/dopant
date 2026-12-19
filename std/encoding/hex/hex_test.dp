@@ -14,7 +14,7 @@ test "encode matches the canonical vectors" {
 }
 
 test "encode covers every byte value in lowercase" {
-    let data: list[u8] = []
+    let data: list[u8] = list[u8] {}
     for i in 0..256 { push(data, u8(i)) }
     let digits = "0123456789abcdef"
     let coded = encode(view(data))
@@ -29,7 +29,7 @@ test "encode covers every byte value in lowercase" {
 }
 
 test "arbitrary bytes round-trip through text" {
-    let raw: list[u8] = [u8(255), u8(0), u8(128), u8(10)]
+    let raw: list[u8] = list[u8] { u8(255), u8(0), u8(128), u8(10) }
     let coded = encode(view(raw))
     assert(coded == "ff00800a")
     let back = decode(coded) ?? panic("decode")
@@ -54,7 +54,7 @@ test "decode_text returns raw bytes without UTF-8 validation" {
     assert((decode_text("68656c6c6f") ?? panic("text")) == "hello")
     assert((decode_text("e4b896e7958c") ?? panic("utf8")) == "世界")
     let raw = decode_text("ff0080") ?? panic("raw bytes")
-    assert(raw == str(view([u8(255), u8(0), u8(128)])))
+    assert(raw == str(view(list[u8] { u8(255), u8(0), u8(128) })))
 }
 
 fun payload(text: str): Error {
@@ -101,7 +101,7 @@ test "invalid characters report their byte offset" {
 }
 
 test "decoding stays strict" {
-    for bad in ["0x66", "66 6f", "66:6f", "66\n", "6 6", "gg"] {
+    for bad in list[str] { "0x66", "66 6f", "66:6f", "66\n", "6 6", "gg" } {
         match decode(bad) {
             ok(_) => panic("accepted non-hex text: " + bad)
             err(e) => assert(e.is(Error))

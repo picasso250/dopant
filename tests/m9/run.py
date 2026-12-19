@@ -229,10 +229,10 @@ pub fun checked_get(xs: list[i64], idx: i64): i64
 fun main(): void {
     let args = __os_args()
     if args.len > 1 && args[1] == "panic" {
-        let _ = repro.checked_get([1], 99)
+        let _ = repro.checked_get(list[i64]{ 1 }, 99)
     }
     if args.len > 1 && args[1] == "bounds" {
-        let _ = repro.checked_get([1], 5)
+        let _ = repro.checked_get(list[i64]{ 1 }, 5)
     }
     match repro.fail() {
         ok(_) => panic("expected err")

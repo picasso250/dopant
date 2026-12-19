@@ -88,7 +88,7 @@ fun lint_block(k: LintKey, b: AstBlock): void {
 }
 fun lint_function(f: AstFunDef): str {
     if f.asm_choices.len > 0 || f.type_params.len > 0 || mono_bracket(f.name) >= 0 || f.is_ignored_main == 1 || f.name == "main" { ret "" }
-    let k = LintKey { data: [], nodes: 0, valid: 1 }
+    let k = LintKey { data: list[u8] {}, nodes: 0, valid: 1 }
     lint_part(k, f.type_name)
     lint_part(k, f.recv_type)
     lint_number(k, f.recv_binding_id)
@@ -117,7 +117,7 @@ fun lint_function(f: AstFunDef): str {
     ret __str_new(k.data.data, k.data.len)
 }
 fun lint_run(ast: AstProgram, bag: DiagBag): void {
-    let seen: map[str, i64] = {}
+    let seen: map[str, i64] = map[str, i64] {}
     let i = 0
     for i < ast.funcs.len {
         let f = ast.funcs.data[i]
@@ -165,9 +165,9 @@ type LintNearMatch {
 }
 fun lint_near_body(f: AstFunDef, fn_index: i64): LintNearBody {
     let key = lint_function(f)
-    let b = LintNearBody { fn_index: fn_index, exact: key, signature: "", keys: [], counts: [] }
+    let b = LintNearBody { fn_index: fn_index, exact: key, signature: "", keys: list[str] {}, counts: list[i64] {} }
     if key.len == 0 || f.body.stmts.len < 3 { ret b }
-    let sig = LintKey { data: [], nodes: 0, valid: 1 }
+    let sig = LintKey { data: list[u8] {}, nodes: 0, valid: 1 }
     lint_part(sig, f.recv_type)
     lint_number(sig, f.params.len)
     let i = 0
@@ -178,11 +178,11 @@ fun lint_near_body(f: AstFunDef, fn_index: i64): LintNearBody {
     b.signature = __str_new(sig.data.data, sig.data.len)
     i = 0
     for i < f.body.stmts.len {
-        let k = LintKey { data: [], nodes: 0, valid: 1 }
-        let block = AstBlock { parse_errors: 0, present: 1, stmts: [f.body.stmts.data[i]] }
+        let k = LintKey { data: list[u8] {}, nodes: 0, valid: 1 }
+        let block = AstBlock { parse_errors: 0, present: 1, stmts: list[AstStmt] { f.body.stmts.data[i] } }
         lint_block(k, block)
         if k.valid == 0 {
-            b.keys = []
+            b.keys = list[str] {}
             ret b
         }
         push(b.keys, __str_new(k.data.data, k.data.len))
@@ -192,7 +192,7 @@ fun lint_near_body(f: AstFunDef, fn_index: i64): LintNearBody {
     ret b
 }
 fun lint_window_key(b: LintNearBody, start: i64): str {
-    let k = LintKey { data: [], nodes: 0, valid: 1 }
+    let k = LintKey { data: list[u8] {}, nodes: 0, valid: 1 }
     lint_part(k, b.signature)
     let i = 0
     for i < 3 {
@@ -225,9 +225,9 @@ fun lint_near_match(a: LintNearBody, b: LintNearBody, x: i64, y: i64): LintNearM
     ret m
 }
 fun lint_near_run(ast: AstProgram, bag: DiagBag): void {
-    let bodies: LintNearBody[] = []
-    let windows: LintWindow[] = []
-    let heads: map[str, i64] = {}
+    let bodies: LintNearBody[] = list[LintNearBody] {}
+    let windows: LintWindow[] = list[LintWindow] {}
+    let heads: map[str, i64] = map[str, i64] {}
     let i = 0
     for i < ast.funcs.len {
         let f = ast.funcs.data[i]

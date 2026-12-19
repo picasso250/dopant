@@ -13,14 +13,14 @@ fun watched(c: Counter, m: map[i64, i64]): map[i64, i64] {
 }
 
 fun test_pair_iteration(): void {
-    let empty: map[str, i64] = {}
+    let empty: map[str, i64] = map[str, i64] {}
     let empty_count = 0
     for k, v in empty {
         empty_count += 1
     }
     assert(empty_count == 0)
 
-    let m: map[i64, i64] = {}
+    let m: map[i64, i64] = map[i64, i64] {}
     for i in 0..50 {
         m[i] = i * 3
     }
@@ -61,17 +61,14 @@ fun test_pair_iteration(): void {
     }
     assert(m[3] == some(9))
 
-    let key_8: map[u8, u8] = { u8(1): u8(250), u8(2): u8(251) }
+    let key_8: map[u8, u8] = map[u8, u8] { u8(1): u8(250), u8(2): u8(251) }
     let byte_sum = 0
     for k, v in key_8 {
         byte_sum += i64(k) + i64(v)
     }
     assert(byte_sum == 504)
 
-    let boxes: map[str, Box] = {
-        "x": Box { value: 10 },
-        "y": Box { value: 20 },
-    }
+    let boxes: map[str, Box] = map[str, Box] { "x": Box { value: 10 }, "y": Box { value: 20 } }
     let box_sum = 0
     for k, v in boxes {
         box_sum += v.value
@@ -81,10 +78,10 @@ fun test_pair_iteration(): void {
     for k, v in boxes {
         v.value += 1
     }
-    assert(boxes["x"]== some(Box { value: 11 }))
-    assert(boxes["y"]== some(Box { value: 21 }))
+    assert(boxes["x"] == some(Box { value: 11 }))
+    assert(boxes["y"] == some(Box { value: 21 }))
 
-    let decimals: map[i64, f64] = { 1: 1.25, 2: 2.5 }
+    let decimals: map[i64, f64] = map[i64, f64] { 1: 1.25, 2: 2.5 }
     let float_sum = 0.0
     for k, v in decimals {
         float_sum += v
@@ -103,7 +100,7 @@ fun test_pair_iteration(): void {
 # A deliberately mutated map: results are unspecified but iteration must
 # terminate and old backing arrays must remain valid even through rehash+GC.
 fun test_mutation_is_safe(): void {
-    let m: map[i64, i64] = { 1: 11, 2: 22, 3: 33 }
+    let m: map[i64, i64] = map[i64, i64] { 1: 11, 2: 22, 3: 33 }
     let ran = 0
     for k, v in m {
         if ran == 0 {
@@ -118,7 +115,7 @@ fun test_mutation_is_safe(): void {
     }
     assert(ran >= 1)
     assert(m.len == 253)
-    let deleted: map[i64, i64] = { 1: 10, 2: 20, 3: 30 }
+    let deleted: map[i64, i64] = map[i64, i64] { 1: 10, 2: 20, 3: 30 }
     for k, v in deleted {
         assert(deleted.del(k))
     }

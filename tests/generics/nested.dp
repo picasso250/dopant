@@ -21,7 +21,7 @@ fun main(): void {
         some(n) => assert(n.value == 11, "recursive generic value")
         none => panic("missing node")
     }
-    let d: Node[list[i64]] = create[list[i64]]([2, 9])
+    let d: Node[list[i64]] = create[list[i64]](list[i64] { 2, 9 })
     assert(d.value[1] == 9, "nested list instantiation")
     assert(pick[i64, str](23, "hello") == "hello", "two type params")
     assert(compare[i64](4, 8, less), "function type substituted")

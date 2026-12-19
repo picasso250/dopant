@@ -50,7 +50,7 @@ def guest_program():
     def join(a,b,c):
         lines.append(f"    joined({q(a)}, {q(b)}, {q(c)})")
     for row in common: case(row)
-    lines += ['    let nul: list[u8] = [97,0,98]', '    reject(str(view(nul)))',
+    lines += ['    let nul: list[u8] = list[u8]{ 97, 0, 98 }', '    reject(str(view(nul)))',
               '    if os.platform() == "windows" {']
     for row in [
         (r"C:\a\..\b", "C:/b", "C:/", "b", "", True),

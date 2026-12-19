@@ -10,7 +10,7 @@
 
 ## 1. 设计宪章（North Star）
 
-人类设计语言追求“少敲字”；AI 写代码不怕敲字，最怕**隐式魔法、远距离上下文耦合、以及慢/模糊的错误反馈**。`dopant` 严格遵守九条设计原则：
+人类设计语言追求“少敲字”；AI 写代码不怕敲字，最怕**隐式魔法、远距离上下文耦合、以及慢/模糊的错误反馈**。`dopant` 严格遵守八条设计原则：
 
 1. **极致显式，零魔法（Explicit over Magic）**
    无隐式有损整数转换、无继承链、无宏/元编程、无隐式全局可变状态、无异常机制。**影响行为的一切，要么源码可见，要么可查且答案唯一，要么登记在案。三者之外，即为缺陷。**
@@ -30,11 +30,7 @@
    对能够明确表达且具备可靠、低成本机械判定方式的规则，优先用语言与类型系统、编译器、自动化测试、运行时契约或工具链强制执行，而不是依赖 Agent 阅读和遵守提示词。优先让非法状态不可表达，其次尽早拒绝错误、验证真实行为并使运行时故障可见；仅将无法可靠机械化的决策交给 Agent 判断。工程护栏应与风险和维护成本相称，不为自动化而自动化；Dopant 自身的开发同样遵守此原则。
    *Enforce mechanically checkable rules through language, compiler and tooling rather than relying on agent judgment.*
 
-8. **标准库缝合，复用预训练知识（Standard Library Convergence）**
-   如果一项通用功能已经是主流成熟语言标准库的共同能力，Dopant 的 `std/` 也应提供。优先从既有标准库中选择最合理且为 AI 所熟悉的模块组织、函数命名、参数顺序与语义契约；不要为了独特性单独发明 API。若既有设计都不够合理，仍应保留至少一种常用、可识别的接口，并可通过额外的 `pub` API 提供更合理的设计，两者尽量共享实现，不以新接口取代熟悉的入口。适配 Dopant 的命名风格、显式类型和错误模型，不照搬违反安全护栏的隐式行为；无法保持熟悉契约时，应明确记录差异，而非让同名函数悄悄改变含义。共同能力是默认建设目标，不要求一次实现所有语言标准库的并集；确有平台、语言原则或维护成本限制时记录原因。衡量标准是 Agent 能否利用已有知识直接正确调用，减少查文档、猜测和重复实现。
-   *Reuse pretrained knowledge through familiar standard-library capabilities, names, signatures and semantics. Preserve a conventional entry point even when offering a better public API.*
-
-9. **可预测的编译成本（Predictable Compilation）**
+8. **可预测的编译成本（Predictable Compilation）**
    AI Agent 会频繁调用编译器，编译成本是整个开发闭环的成本，而不仅是最终构建的成本。优先选择具备可解释、可预估的工作量与资源消耗的语言机制；不为少量语法便利引入无界组合搜索、复杂全局推断或潜在指数级的编译期分析。新增特征须评估最坏情形，必要时采用显式限制、确定性资源预算和对抗性测试；不能通过静默放宽正确性检查换取速度。保留熟悉语法带来的预训练收益，通过精确诊断纠正负迁移，不承诺与其他语言的全部语义兼容。例如现阶段保留扁平 match、穷尽性检查与显式负载绑定，不引入递归模式匹配；嵌套结构使用显式比较或多层 match。此原则是演进约束，不是现有编译器全路径复杂度的形式化证明。
    *Prefer predictable compilation cost. Avoid unbounded combinatorial search for syntactic convenience; teach supported alternatives through precise diagnostics.*
 
@@ -104,7 +100,9 @@
    }
    ```
 3. **容器安全初始化**：
-   - 空列表：`let xs: list[Item] = []`（随后 `push(xs, item)`）；
+   - 空列表：`let xs = list[Item]{}`（随后 `push(xs, item)`）；
+   - 非空列表：`list[T]{ elem1, elem2 }`；映射：`map[K, V]{ k: v }` / `map[K, V]{}`；
+   - 只读静态表：`view[T]{ ... }` / `view[T]{}`，元素必须是编译期常量，运行时零堆分配；
    - 预填充列表：`list_fill(n, init_val)`（如 `list_fill(16384, 0)`、`list_fill(n, u8(0))`、`let slots: list[option[Item]] = list_fill(n, none)`），确保每个槽位都有合法初值，永不造出空指针。
 
 ### 3.3 带负载 `enum`（Tagged Union）与穷尽 `match`
@@ -304,7 +302,7 @@ error[E0204] broken.dp:13:13: missing field 'label' in 'Item' literal
 
 - `str`（16B 不可变描述符）：`{ data: &u8, len: i64 }`，切片 `s[start..end]` 通过 `_str_slice` 拷贝出独立不可变字节，不产生 GC 内部指针。
 - `list[T]`（24B）：`{ data: &T, len: i64, cap: i64 }`。
-- `view[T]`（24B 零拷贝只读视图）：`{ owner: &descriptor, len: i64, start: i64 }`。`view(list)` 和 `view(str)` 分配描述符、不复制元素；`view(view)` 原样返回。owner 为原始 list/str 的精确描述符基址。固定区间跟随 owner 扩容及元素修改；访问检查 view 与 owner 当前长度，缩短导致的越界失败。重新切片保留 owner，叠加 start。`str[a..b]` 仍复制为 str。
+- `view[T]`（24B 零拷贝只读视图）：`{ owner: &descriptor, len: i64, start: i64 }`。`view(list)` 和 `view(str)` 分配描述符、不复制元素；`view(view)` 原样返回。owner 为原始 list/str 的精确描述符基址。固定区间跟随 owner 扩容及元素修改；访问检查 view 与 owner 当前长度，缩短导致的越界失败。重新切片保留 owner，叠加 start。`str[a..b]` 仍复制为 str。编译期常量表写成 `view[T]{ ... }`，包级与局部语义相同，直接进入静态数据段。
 - `enum` / `option[T]` / `result[T, E]`（固定堆/值描述符）：`{ tag: i64, payload... }`（初期优先简单统一与零 Bug，后续再考虑将非空指针 `option[T]` 优化为 0-tag niche）。
 
 ---
@@ -332,8 +330,8 @@ error[E0204] broken.dp:13:13: missing field 'label' in 'Item' literal
 | **M0：种子起仓** | 从 `yi-lang` 复制纯净底座至 `dopant`，重命名为 `.dp` / `dopant`，建立 `dopant build` 子命令与 LF/CI 契约 | 双端编译通过，`gen1 == gen2` 不动点，耗时 < 0.3s（已完成） |
 | **M1：AI 裁判闭环** | 拆出独立 `sema.dp`；严格 `bool`；支持多错误收集；实现 `dopant check`（文本 / JSON）与一等 `test` / 原生 `dopant test` | 单次精准收集独立错误，原生 `dopant test` 闭环跑通（已完成） |
 | **M1.5：信任链加固** | `sema` 唯一 `binding_id` 与 `resolved_type` 打通后端；`list[T]` 直接下标 + 越界检查；通用列表头布局；独立 `<error>` 哨兵；`write_file` 失败检测；`dopant test` 防 `exit(0)` 假绿/独占临时文件/跨目标拦截；无损 UTF-8 JSON 转义；O(N) 词法缓冲；落盘 `docs/AI_SPEC.md` | Codex 评审指出的全部 P0/P1 与闭环断点均由回归测试锁死，不动点持续成立（已完成） |
-| **M2：去 `null` + Tagged Union + 自包含诊断** | 全字段结构体字面量构造、`let x: T = expr`、`[]` 空列表；带负载递归 `enum`（堆引用布局）+ 穷尽 `match`（表达式与语句）；`option[T]` 与 `result[T, E]` + `?` 传播；按需递归结构 `==`/`!=` 与接收者方法；自包含文本诊断（源码行 + `at:` 精确片段 + `def:` 声明 + 15 条截断） | `tests/m2/run.py` 全绿，漏字段、漏分支与错误传播均在 `dopant check` 输出自包含诊断并拦截，自举不动点持续成立（已完成） |
-| **M3：局部性 + 内置 `map` + 双端 GC** | 实现 Folder-as-Package 模块系统（`import` / `as` / `pub`，含循环依赖与可见性校验）；内置不可变键哈希表 `map[K, V]`（`{}`、`set`/`get`/`has`/`del`/`keys`/`len`，拒绝可变键 `E0316`）；落地双端可移植保守式 Mark-and-Sweep GC（8 档 8–256B Slab + 大对象 `HeapAlloc`/`mmap` + 无符号指针边界 + 全寄存器压栈） | `tests/m3/run.py` 全绿：180+ MiB 压力峰值工作集 12.5 MiB 且活环/切片/map 零误收；跨包编译、可见性 `E0504` 与循环导入 `E0501` 全部生效；`gen1 == gen2` 字节不动点成立（已完成） |
+| **M2：去 `null` + Tagged Union + 自包含诊断** | 全字段结构体字面量构造、`let x: T = expr`、`list[T]{}` 空列表；带负载递归 `enum`（堆引用布局）+ 穷尽 `match`（表达式与语句）；`option[T]` 与 `result[T, E]` + `?` 传播；按需递归结构 `==`/`!=` 与接收者方法；自包含文本诊断（源码行 + `at:` 精确片段 + `def:` 声明 + 15 条截断） | `tests/m2/run.py` 全绿，漏字段、漏分支与错误传播均在 `dopant check` 输出自包含诊断并拦截，自举不动点持续成立（已完成） |
+| **M3：局部性 + 内置 `map` + 双端 GC** | 实现 Folder-as-Package 模块系统（`import` / `as` / `pub`，含循环依赖与可见性校验）；内置不可变键哈希表 `map[K, V]`（`map[K, V]{}`、`m[k]`/`m[k] = v`/`has`/`del`/`keys`/`len`，拒绝可变键 `E0316`）；落地双端可移植保守式 Mark-and-Sweep GC（8 档 8–256B Slab + 大对象 `HeapAlloc`/`mmap` + 无符号指针边界 + 全寄存器压栈） | `tests/m3/run.py` 全绿：180+ MiB 压力峰值工作集 12.5 MiB 且活环/切片/map 零误收；跨包编译、可见性 `E0504` 与循环导入 `E0501` 全部生效；`gen1 == gen2` 字节不动点成立（已完成） |
 | **M4：实用化与 AI 压测** | 突破 4 参数限制；不可变切片 `str`/`list[T]`；值捕获闭包；轻量 `pre`/`post`；按需评估档位 2 极简泛型；基于 `docs/AI_SPEC.md`（≤ 4k tokens）用真实 Agent 零样本端到端写程序压测 | 仅喂 `AI_SPEC.md`，Agent 借助 `dopant check` + `dopant test` 一次任务交付可运行 Win/Linux 双端原生程序 |
 
 M4.1（已完成）：普通函数与方法取消 4 参数上限；`view[T]` 与 `x[start..end]`（可省略端点，视图保存缓冲区精确基址）；运行期 `pre` / `post`；`enum` 元组与结构变体的 `u8` 负载截断。
@@ -347,7 +345,7 @@ M4.2.1 / M4.3（已完成）：禁止隐式有损 `i64 -> u8` 窄化并新增显
 ## M5.1 · JSON 解析器零样本反馈
 
 - `match` 分支支持单条赋值或 `ret`、`break`、`continue`。表达式 `if` 必须有 `else`，支持 `else if`。分支若在所有路径离开当前位置，可以与任意结果类型合并。穷尽分支均返回时，函数满足显式返回检查。
-- 列表 `[a, b]` 和映射 `{k: v}` 支持跨行和尾逗号，按源码顺序求值。上下文决定元素、键和值的类型，缺少上下文时从首个元素或键值对推断。空容器仍需上下文。映射延用不可变键约束，重复键由后值覆盖。
+- 列表 `list[T]{ a, b }` 和映射 `map[K, V]{ k: v }` 支持跨行和尾逗号，按源码顺序求值。构造器自带元素、键和值类型；空容器写成 `list[T]{}` / `map[K, V]{}`。映射延用不可变键约束，重复键由后值覆盖。裸 `[...]` / `{...}` 值字面量已移除。
 - 整数目标支持 `+= -= *= /= %= &= |= ^= <<= >>=`；浮点支持 `+= -= *= /=`，`str` 支持 `+=`。左侧对象与下标只求值一次。对 u8/u16/u32/i32 目标，右值必须为整数，先以 i64 运算再写入对应低 8/16/32 位（i32 按有符号值读取）；移位计数 0..63，除零仍是运行期错误。普通二元整数表达式仍返回 `i64`，普通赋值的显式窄化规则不变。生成代码在分配期间将活跃对象保存在栈槽中；列表右值求值后再次检查下标与最新长度并重新读取缓冲区。
 - `parse_i64(str): option[i64]` 接受可选负号和 ASCII 十进制数字，格式错误或超出有符号 64 位范围返回 `none`。Windows PE 默认保留 8 MiB 栈。
 - 解析器在出错分支的行尾或右花括号处恢复，容器恢复跟踪嵌套定界符。`tests/m5/` 覆盖诊断、GC 压力、深递归和双端构建。
@@ -373,7 +371,7 @@ M4.2.1 / M4.3（已完成）：禁止隐式有损 `i64 -> u8` 窄化并新增显
 ## M6.1 · 统一 `?`、短路 `??`、输出内建、`i64` 下界与 `for true`
 
 - **`?`**：返回 `option[U]` 或 `result[U, E]` 的函数/闭包里，后缀 `?` 解开 `some`/`ok`，`none`/`err` 则跳进含 `post` 的函数收尾。两边种类不一致、操作数不是这两种包装，或 `result` 错误类型不兼容，均为 `E0406`；其它返回类型为 `E0405`。`option` 的 tag `0` 是 `none`、`1` 是 `some`，与 `result`（`0` = `ok`，`1` = `err`）相反。
-- **`??`**：优先级低于 `||`、右结合。左操作数必须是 `option[T]` 或 `result[T, E]`（否则 `E0313`）。`some`/`ok` 直接产出 `T` 且不求值右侧；`none`/`err` 才求值右侧。右侧是值（上下文为 `T`，因此 `[]` / `{}` / `none` / `ok` / `err` / `0..255` 能定型）或单条 `ret` / `break` / `continue`。`a ?? b ?? c` 解析为 `a ?? (b ?? c)`，花括号映射字面量仍是表达式。类型不合为 `E0304`。表达式是否发散只看左侧。
+- **`??`**：优先级低于 `||`、右结合。左操作数必须是 `option[T]` 或 `result[T, E]`（否则 `E0313`）。`some`/`ok` 直接产出 `T` 且不求值右侧；`none`/`err` 才求值右侧。右侧是值（上下文为 `T`，因此 `list[T]{}` / `map[K, V]{}` / `none` / `ok` / `err` / `0..255` 能定型）或单条 `ret` / `break` / `continue`。`a ?? b ?? c` 解析为 `a ?? (b ?? c)`。裸 `[]` / `{}` 不再是容器字面量。类型不合为 `E0304`。表达式是否发散只看左侧。
 - **输出**：`println` / `eprint` / `eprintln` 与 `print` 一样只接受一个 `str`。`print` 与 `eprint` 不追加换行；`println` / `eprintln` 再写一个 `\n`。`eprint` / `eprintln` 走 stderr（Windows `STD_ERROR_HANDLE`，Linux fd 2）。
 - **`i64` 下界**：`-9223372036854775808` 与 `-0x8000000000000000` 折叠为最小值；裸的同一数量级在语义阶段报 `E0005`。无 `break` 的 `for true`（内层循环的 `break` 不算）视为必定离开，满足 `E0205`。
 - `tests/m6_1/` 覆盖双端运行、短路、诊断与 `dopant fmt`。全局关键字仍是 17 个。`stage0/` 无改动。

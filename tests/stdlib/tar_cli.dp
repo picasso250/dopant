@@ -9,7 +9,7 @@ fun run_case(args: list[str], text: str): void {
     if args[1] == "pack" || args[1] == "pack-gzip" {
         let lines = strings.split(text, "\n")
         let count = parse_i64(lines[0]) ?? panic("count")
-        let entries: list[tar.Entry] = []
+        let entries: list[tar.Entry] = list[tar.Entry] {}
         for i in 0..count {
             let name = base64.decode_text(lines[2 * i + 1]) ?? panic("name")
             let data = base64.decode(lines[2 * i + 2]) ?? panic("data")

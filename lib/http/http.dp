@@ -38,7 +38,7 @@ pub type Response {
 }
 
 fun ascii_lower(text: str): str {
-    let result: list[u8] = []
+    let result: list[u8] = list[u8] {}
     for b in bytes(text) {
         if b >= 'A' && b <= 'Z' {
             push(result, u8(i64(b) + 32))
@@ -82,7 +82,7 @@ pub fun parse_request(raw: str): !Request {
     if parts[2] != "HTTP/1.1" { err Error.UnsupportedVersion }
 
     let host = ""
-    let headers: map[str, str] = {}
+    let headers: map[str, str] = map[str, str] {}
     let length = 0
     for i in 1..lines.len {
         let line = lines[i]
@@ -119,7 +119,7 @@ pub fun parse_request(raw: str): !Request {
     if host.len == 0 { err Error.BadRequest }
     # Preserve the old GET/HEAD contract: bodies are only supported for POST.
     if method != "POST" && length != 0 { err Error.BadRequest }
-    ret Request { method: method, target: parts[1], host: host, headers: headers, content_length: length, body: [] }
+    ret Request { method: method, target: parts[1], host: host, headers: headers, content_length: length, body: list[u8] {} }
 }
 
 fun read_request(stream: net.TcpStream): !Request {

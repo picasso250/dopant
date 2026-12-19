@@ -25,7 +25,7 @@ let OPAD: u8 = 92
 # block are hashed first (RFC 2104 step 1). The local list keeps the hashed
 # bytes alive while `src` is read.
 fun normalized_key(key: view[u8]): list[u8] {
-    let hashed: list[u8] = []
+    let hashed: list[u8] = list[u8] {}
     let src: view[u8] = key
     if key.len > BLOCK_SIZE {
         hashed = sha256.digest(key)
@@ -42,7 +42,7 @@ fun normalized_key(key: view[u8]): list[u8] {
 
 # Return a 64-byte block with every byte XORed with `pad`.
 fun pad_block(block: list[u8], pad: u8): list[u8] {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let i = 0
     for i < BLOCK_SIZE {
         push(out, u8(i64(block[i]) ^ i64(pad)))

@@ -71,7 +71,7 @@ def compact_immediate_oracle(work: Path) -> None:
         '>': lambda a, b: a>b, '<=': lambda a, b: a<=b, '>=': lambda a, b: a>=b,
     }
     lines = ['fun touch(c: list[i64], x: i64): i64 {',
-             '    c[0] += 1', '    ret x', '}', 'fun main() {', '    let c = [0]']
+             '    c[0] += 1', '    ret x', '}', 'fun main() {', '    let c = list[i64]{ 0 }']
     count = 0
     for b in limits:
         for a in (b, rng.choice(limits), rng.randrange(-(1 << 63), 1 << 63)):

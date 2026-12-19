@@ -69,7 +69,7 @@ fun elf_build_exe(image: ExeImage): u8[] {
     let data_va = 0x400000 + data_off
     elf_patch_relocs(image, data_va)
 
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     # Elf64_Ehdr (64 bytes)
     bin_byte(out, 0x7F)
     bin_byte(out, 0x45)  # 'E'

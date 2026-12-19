@@ -47,7 +47,7 @@ def main() -> None:
         assert builtin == must_ok('doc', 'builtin', '--std-root', str(other / 'missing'), cwd=other)
         for name, expression in [('push', 'push(xs)'), ('extend', 'extend(xs, 1)'), ('parse_i64', 'parse_i64(1)'), ('panic', 'panic()')]:
             probe = other / 'builtin_probe.dp'
-            probe.write_text('fun main() {\n    let xs: list[i64] = []\n    ' + expression + '\n}\n', encoding='utf8')
+            probe.write_text('fun main() {\n    let xs: list[i64] = list[i64]{}\n    ' + expression + '\n}\n', encoding='utf8')
             bad = cmd('check', '--error-format=json', str(probe), cwd=other)
             assert bad.returncode != 0
             signatures = [line for line in builtin.splitlines() if line.startswith(name + '(')]

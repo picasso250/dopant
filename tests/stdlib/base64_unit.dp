@@ -48,8 +48,8 @@ fun error_of(text: str): base64.Error {
 }
 
 test "rfc 4648 section 10 vectors" {
-    let plain: list[str] = ["", "f", "fo", "foo", "foob", "fooba", "foobar"]
-    let coded: list[str] = ["", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy"]
+    let plain: list[str] = list[str] { "", "f", "fo", "foo", "foob", "fooba", "foobar" }
+    let coded: list[str] = list[str] { "", "Zg==", "Zm8=", "Zm9v", "Zm9vYg==", "Zm9vYmE=", "Zm9vYmFy" }
     for i in 0..plain.len {
         let got = base64.encode(view(plain[i]))
         assert(got == coded[i], plain[i] + " encoded as " + got)
@@ -59,7 +59,7 @@ test "rfc 4648 section 10 vectors" {
 }
 
 test "empty input is valid in both directions" {
-    let empty: list[u8] = []
+    let empty: list[u8] = list[u8] {}
     assert(base64.encode(view(empty)) == "", "empty encode")
     assert(must_decode("").len == 0, "empty decode")
     assert(base64.encode(view("")) == "", "empty text encode")
@@ -76,7 +76,7 @@ test "padding depends on the tail length" {
 }
 
 test "every byte value round trips" {
-    let data: list[u8] = []
+    let data: list[u8] = list[u8] {}
     for v in 0..256 {
         push(data, u8(v))
     }
@@ -87,19 +87,19 @@ test "every byte value round trips" {
 }
 
 test "nul and high bytes survive" {
-    let nuls: list[u8] = [u8(0), u8(0), u8(0)]
+    let nuls: list[u8] = list[u8] { u8(0), u8(0), u8(0) }
     assert(base64.encode(view(nuls)) == "AAAA", base64.encode(view(nuls)))
     assert(eq_bytes(must_decode("AAAA"), nuls), "three nuls")
-    let high: list[u8] = [u8(255), u8(255), u8(255)]
+    let high: list[u8] = list[u8] { u8(255), u8(255), u8(255) }
     assert(base64.encode(view(high)) == "////", base64.encode(view(high)))
     assert(eq_bytes(must_decode("////"), high), "three high bytes")
-    let mixed: list[u8] = [u8(0), u8(255), u8(128), u8(1)]
+    let mixed: list[u8] = list[u8] { u8(0), u8(255), u8(128), u8(1) }
     let text = base64.encode(view(mixed))
     assert(eq_bytes(must_decode(text), mixed), text + " -> " + show(must_decode(text)))
 }
 
 test "a long payload round trips" {
-    let data: list[u8] = []
+    let data: list[u8] = list[u8] {}
     for i in 0..1000 {
         push(data, u8((i * 37 + 11) % 256))
     }
@@ -181,17 +181,7 @@ test "newlines are errors, not skipped" {
 }
 
 test "encode output always re-decodes to the same bytes" {
-    let cases: list[list[u8]] = [
-        [],
-        [u8(0)],
-        [u8(255)],
-        [u8(0), u8(0)],
-        [u8(1), u8(2)],
-        [u8(251), u8(255)],
-        [u8(0), u8(0), u8(0)],
-        [u8(255), u8(255), u8(255)],
-        [u8(0), u8(1), u8(2), u8(3), u8(4)],
-    ]
+    let cases: list[list[u8]] = list[list[u8]] { list[u8] {}, list[u8] { u8(0) }, list[u8] { u8(255) }, list[u8] { u8(0), u8(0) }, list[u8] { u8(1), u8(2) }, list[u8] { u8(251), u8(255) }, list[u8] { u8(0), u8(0), u8(0) }, list[u8] { u8(255), u8(255), u8(255) }, list[u8] { u8(0), u8(1), u8(2), u8(3), u8(4) } }
     for want in cases {
         let text = base64.encode(view(want))
         assert(text.len % 4 == 0, "padded length: " + str(text.len))

@@ -26,7 +26,7 @@ fun changed_in_tail(xs: list[u8], value: u8): bool {
 }
 
 test "zero length succeeds for both APIs" {
-    let empty: list[u8] = []
+    let empty: list[u8] = list[u8] {}
     let cap_before = empty.cap
     fill(empty) ?? panic("empty fill failed")
     assert(empty.len == 0 && empty.cap == cap_before)
@@ -60,7 +60,7 @@ test "fill overwrites existing bytes without resizing" {
 }
 
 test "random_bytes allocates exactly the requested nonzero lengths" {
-    for n in [1, 2, 3, 15, 16, 17, 31, 32, 33, 255, 256, 4096] {
+    for n in list[i64] { 1, 2, 3, 15, 16, 17, 31, 32, 33, 255, 256, 4096 } {
         let bytes = random_bytes(n) ?? panic("random_bytes failed for " + str(n))
         assert(bytes.len == n)
     }

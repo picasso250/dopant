@@ -4,7 +4,7 @@ import "std/strings"
 import "std/encoding/json"
 
 fun bytes1(value: i64): str {
-    let buf: list[u8] = [u8(value)]
+    let buf: list[u8] = list[u8] { u8(value) }
     ret str(view(buf))
 }
 

@@ -48,7 +48,7 @@ with tempfile.TemporaryDirectory(prefix="qi-stdlib-extra-") as tmp:
         + 'let expected = binary.read_i64_le(data, i * 16 + 8) ?? panic("reference")' + chr(10)
         + 'assert(f64_bits(math.sqrt(f64_from_bits(v))) == expected)' + chr(10)
         + '}' + chr(10)
-        + 'let raw: list[u8] = []' + chr(10)
+        + 'let raw: list[u8] = list[u8]{}' + chr(10)
         + 'for i in 0..256 { push(raw, u8(i)) }' + chr(10)
         + 'assert(url.path_escape(str(view(raw))) == "' + path_ref + '")' + chr(10)
         + 'assert(url.query_escape(str(view(raw))) == "' + query_ref + '")' + chr(10)

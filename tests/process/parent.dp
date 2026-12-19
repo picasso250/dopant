@@ -22,7 +22,7 @@ fun main(): void {
     let child_path = "/child"
     if args.len >= 2 { child_path = args[1] }
 
-    let quick = process.spawn(child_path, ["exit7"]) ?? panic("spawn quick")
+    let quick = process.spawn(child_path, list[str] { "exit7" }) ?? panic("spawn quick")
     assert(wait_complete(quick, 2000) == 7, "exit status 7")
     assert((quick.try_wait() ?? panic("cached wait")) == some(7), "cached status")
     quick.close() ?? panic("close quick")
@@ -31,21 +31,21 @@ fun main(): void {
         err(e) => assert(e.is(process.Error), "closed error type")
     }
 
-    let quoted = process.spawn(child_path, ["args", "hello world", "another value", ""]) ?? panic("spawn args")
+    let quoted = process.spawn(child_path, list[str] { "args", "hello world", "another value", "" }) ?? panic("spawn args")
     assert(wait_complete(quoted, 2000) == 42, "args")
     quoted.close() ?? panic("close args")
 
     # Completion/termination race: a child may exit before kill() is called
     # even though this Child has not yet observed its exit via try_wait().
     if os.platform() == "windows" {
-        let naturally_finished = process.spawn(child_path, ["exit7"]) ?? panic("spawn fast child")
+        let naturally_finished = process.spawn(child_path, list[str] { "exit7" }) ?? panic("spawn fast child")
         os.sleep_ms(150) ?? panic("sleep before kill race test")
         naturally_finished.kill() ?? panic("kill already-exited child")
         assert(wait_complete(naturally_finished, 2000) == 7, "preserve natural exit status")
         naturally_finished.close() ?? panic("close already-exited child")
     }
 
-    let delayed = process.spawn(child_path, ["sleep", "350"]) ?? panic("spawn delayed")
+    let delayed = process.spawn(child_path, list[str] { "sleep", "350" }) ?? panic("spawn delayed")
     assert((delayed.try_wait() ?? panic("early wait failed")) == none, "unexpected instant completion")
     match delayed.close() {
         ok(_) => panic("close accepted live child")
@@ -54,7 +54,7 @@ fun main(): void {
     assert(wait_complete(delayed, 2000) == 0, "delayed exit")
     delayed.close() ?? panic("close delayed")
 
-    let killed = process.spawn(child_path, ["sleep", "5000"]) ?? panic("spawn kill")
+    let killed = process.spawn(child_path, list[str] { "sleep", "5000" }) ?? panic("spawn kill")
     assert((killed.try_wait() ?? panic("early kill wait failed")) == none, "early kill child done")
     killed.kill() ?? panic("kill child")
     let code = wait_complete(killed, 2000)
@@ -63,21 +63,21 @@ fun main(): void {
 
     let missing = child_path + ".does-not-exist"
     if os.platform() == "windows" {
-        match process.spawn(missing, []) {
+        match process.spawn(missing, list[str] {}) {
             ok(_) => panic("missing executable unexpectedly launched")
             err(e) => assert(e.is(process.Error), "missing executable OS error")
         }
     } else {
         # Linux fork succeeds before execve. Failed exec exits status 127.
-        let failed = process.spawn(missing, []) ?? panic("fork failed")
+        let failed = process.spawn(missing, list[str] {}) ?? panic("fork failed")
         assert(wait_complete(failed, 2000) == 127, "failed exec status 127")
         failed.close() ?? panic("close failed exec")
     }
-    match process.spawn("", []) {
+    match process.spawn("", list[str] {}) {
         ok(_) => panic("empty executable accepted")
         err(e) => assert(e.is(process.Error), "invalid argument error")
     }
-    match process.spawn(child_path, ["hello" + str(view([u8(0)]))]) {
+    match process.spawn(child_path, list[str] { "hello" + str(view(list[u8] { u8(0) })) }) {
         ok(_) => panic("NUL argument accepted")
         err(e) => assert(e.is(process.Error), "NUL error")
     }

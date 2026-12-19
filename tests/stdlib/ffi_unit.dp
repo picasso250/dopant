@@ -19,7 +19,7 @@ test "empty text gets one NUL byte" {
 }
 
 test "interior NUL is rejected, not silently truncated" {
-    let raw: list[u8] = [u8(65), u8(0), u8(66)]
+    let raw: list[u8] = list[u8] { u8(65), u8(0), u8(66) }
     let embedded = str(view(raw))
     match ffi.cstr(embedded) {
         ok(_) => panic("accepted embedded NUL")

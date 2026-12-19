@@ -11,7 +11,7 @@ fun number(argv: i64): i64 {
 fun main(): void {
     let actual = os.args()
     assert(actual.len >= 1)
-    let argv: list[str] = ["local", "not-global"]
+    let argv: list[str] = list[str] { "local", "not-global" }
     assert(measure(argv) == 2)
     assert(argv[0] == "local")
     argv[0] = "changed"
@@ -19,7 +19,7 @@ fun main(): void {
     assert(number(35) == 42)
 
     let result = ""
-    for argv in ["a", "b"] {
+    for argv in list[str] { "a", "b" } {
         result = result + argv
     }
     assert(result == "ab")

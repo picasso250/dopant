@@ -64,34 +64,34 @@ def main() -> None:
                 assert result.returncode == 0 and result.stdout.strip() == 'QI_MAP_INDEX_OK', (result.stdout, result.stderr)
         print('PASS map indexing: get option, insert/overwrite, nested map, u8 keys/values on both targets')
         error_case(compiler, work, 'removed-get.dp', """fun f(): void {
-    let m: map[str, i64] = {}
+    let m: map[str, i64] = map[str, i64]{}
     let x = m.get("x")
 }
 """, 'E0311', 'use m[k] instead')
         error_case(compiler, work, 'removed-set.dp', """fun f(): void {
-    let m: map[str, i64] = {}
+    let m: map[str, i64] = map[str, i64]{}
     m.set("x", 1)
 }
 """, 'E0311', 'use m[k] = v instead')
         error_case(compiler, work, 'index-wrong-key.dp', '''fun f(): void {
-    let m: map[str, i64] = {}
+    let m: map[str, i64] = map[str, i64]{}
     let x = m[3]
 }
 ''', 'E0310', 'map subscript key type mismatch')
         error_case(compiler, work, 'index-wrong-value.dp', '''fun f(): void {
-    let m: map[str, i64] = {}
+    let m: map[str, i64] = map[str, i64]{}
     m["x"] = "wrong"
 }
 ''', 'E0304', 'map assignment value type mismatch')
         error_case(compiler, work, 'index-no-compound.dp', '''fun f(): void {
-    let m: map[str, i64] = {}
+    let m: map[str, i64] = map[str, i64]{}
     m["x"] += 1
 }
 ''', 'E0317', 'map indexing does not support compound assignment')
 
 
         error_case(compiler, work, 'pairs-on-list.dp', '''fun f(): void {
-    let xs = [1, 2, 3]
+    let xs = list[i64]{ 1, 2, 3 }
     for k, v in xs { print(str(k)) }
 }
 ''', 'E0310', 'requires map[K, V]')
@@ -100,12 +100,12 @@ def main() -> None:
 }
 ''', 'E0310', 'requires map[K, V]')
         error_case(compiler, work, 'duplicate-pairs.dp', '''fun f(): void {
-    let m: map[str, i64] = {}
+    let m: map[str, i64] = map[str, i64]{}
     for k, k in m { print(k) }
 }
 ''', 'E0307', 'duplicate map iteration binding')
         error_case(compiler, work, 'single-on-map.dp', '''fun f(): void {
-    let m: map[str, i64] = {}
+    let m: map[str, i64] = map[str, i64]{}
     for k in m { print(k) }
 }
 ''', 'E0310', 'cannot iterate over type')
@@ -113,7 +113,7 @@ def main() -> None:
 
         ugly = work / 'ugly.dp'
         ugly.write_text('''fun f():void {
-let m:map[str,i64]={"one":1}
+let m:map[str,i64]=map[str, i64]{ "one": 1 }
 for  k,v  in m {
 println(k+str(v))
 }

@@ -49,7 +49,7 @@ fun capture_failure(): !i64
 
 fun payload(n: i64): !list[i64] {
     defer { gc.collect() }
-    ret [n, n + 1]
+    ret list[i64] { n, n + 1 }
 }
 fun failure(n: i64): !i64 {
     defer { gc.collect() }

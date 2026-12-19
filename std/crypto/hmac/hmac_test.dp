@@ -2,19 +2,19 @@
 # Python's hmac/hashlib standard library, not from this implementation.
 
 fun filled(value: i64, n: i64): list[u8] {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     for i in 0..n { push(out, u8(value)) }
     ret out
 }
 
 fun ascending(n: i64): list[u8] {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     for i in 0..n { push(out, u8(i + 1)) }
     ret out
 }
 
 fun pattern(n: i64): list[u8] {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     for i in 0..n { push(out, u8(i % 251)) }
     ret out
 }
@@ -35,7 +35,7 @@ test "long keys are hashed before padding" {
     assert(hex_digest(view(filled(12, 131)), view("Test Using Larger Than Block-Size Key - Hash Key First")) == "bfe19bf98b9ea1f50730c5a29f4d298e81277ab2d737bc481c538024f52a4a83")
     assert(hex_digest(view(filled(12, 131)), view("This is a test using a larger than block-size key and a larger than block-size data. The key needs to be hashed before being used by the HMAC algorithm.")) == "7b3039f0de918005ef2d98b14149e0123b39c9ab4d8a68f9a69ae4e4dca6cb47")
     # 1024-byte key cycling through all byte values four times.
-    let long_key: list[u8] = []
+    let long_key: list[u8] = list[u8] {}
     for i in 0..1024 { push(long_key, u8(i)) }
     assert(hex_digest(view(long_key), view("long key test")) == "c6c08814a8aa99c18f5c039e0ee4f54a20fdf16a7c6ceb4802481ae2f2467e72")
 }
@@ -64,7 +64,7 @@ test "API contract and view offsets" {
     assert(hex_digest(view(key), view(message)) == "203d1e5cedd2d18f8c5a3beff0bd9c1ebcb97097dfcb288c46b00c9227fde2c0")
     # Raw digest bytes and the hex rendering describe the same MAC.
     let symbols = "0123456789abcdef"
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     for b in mac {
         push(out, symbols[i64(b) >> 4])
         push(out, symbols[i64(b) & 15])

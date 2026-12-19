@@ -6,7 +6,7 @@ fun main(): void {
     flags.bool("verbose", false, "verbose output")
     flags.i64("port", 8080, "listening port")
     flags.str("output", "out.txt", "output file")
-    let cmd = ["app", "--port=9000", "--verbose", "--output", "result.txt", "input.json"]
+    let cmd = list[str] { "app", "--port=9000", "--verbose", "--output", "result.txt", "input.json" }
     match flags.parse(cmd[1..]) {
         ok(_) => {},
         err(e) => panic(str(e))
@@ -18,14 +18,14 @@ fun main(): void {
     assert(rest.len == 1, "one positional argument")
     assert(rest[0] == "input.json", "positional value")
     assert(flags.usage("app").len > 40, "usage text generated")
-    match flags.parse(["app", "-port", "-1", "--", "--verbose"][1..]) {
+    match flags.parse(list[str] { "app", "-port", "-1", "--", "--verbose" }[1..]) {
         ok(_) => {},
         err(e) => panic(str(e))
     }
     assert(flags.get_i64("port") == -1, "negative value in space form")
     assert(!flags.get_bool("verbose"), "flags after -- are positional")
     assert(flags.args().len == 1, "one positional after --")
-    match flags.parse(["app", "--port=abc"][1..]) {
+    match flags.parse(list[str] { "app", "--port=abc" }[1..]) {
         ok(_) => panic("bad integer accepted"),
         err(e) => {
             match e.as (flag.Error) {

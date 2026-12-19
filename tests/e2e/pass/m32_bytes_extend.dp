@@ -2,7 +2,7 @@
 # STDOUT: hiabab
 extern "kernel32.dll" fun ExitProcess(code: i64): void
 fun main(): void {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     extend(buf, bytes("hi"))
     print(str(view(buf)))
     let xs = bytes("ab")

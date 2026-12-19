@@ -31,7 +31,7 @@ pub fun pid(): i64 {
 # argv header. Strings are immutable and can be shared by the two lists.
 pub fun args(): list[str] {
     let original = __os_args()
-    let out: list[str] = []
+    let out: list[str] = list[str] {}
     extend(out, view(original))
     ret out
 }
@@ -99,7 +99,7 @@ pub fun read_stdin_into(buffer: list[u8]): !i64 {
 # unbounded streams; read_stdin_into allows callers to impose their own cap.
 pub fun read_stdin_all(): !list[u8] {
     let buffer: list[u8] = list_fill(4096, u8(0))
-    let output: list[u8] = []
+    let output: list[u8] = list[u8] {}
     for true {
         let count = read_stdin_into(buffer)?
         if count == 0 { break }

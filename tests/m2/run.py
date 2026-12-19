@@ -106,7 +106,7 @@ test "struct literals, empty list [], and receiver methods" {
     assert(p2.sum() == 42, "chained shift().sum() == 42")
     assert(p.shift(5, 7).sum() == 42, "inline method chain")
 
-    let pts: list[Point] = []
+    let pts: list[Point] = list[Point]{}
     push(pts, p)
     push(pts, p2)
     assert(pts.len == 2, "pts.len == 2")
@@ -122,7 +122,7 @@ test "option[T] linked list without null" {
     let empty: option[Node] = none
     assert(sum_nodes(empty) == 0, "empty option sum == 0")
 
-    let opts: list[option[i64]] = []
+    let opts: list[option[i64]] = list[option[i64]]{}
     push(opts, some(7))
     push(opts, none)
     assert(opts[0] == some(7), "some(7) == some(7)")
@@ -230,13 +230,13 @@ test "unit enum scalar representation preserves nominal behavior" {
     let a = ScalarColor.Red
     let b = ScalarColor.Green
     assert(a == ScalarColor.Red && a != b)
-    let colors = [a, b, ScalarColor.Blue]
+    let colors = list[ScalarColor]{ a, b, ScalarColor.Blue }
     assert(colors[0] == a && colors[2] == ScalarColor.Blue)
     assert(ScalarBox { color: a } == ScalarBox { color: a })
     assert(ScalarBox { color: a } != ScalarBox { color: b })
     assert(MixedColor.Payload(a) == MixedColor.Payload(a))
     assert(MixedColor.Payload(a) != MixedColor.Payload(b))
-    let lookup: map[ScalarColor, i64] = {}
+    let lookup: map[ScalarColor, i64] = map[ScalarColor, i64]{}
     lookup[a] = 10
     lookup[b] = 20
     assert(lookup[a] == some(10) && lookup[b] == some(20))
@@ -465,7 +465,7 @@ fun main() {
     assert(classify(Shade.Dark) == 42 && classify(Shade.Light) == 42 && classify(Shade.Medium) == 17)
     assert(mixed(MixedShade.Dark) == 10 && mixed(MixedShade.Light) == 10 && mixed(MixedShade.Value(7)) == 7)
     assert(generic_group[i64](Shade.Light, 12, 7) == 12)
-    let calls = [0]
+    let calls = list[i64]{ 0 }
     let hits = 0
     match choose(Shade.Light, calls) {
         Shade.Dark | Shade.Light => { hits += 1 }

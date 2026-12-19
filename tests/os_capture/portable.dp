@@ -1,18 +1,18 @@
 import "std/process"
 
 pub fun check(child: str) {
-    let nul: list[u8] = [u8(65), u8(0), u8(66)]
+    let nul: list[u8] = list[u8] { u8(65), u8(0), u8(66) }
     # Preferred portable capture takes the same argument list as run/spawn.
-    let arguments = ["hello world", "", "plain"]
+    let arguments = list[str] { "hello world", "", "plain" }
     let portable = process.capture(child, arguments, 50000, 10000) ?? panic("portable capture")
     assert(portable.exit_code == 0)
     assert(str(view(portable.stdout)) == "ARG1=hello world\nARG2=\nARG3=plain\n")
     assert(arguments.len == 3 && arguments[0] == "hello world")
-    let empty = process.capture(child, [], 50000, 10000) ?? panic("empty args")
+    let empty = process.capture(child, list[str] {}, 50000, 10000) ?? panic("empty args")
     assert(str(view(empty.stdout)) == "ARG0=\n")
-    let status = process.capture(child, ["status"], 50000, 10000) ?? panic("portable status")
+    let status = process.capture(child, list[str] { "status" }, 50000, 10000) ?? panic("portable status")
     assert(status.exit_code == 7 && str(view(status.stdout)) == "EXITING")
-    match process.capture(child, ["many"], 100, 10000) {
+    match process.capture(child, list[str] { "many" }, 100, 10000) {
         ok(_) => panic("missing output cap")
         err(e: process.Error) => match e {
             process.Error.OutputTooLarge => { assert(true) }
@@ -20,7 +20,7 @@ pub fun check(child: str) {
         }
         err(_) => panic("wrong error type")
     }
-    match process.capture(child, ["sleep"], 5000, 50) {
+    match process.capture(child, list[str] { "sleep" }, 5000, 50) {
         ok(_) => panic("missing timeout")
         err(e: process.Error) => match e {
             process.Error.ProcessTimeout => { assert(true) }
@@ -28,7 +28,7 @@ pub fun check(child: str) {
         }
         err(_) => panic("wrong error type")
     }
-    match process.capture(child + ".missing", [], 5000, 1000) {
+    match process.capture(child + ".missing", list[str] {}, 5000, 1000) {
         ok(_) => panic("missing executable accepted")
         err(e: process.Error) => match e {
             process.Error.Os(code) => assert(code < 0)
@@ -36,15 +36,15 @@ pub fun check(child: str) {
         }
         err(_) => panic("wrong error type")
     }
-    match process.capture(child, [str(view(nul))], 5000, 1000) {
+    match process.capture(child, list[str] { str(view(nul)) }, 5000, 1000) {
         ok(_) => panic("NUL accepted")
         err(e) => assert(e.is(process.Error))
     }
-    match process.capture(child, [], 0, 1000) {
+    match process.capture(child, list[str] {}, 0, 1000) {
         ok(_) => panic("zero cap accepted")
         err(e) => assert(e.is(process.Error))
     }
-    match process.capture(child, [], 5000, 0) {
+    match process.capture(child, list[str] {}, 5000, 0) {
         ok(_) => panic("zero timeout accepted")
         err(e) => assert(e.is(process.Error))
     }

@@ -68,7 +68,7 @@ fun main() {
     assert(fallback() == "fallback")
     assert(recover[i64](42) == 42)
     assert(recover[str]("hi") == "hi")
-    let calls = [0]
+    let calls = list[i64] { 0 }
     let once = fun(): !i64 {
         calls[0] += 1
         err LocalError { code: 9 }

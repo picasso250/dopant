@@ -12,7 +12,7 @@ fun main(): void {
     }
     let timeout = parse_i64(args[1]) ?? panic("invalid timeout")
     assert(timeout > 0 && timeout <= 600000, "timeout must be 1..600000 ms")
-    let child_args: list[str] = []
+    let child_args: list[str] = list[str] {}
     for i in 3..args.len { push(child_args, args[i]) }
 
     let started = (time.monotonic_ns() ?? panic("clock failed")) / 1000000

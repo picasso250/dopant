@@ -78,7 +78,7 @@ fun main(): void {
     }
     match hop("denied") {
         ok(_) => panic("denied should propagate")
-        err(e) => match e.as(ReadError) {
+        err(e) => match e.as (ReadError) {
             some(raw) => match raw {
                 ReadError.PermissionDenied => assert(str(e) == "ReadError.PermissionDenied")
                 ReadError.NotFound(_) => panic("wrong")
@@ -89,14 +89,14 @@ fun main(): void {
     }
     match hop("offline") {
         ok(_) => panic("offline should propagate")
-        err(e) => match e.as(OtherError) {
+        err(e) => match e.as (OtherError) {
             some(raw) => match raw {
                 OtherError.Offline(s) => assert(s == "offline")
             }
             none => panic("lost external nominal error")
         }
     }
-    let calls = [0]
+    let calls = list[i64] { 0 }
     match counted_recover("missing", calls) {
         ok(s) => assert(s == "default")
         err(_) => panic("counted failure should recover")
@@ -109,7 +109,7 @@ fun main(): void {
     assert(calls[0] == 2)
     match redirect("missing") {
         ok(_) => panic("explicit handler err must propagate")
-        err(e) => match e.as(OtherError) {
+        err(e) => match e.as (OtherError) {
             some(raw) => match raw {
                 OtherError.Offline(s) => assert(s == "redirected")
             }

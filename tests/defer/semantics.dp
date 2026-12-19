@@ -58,32 +58,32 @@ fun check_events(got: list[i64], want: list[i64]): void {
 }
 
 test "defer LIFO on ret, error, question, and fallthrough" {
-    let events: list[i64] = []
+    let events: list[i64] = list[i64] {}
     assert(normal(events) == 42)
-    check_events(events, [20, 10])
+    check_events(events, list[i64] { 20, 10 })
     early(events)
-    check_events(events, [20, 10, 30])
+    check_events(events, list[i64] { 20, 10, 30 })
     match propagated(events) {
         ok(_) => panic("? failed to propagate")
         err(e) => assert(e.is(Broken))
     }
-    check_events(events, [20, 10, 30, 40])
+    check_events(events, list[i64] { 20, 10, 30, 40 })
     match failed(events) {
         ok(_) => panic("err failed to propagate")
         err(e) => assert(e.is(Broken))
     }
-    check_events(events, [20, 10, 30, 40, 50])
+    check_events(events, list[i64] { 20, 10, 30, 40, 50 })
     fallthrough(events)
-    check_events(events, [20, 10, 30, 40, 50, 1, 60])
+    check_events(events, list[i64] { 20, 10, 30, 40, 50, 1, 60 })
     changing(events)
     assert(events[events.len - 1] == 2)
-    let post_events: list[i64] = []
+    let post_events: list[i64] = list[i64] {}
     assert(post_checked(post_events) == 99)
-    check_events(post_events, [77])
+    check_events(post_events, list[i64] { 77 })
 }
 
 test "defer inside native test body" {
-    let state = [0]
+    let state = list[i64] { 0 }
     defer { assert(state[0] == 1) }
     state[0] = 1
 }
@@ -106,9 +106,9 @@ fun nonvoid_cleanup(events: list[i64]): str {
 }
 
 test "defer discards ordinary values without clobbering return" {
-    let events: list[i64] = []
+    let events: list[i64] = list[i64] {}
     assert(returns_float(events) == 1.25)
-    check_events(events, [8])
+    check_events(events, list[i64] { 8 })
     let old = gc.set_auto(true)
     match restore_after_error() {
         ok(_) => panic("expected error")

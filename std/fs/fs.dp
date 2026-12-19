@@ -121,7 +121,7 @@ pub fun read_all(path: str): !list[u8] {
 }
 
 fun read_to_end(f: File): !list[u8] {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let buf = list_fill(65536, u8(0))
     for true {
         let n = f.read(buf)?
@@ -245,7 +245,7 @@ fun parent_dir(raw: str): !str {
 }
 
 fun make_dirs(target: str): !void {
-    let pending: list[str] = []
+    let pending: list[str] = list[str] {}
     let current = target
     for !is_dir(current) {
         push(pending, current)

@@ -140,7 +140,7 @@ test "parse rejects spaces and control bytes" {
     }
     assert(str(space) == "invalid URL character at offset 2")
 
-    let nul = "/a" + str(view([u8(0)])) + "b"
+    let nul = "/a" + str(view(list[u8] { u8(0) })) + "b"
     let e = error_of(nul)
     assert(e.offset() == 2)
     match e {
@@ -186,11 +186,11 @@ test "unescapers accept either hex case and treat plus differently" {
     assert((path_unescape("plain") ?? panic("plain")) == "plain")
     assert((query_unescape("") ?? panic("empty")) == "")
     assert((path_unescape("%E4%B8%96%E7%95%8C") ?? panic("utf8")) == "世界")
-    assert((path_unescape("%00") ?? panic("nul")) == str(view([u8(0)])))
+    assert((path_unescape("%00") ?? panic("nul")) == str(view(list[u8] { u8(0) })))
 }
 
 test "escape and unescape round-trip every byte value" {
-    let raw: list[u8] = []
+    let raw: list[u8] = list[u8] {}
     for i in 0..256 { push(raw, u8(i)) }
     let text = str(view(raw))
     let p = path_escape(text)
@@ -217,11 +217,11 @@ fun unescape_error(text: str, query: bool): Error {
 }
 
 test "unescapers reject malformed escapes with offsets" {
-    for bad in ["%", "%2", "%zz"] {
+    for bad in list[str] { "%", "%2", "%zz" } {
         assert(unescape_error(bad, false).offset() == 0)
         assert(unescape_error(bad, true).offset() == 0)
     }
-    for bad in ["ab%", "ab%GG"] {
+    for bad in list[str] { "ab%", "ab%GG" } {
         assert(unescape_error(bad, false).offset() == 2)
         assert(unescape_error(bad, true).offset() == 2)
     }
@@ -237,11 +237,11 @@ test "escape then parse keeps escaped bytes intact" {
 }
 
 test "IPv6 compression, embedded IPv4 and malformed literals" {
-    for good in ["::", "::1", "1::", "1:2:3:4:5:6:7:8", "::ffff:192.0.2.1", "1:2:3:4:5:6:192.0.2.1"] {
+    for good in list[str] { "::", "::1", "1::", "1:2:3:4:5:6:7:8", "::ffff:192.0.2.1", "1:2:3:4:5:6:192.0.2.1" } {
         let u = parse("http://[" + good + "]/") ?? panic(good)
         assert(u.host == good)
     }
-    for bad in [":", "::::", "1:::2", "1::2::3", "1:2:3:4:5:6:7", "1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7:8::", "12345::", "abcd", "::ffff:256.1.2.3", "192.0.2.1::"] {
+    for bad in list[str] { ":", "::::", "1:::2", "1::2::3", "1:2:3:4:5:6:7", "1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7:8::", "12345::", "abcd", "::ffff:256.1.2.3", "192.0.2.1::" } {
         assert(error_of("http://[" + bad + "]/").offset() == 8)
     }
     assert(error_of("http://user@/").offset() == 12)

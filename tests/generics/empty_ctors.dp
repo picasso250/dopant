@@ -1,0 +1,16 @@
+fun empty_list[T](): list[T] {
+    ret list[T] {}
+}
+fun empty_map[K, V](): map[K, V] {
+    ret map[K, V] {}
+}
+fun main(): void {
+    let xs = empty_list[i64]()
+    let ys = empty_list[str]()
+    let m = empty_map[str, i64]()
+    assert(xs.len == 0 && ys.len == 0 && m.len == 0)
+    push(xs, 7)
+    m["k"] = 3
+    assert(xs[0] == 7 && m["k"] == some(3))
+    println("QI_GENERIC_EMPTY_CTORS_OK")
+}

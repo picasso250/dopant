@@ -1,7 +1,7 @@
 import "std/encoding/binary"
 fun main(): void {
     let buf = list_fill(10, u8(77))
-    let empty: list[u8] = []
+    let empty: list[u8] = list[u8] {}
     match binary.read_u16_le(buf[..], -1) {
         ok(_) => panic("accepted invalid offset")
         err(e) => assert(e.is(binary.Error))

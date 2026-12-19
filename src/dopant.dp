@@ -117,7 +117,7 @@ fun path_normalize(raw: str): str {
         abs_unix = 1
         start = 1
     }
-    let parts: list[str] = []
+    let parts: list[str] = list[str] {}
     let i = start
     for i < raw.len {
         for i < raw.len && (raw.data[i] == 47 || raw.data[i] == 92) {
@@ -142,7 +142,7 @@ fun path_normalize(raw: str): str {
             }
         }
     }
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     if drive.len > 0 {
         extend(buf, drive)
     }
@@ -210,7 +210,7 @@ fun dp_file_for_target(name: str, target: str): i64 {
 }
 fun list_dp_files_in_dir(dir: str, include_tests: i64, target: str): str[] {
     let entries = __fs_list_dir(dir)
-    let out: list[str] = []
+    let out: list[str] = list[str] {}
     let i = 0
     for i < entries.len {
         let name = entries.data[i]
@@ -326,7 +326,7 @@ fun path_norm_key(p: str): str {
     if __os_platform() != "windows" {
         ret p
     }
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     let i = 0
     for i < p.len {
         let c = p.data[i]
@@ -391,7 +391,7 @@ fun sanitize_pkg_id(dir: str, root_dir: str): str {
 # Reject pathological AI-generated token shapes before recursive parser/sema.
 # This is a compiler resource limit, not a new Qi syntax rule.
 fun preflight_tokens(tokens: list[Token], file: str, bag: DiagBag): i64 {
-    let openings: list[Token] = []
+    let openings: list[Token] = list[Token] {}
     let line_tokens = 0
     let i = 0
     for i < tokens.len {
@@ -757,8 +757,8 @@ fun parse_driver_options(): DriverOptions {
         fmt_check: 0,
         fmt_stdout: 0,
         lint_exact_only: 0,
-        inputs: [],
-        run_args: [],
+        inputs: list[str] {},
+        run_args: list[str] {},
     }
     let i = 1
     if args.len > 1 {
@@ -933,7 +933,7 @@ fun dp_dep_string(value: json.Value, name: str, path: str): str {
     ret s
 }
 fun dp_read_deps(root_dir: str): Dep[] {
-    let deps: list[Dep] = []
+    let deps: list[Dep] = list[Dep] {}
     let path = path_join(root_dir, "dopant.json")
     if __fs_exists(path) == 0 { ret deps }
     let raw = __fs_read_file(path)
@@ -1051,8 +1051,8 @@ fun make_pkg_loader(bag: DiagBag, root_dir: str, options: DriverOptions): PkgLoa
     if cwd.len <= 0 { cwd = "." }
     ret PkgLoader {
         cwd: path_normalize(cwd),
-        file_keys: [],
-        file_key_set: {},
+        file_keys: list[str] {},
+        file_key_set: map[str, i64] {},
         out: ast_program(),
         bag: bag,
         root_dir: path_normalize(root_dir),
@@ -1061,22 +1061,22 @@ fun make_pkg_loader(bag: DiagBag, root_dir: str, options: DriverOptions): PkgLoa
         target: options.target,
         std_root: options.std_root,
         deps: dp_read_deps(project_dir),
-        dep_roots: [project_dir],
+        dep_roots: list[str] { project_dir },
         pkg_cache: cache,
-        pkg_paths: [],
-        pkg_path_map: {},
-        pkg_ids: [],
-        pkg_syms: [],
-        pkg_states: [],
-        stack_paths: [],
-        stack_ids: [],
-        struct_names: {},
-        enum_names: {},
-        func_names: {},
-        method_names: {},
-        extern_pkg_names: {},
-        extern_first: {},
-        import_aliases: {},
+        pkg_paths: list[str] {},
+        pkg_path_map: map[str, i64] {},
+        pkg_ids: list[str] {},
+        pkg_syms: list[str] {},
+        pkg_states: list[i64] {},
+        stack_paths: list[str] {},
+        stack_ids: list[str] {},
+        struct_names: map[str, i64] {},
+        enum_names: map[str, i64] {},
+        func_names: map[str, i64] {},
+        method_names: map[str, i64] {},
+        extern_pkg_names: map[str, i64] {},
+        extern_first: map[str, i64] {},
+        import_aliases: map[str, str] {},
     }
 }
 # The root and every cached repository own their own short-name namespace.
@@ -1188,7 +1188,7 @@ fun pkg_tag_ast(ast: AstProgram, pkg_id: str, pkg_sym: str): i64 {
     ret 0
 }
 fun pkg_cycle_chain(loader: PkgLoader, target_dir: str): str {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     let started = 0
     let i = 0
     for i < loader.stack_paths.len {
@@ -1235,7 +1235,7 @@ fun pkg_load_imported_module(loader: PkgLoader, path: str, kind: i64, imp: AstIm
         }
         ret loader.pkg_ids.data[existing]
     }
-    let files: list[str] = []
+    let files: list[str] = list[str] {}
     if kind == 1 {
         files = list_dp_files_in_dir(source, 0, loader.target)
     } else if dp_file_for_target(source, loader.target) == 1 && dp_file_is_test(source) == 0 {
@@ -1263,7 +1263,7 @@ fun pkg_load_imported_module(loader: PkgLoader, path: str, kind: i64, imp: AstIm
     push(loader.pkg_states, 1)
     push(loader.stack_paths, key)
     push(loader.stack_ids, pkg_id)
-    let pending_imports: list[AstImport] = []
+    let pending_imports: list[AstImport] = list[AstImport] {}
     let i = 0
     for i < files.len {
         let fpath = files.data[i]
@@ -1273,7 +1273,7 @@ fun pkg_load_imported_module(loader: PkgLoader, path: str, kind: i64, imp: AstIm
         }
         let ast = parse_file_diags(fpath, loader.bag)
         pkg_tag_ast(ast, pkg_id, pkg_sym)
-        ast.tests = []
+        ast.tests = list[AstTestDef] {}
         merge_one_diags(loader, ast, 0, loader.bag)
         let k = 0
         for k < ast.imports.len {
@@ -1378,7 +1378,7 @@ fun pkg_process_imports(loader: PkgLoader, imps: AstImport[]): i64 {
     ret 0
 }
 fun load_program_packages(inputs: str[], options: DriverOptions, bag: DiagBag): AstProgram {
-    let root_files: list[str] = []
+    let root_files: list[str] = list[str] {}
     let root_is_dir = 0
     let root_dir = "."
     if inputs.len == 1 && __fs_is_dir(inputs.data[0]) == 1 {
@@ -1413,7 +1413,7 @@ fun load_program_packages(inputs: str[], options: DriverOptions, bag: DiagBag): 
     push(loader.pkg_states, 1)
     push(loader.stack_paths, root_key)
     push(loader.stack_ids, "")
-    let root_imports: list[AstImport] = []
+    let root_imports: list[AstImport] = list[AstImport] {}
     let i = 0
     for i < root_files.len {
         let fpath = root_files.data[i]
@@ -1474,14 +1474,14 @@ fun test_ir_stmt(ctx: IrLower, expr: IrExpr): IrStmt {
     }
 }
 fun make_print_stmt(ctx: IrLower, text: str): IrStmt {
-    ret test_ir_stmt(ctx, test_ir_call("print", "void", [test_ir_string(text)]))
+    ret test_ir_stmt(ctx, test_ir_call("print", "void", list[IrExpr] { test_ir_string(text) }))
 }
 fun make_void_call_stmt(ctx: IrLower, name: str): IrStmt {
-    ret test_ir_stmt(ctx, test_ir_call(name, "void", []))
+    ret test_ir_stmt(ctx, test_ir_call(name, "void", list[IrExpr] {}))
 }
 fun make_write_status_stmt(ctx: IrLower, status_path: str, token: str): IrStmt {
-    let b = test_ir_call("bytes", "u8[]", [test_ir_string(token)])
-    ret test_ir_stmt(ctx, test_ir_call("__fs_write_file", "i64", [test_ir_string(status_path), b]))
+    let b = test_ir_call("bytes", "u8[]", list[IrExpr] { test_ir_string(token) })
+    ret test_ir_stmt(ctx, test_ir_call("__fs_write_file", "i64", list[IrExpr] { test_ir_string(status_path), b }))
 }
 fun func_name_taken(ast: IrProgram, name: str): i64 {
     let i = 0
@@ -1515,8 +1515,8 @@ type TestBuildResult {
 }
 fun test_ir_function(ctx: IrLower, name: str, symbol: str, body: IrBlock): IrFunction {
     ret IrFunction {
-        asm_choices: [], name: name, type_name: "void", recv_name: "", recv_type: "",
-        recv_binding_id: 0, symbol_name: symbol, params: [], body: body,
+        asm_choices: list[AstAsmChoice] {}, name: name, type_name: "void", recv_name: "", recv_type: "",
+        recv_binding_id: 0, symbol_name: symbol, params: list[AstParam] {}, body: body,
         pre_exprs: ctx.empty_exprs, post_exprs: ctx.empty_exprs, result_binding_id: 0, is_ignored_main: 0,
     }
 }
@@ -1527,10 +1527,11 @@ fun build_test_program(ir: IrProgram, status_path: str): TestBuildResult {
     out.enums = ir.enums
     out.externs = ir.externs
     out.closures = ir.closures
+    out.const_views = ir.const_views
     for fn in ir.funcs {
         if fn.recv_type.len > 0 || fn.name != "main" { push(out.funcs, fn) }
     }
-    let main_body = IrBlock { present: 1, stmts: [] }
+    let main_body = IrBlock { present: 1, stmts: list[IrStmt] {} }
     let matched_count = 0
     for t in ir.tests {
         let fn_name = unique_test_fn_name(out, matched_count)
@@ -1593,7 +1594,7 @@ fun asm_decl_path(decl: AstExternDef): str {
     ret path_join(path_dirname(decl.file), source)
 }
 fun asm_check_sources(ast: AstProgram, bag: DiagBag): i64 {
-    let checked: list[str] = []
+    let checked: list[str] = list[str] {}
     for decl in ast.externs {
         if text_starts_with(decl.library, "asm:") == 0 { continue }
         let path = asm_decl_path(decl)
@@ -1755,7 +1756,7 @@ fun doc_std_collect(dir: str, logical: str, name: str, target: str, rows: str[],
 
 fun doc_std_index(root: str, target: str): str {
     if __fs_is_dir(root) != 1 { die_driver("doc: standard library directory not found: " + root) }
-    let rows: list[str] = []
+    let rows: list[str] = list[str] {}
     doc_std_collect(root, "std", "std", target, rows, 0)
     sort_strs(rows)
     let out = ""
@@ -1892,7 +1893,7 @@ fun doc_one(input: str, options: DriverOptions): str {
             die_driver("doc: module has no source for target " + options.target)
         }
     }
-    let ast = load_program_packages([path], options, bag)
+    let ast = load_program_packages(list[str] { path }, options, bag)
     let globals = ""
     if diag_has_errors(bag) == 1 {
         print_diags_and_exit(bag, options.error_format)
@@ -2062,7 +2063,7 @@ fun dp_fetch_hooks_path(): str {
     ret "/dev/null"
 }
 fun dp_fetch_git_exec(args: str[], what: str, offline: i64): i64 {
-    let full: list[str] = []
+    let full: list[str] = list[str] {}
     push(full, "-c")
     push(full, "protocol.allow=never")
     push(full, "-c")
@@ -2117,8 +2118,8 @@ fun dp_fetch_git_offline_ok(args: str[], what: str): void {
     if code != 0 { die_driver("Git failed during " + what + " (exit " + str(code) + ")") }
 }
 fun dp_fetch_verify_head(directory: str, rev: str): void {
-    dp_fetch_git_offline_ok(["-C", directory, "merge-base", "--is-ancestor", rev, "HEAD"], "revision verification")
-    dp_fetch_git_offline_ok(["-C", directory, "merge-base", "--is-ancestor", "HEAD", rev], "revision verification")
+    dp_fetch_git_offline_ok(list[str] { "-C", directory, "merge-base", "--is-ancestor", rev, "HEAD" }, "revision verification")
+    dp_fetch_git_offline_ok(list[str] { "-C", directory, "merge-base", "--is-ancestor", "HEAD", rev }, "revision verification")
 }
 fun dp_fetch_path_is_abs(p: str): i64 {
     if p.len >= 2 && p.data[1] == 58 { ret 1 }
@@ -2164,7 +2165,7 @@ fun dp_fetch_one(cache: str, dep: Dep): str {
     }
     if __fs_is_dir(target) == 0 {
         # git init creates missing parent directories as well.
-        dp_fetch_git_ok(["init", "--quiet", target], "git init")
+        dp_fetch_git_ok(list[str] { "init", "--quiet", target }, "git init")
         let written = __fs_write_file(marker, bytes("incomplete\n"))
         if written != 11 { die_driver("cannot write fetch marker: " + marker) }
     }
@@ -2174,11 +2175,11 @@ fun dp_fetch_one(cache: str, dep: Dep): str {
     let url = "https://" + dep.repo
     # Some Git hosts allow fetching a pinned SHA directly; if they refuse,
     # fall back to the repository's advertised branch history.
-    let result = dp_fetch_git(["-C", target, "fetch", "--quiet", "--depth=1", url, dep.rev], "git fetch")
+    let result = dp_fetch_git(list[str] { "-C", target, "fetch", "--quiet", "--depth=1", url, dep.rev }, "git fetch")
     if result != 0 {
-        dp_fetch_git_ok(["-C", target, "fetch", "--quiet", url], "fallback git fetch")
+        dp_fetch_git_ok(list[str] { "-C", target, "fetch", "--quiet", url }, "fallback git fetch")
     }
-    dp_fetch_git_ok(["-C", target, "checkout", "--quiet", "--detach", "--force", dep.rev], "git checkout")
+    dp_fetch_git_ok(list[str] { "-C", target, "checkout", "--quiet", "--detach", "--force", dep.rev }, "git checkout")
     dp_fetch_verify_head(target, dep.rev)
     if __fs_remove(marker) != 0 { die_driver("cannot clear fetch marker: " + marker) }
     print("fetched " + dep.repo + "@" + dep.rev + "\n")
@@ -2192,7 +2193,7 @@ fun dp_fetch_run(options: DriverOptions): void {
     let cache = dp_dep_cache_root(root)
     if options.pkg_cache.len > 0 { cache = options.pkg_cache }
     let pending: list[Dep] = dp_read_deps(root)
-    let done: list[Dep] = []
+    let done: list[Dep] = list[Dep] {}
     let i = 0
     for i < pending.len {
         let dep = pending[i]

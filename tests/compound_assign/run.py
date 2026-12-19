@@ -95,7 +95,7 @@ def main() -> None:
             ('byte_modzero', 'fun main(): void { let b: u8 = 1\n b %= 0\n }', 'integer division by zero'),
             ('byte_shift64', 'fun main(): void { let b: u8 = 1\n b <<= 64\n }', ''),
             ('byte_shift_negative', 'fun main(): void { let b: u8 = 1\n b >>= -1\n }', ''),
-            ('byte_shrink', 'fun shrink(xs: list[u8]): i64 { xs.len = 0\n ret 1\n }\nfun main(): void { let xs: list[u8] = [1,2]\n xs[1] += shrink(xs)\n }', 'list index out of bounds'),
+            ('byte_shrink', 'fun shrink(xs: list[u8]): i64 { xs.len = 0\n ret 1\n }\nfun main(): void { let xs: list[u8] = list[u8]{ 1, 2 }\n xs[1] += shrink(xs)\n }', 'list index out of bounds'),
         ]:
             bad = work / (name + '.dp')
             bad.write_text(code, encoding='utf8')

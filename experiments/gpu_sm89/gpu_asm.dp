@@ -4,15 +4,15 @@
 import "std/strings"
 
 fun asm_tokens(line: str): list[str] {
-    let out: list[str] = []
-    let word: list[u8] = []
+    let out: list[str] = list[str] {}
+    let word: list[u8] = list[u8] {}
     for i in 0..line.len {
         let c = line[i]
         if c == u8(47) && i + 1 < line.len && line[i + 1] == u8(47) { break }
         if c == u8(32) || c == u8(9) || c == u8(13) || c == u8(44) || c == u8(59) {
             if word.len > 0 {
                 push(out, str(view(word)))
-                word = []
+                word = list[u8] {}
             }
         } else { push(word, c) }
     }
@@ -96,7 +96,7 @@ fun asm_line(b: list[u8], t: list[str]): void {
     }
 }
 fun assemble_sm89(source: str): list[u8] {
-    let b: list[u8] = []
+    let b: list[u8] = list[u8] {}
     let target = false
     let entry = false
     let regs = false
@@ -114,7 +114,7 @@ fun assemble_sm89(source: str): list[u8] {
             entry = true
         } else if t[0] == ".param" {
             assert(entry && !regs, "parameters must precede register declaration")
-            let names = ["output", "a", "b", "n"]
+            let names = list[str] { "output", "a", "b", "n" }
             assert(t.len == 4 && params < names.len && t[1] == names[params], "invalid parameter order/name")
             let size = if params == 3 { 4 } else { 8 }
             assert(asm_number(t[2]) == size && asm_number(t[3]) == size, "invalid ABI parameter")

@@ -41,12 +41,12 @@ fun main(): void {
     let s = S { n: 4 }
     s.n *= 5
     println(str(s.n))
-    let xs: i64[] = [10, 20]
+    let xs: i64[] = list[i64] { 10, 20 }
     xs[1] <<= 3
     println(str(xs[1]))
     # The assignment target must be evaluated exactly once: idx() increments
     # calls[0], and that counter must end at 1, not 2.
-    let calls: i64[] = [0]
+    let calls: i64[] = list[i64] { 0 }
     xs[idx(calls)] *= 7
     println(str(xs[0]))
     println(str(calls[0]))

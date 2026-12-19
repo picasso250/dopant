@@ -1,5 +1,5 @@
 import "std/os"
 # Native Linux execve + synchronous child stdout capture.
 fun invoke_child(executable: str): !os.Captured {
-    ret os.capture_argv(executable, [executable], 1024, 16000)?
+    ret os.capture_argv(executable, list[str] { executable }, 1024, 16000)?
 }

@@ -2,7 +2,7 @@ import "std/strings"
 import "std/os"
 fun main(): void {
     let cli_args = os.args()
-    let counts: map[str, i64] = {}
+    let counts: map[str, i64] = map[str, i64] {}
     for word in strings.split(cli_args[1], ",") {
         counts[word] = (counts[word] ?? 0) + 1
     }

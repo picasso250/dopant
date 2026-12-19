@@ -5,7 +5,7 @@ type DebugToken {
     value: i64
 }
 fun main(): void {
-    let tokens: list[DebugToken] = []
+    let tokens: list[DebugToken] = list[DebugToken] {}
     push(tokens, DebugToken { kind: 0, value: 0 })
     push(tokens, DebugToken { kind: 0, value: 0 })
     push(tokens, DebugToken { kind: 0, value: 0 })

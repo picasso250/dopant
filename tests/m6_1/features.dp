@@ -68,7 +68,7 @@ fun touch(r: fun(): !void): i64 {
 }
 
 fun first_some(): i64 {
-    let xs: list[option[i64]] = [none, some(6)]
+    let xs: list[option[i64]] = list[option[i64]] { none, some(6) }
     for i in 0..xs.len {
         let v = xs[i] ?? continue
         ret v
@@ -77,7 +77,7 @@ fun first_some(): i64 {
 }
 
 fun until_none(): i64 {
-    let xs: list[option[i64]] = [some(1), some(2), none]
+    let xs: list[option[i64]] = list[option[i64]] { some(1), some(2), none }
     let s = 0
     for i in 0..xs.len {
         let v = xs[i] ?? break
@@ -98,7 +98,7 @@ fun always(): i64 {
 }
 
 fun main(): void {
-    let c: list[i64] = [0]
+    let c: list[i64] = list[i64] { 0 }
     let s: option[i64] = some(1)
     let n: option[i64] = none
     assert((s ?? bump(c, 99)) == 1)
@@ -133,12 +133,12 @@ fun main(): void {
     }
     assert(flag == true)
     let ol: option[list[i64]] = none
-    let xs = ol ?? []
+    let xs = ol ?? list[i64] {}
     assert(xs.len == 0)
     let om: option[map[str, i64]] = none
-    let m = om ?? {}
+    let m = om ?? map[str, i64] {}
     assert(m.len == 0)
-    let m2 = om ?? { "k": 1 }
+    let m2 = om ?? map[str, i64] { "k": 1 }
     assert(m2["k"] == some(1))
     let ou: option[u8] = none
     let byte = ou ?? 255

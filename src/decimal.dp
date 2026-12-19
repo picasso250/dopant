@@ -63,8 +63,8 @@ fun decimal_float_bits(s: str, width: str): i64 {
         frac = 23
         bias = 127
     }
-    let num: list[i64] = []
-    let den: list[i64] = []
+    let num: list[i64] = list[i64] {}
+    let den: list[i64] = list[i64] {}
     push(den, 1)
     let i = 0
     let decimal_places = 0

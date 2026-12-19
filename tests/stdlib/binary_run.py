@@ -27,8 +27,8 @@ def oracle_program() -> str:
                 expected = ", ".join(map(str, value.to_bytes(width, endian, signed=signed)))
                 suffix = "" if signed else ' ?? panic("append")'
                 rows += [f"fun {name}(): void {{",
-                         f"    let expected: list[u8] = [{expected}]",
-                         "    let out: list[u8] = [99]",
+                         f"    let expected: list[u8] = list[u8]{{ {expected} }}",
+                         "    let out: list[u8] = list[u8]{ 99 }",
                          f"    binary.append_{kind}_{order}(out, {literal}){suffix}",
                          f"    assert(out.len == {width + 1} && out[0] == u8(99))",
                          f"    for i in 0..{width} {{ assert(out[i + 1] == expected[i]) }}",

@@ -4,7 +4,7 @@ pub type Buffer {
 }
 
 pub fun new_buffer(): Buffer {
-    ret Buffer { data: [] }
+    ret Buffer { data: list[u8] {} }
 }
 
 pub fun (b: Buffer) len(): i64 {
@@ -39,7 +39,7 @@ pub fun (b: Buffer) to_text(): str {
 
 # Return independent bytes so callers can mutate without changing b.
 pub fun (b: Buffer) snapshot(): list[u8] {
-    let result: list[u8] = []
+    let result: list[u8] = list[u8] {}
     extend(result, b.data)
     ret result
 }

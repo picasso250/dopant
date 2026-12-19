@@ -56,7 +56,7 @@ fun enter_request(c: Client, executable: str): Client {
         ret finish(c, 200, "OK", "ok\n")
     }
     if request.target == "/slow" {
-        let child = match process.spawn(executable, []) {
+        let child = match process.spawn(executable, list[str] {}) {
             ok(value) => value
             err(e) => ret finish(c, 500, "Internal Server Error", "spawn failed\n")
         }
@@ -164,14 +164,14 @@ fun main(): void {
     netpoll.set_nonblocking(listener.fd) ?? panic("nonblocking failed")
     let bound = listener.local_port() ?? panic("port failed")
     println("QI_ASYNC_PROCESS_LISTEN " + str(bound))
-    let clients: list[Client] = []
+    let clients: list[Client] = list[Client] {}
     # Detached children stay owned by this loop until wait/reap/close.
-    let orphans: list[process.Child] = []
+    let orphans: list[process.Child] = list[process.Child] {}
     let orphan_reaped = 0
     let served = 0
     let peak = 0
     for served < 3 {
-        let pending: list[process.Child] = []
+        let pending: list[process.Child] = list[process.Child] {}
         for orphan in orphans {
             let result = orphan.try_wait() ?? panic("orphan wait failed")
             match result {
@@ -184,9 +184,7 @@ fun main(): void {
             }
         }
         orphans = pending
-        let watches: list[netpoll.Watch] = [
-            netpoll.Watch { fd: listener.fd, read: clients.len < 100, write: false }
-        ]
+        let watches: list[netpoll.Watch] = list[netpoll.Watch] { netpoll.Watch { fd: listener.fd, read: clients.len < 100, write: false } }
         for c in clients {
             push(watches, netpoll.Watch {
                 fd: c.stream.fd,
@@ -210,7 +208,7 @@ fun main(): void {
                         push(clients, Client {
                             stream: stream,
                             header: bytes.new_buffer(),
-                            output: [],
+                            output: list[u8] {},
                             sent: 0,
                             state: 0,
                             started: now,
@@ -222,7 +220,7 @@ fun main(): void {
             }
         }
         if clients.len > peak { peak = clients.len }
-        let live: list[Client] = []
+        let live: list[Client] = list[Client] {}
         for i in 0..watches.len - 1 {
             let c = step(clients[i], events[i + 1], now, executable)
             if c.state == -1 {
@@ -259,7 +257,7 @@ fun main(): void {
     # Shutdown only: bounded drain of killed children, never abandon Child.
     let deadline = (time.monotonic_ns() ?? panic("clock failed")) / 1000000 + 3000
     for orphans.len > 0 {
-        let pending: list[process.Child] = []
+        let pending: list[process.Child] = list[process.Child] {}
         for orphan in orphans {
             let result = orphan.try_wait() ?? panic("shutdown orphan wait failed")
             match result {

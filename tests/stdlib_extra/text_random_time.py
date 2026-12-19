@@ -55,7 +55,7 @@ fun main() {
         if expected > 0 {
             let pos = 0
             let actual = 0
-            let output: list[u8] = []
+            let output: list[u8] = list[u8]{}
             for pos < text.len {
                 let r = utf8.decode(text, pos) ?? panic("decode")
                 assert(utf8.sequence_width(text, pos) == r.width)

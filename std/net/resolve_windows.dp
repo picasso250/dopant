@@ -26,7 +26,7 @@ fun platform_resolve_ipv4(name: str, absolute: bool): !list[str] {
     if head == 0 { err ResolveError.NotFound }
     defer { FreeAddrInfoW(head) }
     let p = head
-    let out: list[str] = []
+    let out: list[str] = list[str] {}
     for p != 0 {
         let family = ffi.load_u32(p + 4)
         let length = ffi.load_i64(p + 16)

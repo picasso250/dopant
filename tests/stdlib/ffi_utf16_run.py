@@ -11,7 +11,9 @@ from dopant_runner import compiler_path
 ROOT = Path(__file__).resolve().parents[2]
 
 def array(data):
-    return "[" + ", ".join(map(str, data)) + "]"
+    if not data:
+        return "list[u8]{}"
+    return "list[u8]{ " + ", ".join(map(str, data)) + " }"
 
 def program():
     rng = random.Random(1616)

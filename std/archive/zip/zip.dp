@@ -149,8 +149,8 @@ pub fun unpack(data: view[u8], max_output: i64, max_entries: i64): !list[Entry] 
     if cd > end || cd_size != end - cd || count > cd_size / 46 { err Error.InvalidArchive }
     let p = cd
     let total = 0
-    let names: map[str, bool] = {}
-    let records: list[Record] = []
+    let names: map[str, bool] = map[str, bool] {}
+    let records: list[Record] = list[Record] {}
     for i in 0..count {
         if end - p < 46 || read_u32(data, p)? != 0x02014b50 { err Error.InvalidArchive }
         let flags = read_u16(data, p + 8)?
@@ -190,7 +190,7 @@ pub fun unpack(data: view[u8], max_output: i64, max_entries: i64): !list[Entry] 
     if p != end { err Error.InvalidArchive }
     # Verify that every local region is disjoint and exactly covers the
     # local-data area. Central-directory order need not be physical order.
-    let physical: list[Record] = []
+    let physical: list[Record] = list[Record] {}
     extend(physical, records)
     sort.by[Record](physical, fun(a: Record, b: Record): bool { ret a.offset < b.offset })
     let next = 0
@@ -199,10 +199,10 @@ pub fun unpack(data: view[u8], max_output: i64, max_entries: i64): !list[Entry] 
         next = r.end
     }
     if next != cd { err Error.InvalidArchive }
-    let entries: list[Entry] = []
+    let entries: list[Entry] = list[Entry] {}
     for r in records {
         let payload = data[r.start..r.start + r.packed]
-        let decoded: list[u8] = []
+        let decoded: list[u8] = list[u8] {}
         if r.method == 0 { extend(decoded, payload) }
         else { decoded = flate.decompress(payload, r.size)? }
         if decoded.len != r.size { err Error.SizeMismatch }
@@ -215,9 +215,9 @@ pub fun unpack(data: view[u8], max_output: i64, max_entries: i64): !list[Entry] 
 # Deflate only if smaller than stored. Directory entries are empty names ending /.
 pub fun pack(entries: view[Entry]): !list[u8] {
     if entries.len >= 65535 { err Error.Unsupported }
-    let out: list[u8] = []
-    let central: list[u8] = []
-    let names: map[str, bool] = {}
+    let out: list[u8] = list[u8] {}
+    let central: list[u8] = list[u8] {}
+    let names: map[str, bool] = map[str, bool] {}
     for e in entries {
         check_name(e.name, 2048)?
         if names.has(e.name) { err Error.DuplicateName }

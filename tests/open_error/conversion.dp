@@ -33,10 +33,10 @@ fun main() {
     assert(error(true).as (bool) == some(true))
     assert(error(1.25).as (f64) == some(1.25))
     assert(error("bad").as (str) == some("bad"))
-    let values = [0]
+    let values = list[i64] { 0 }
     let x = error(create(values))
     assert(values[0] == 1)
-    let xs: list[error] = [x, e]
+    let xs: list[error] = list[error] { x, e }
     gc.collect()
     assert(xs[0].is(Detail))
     let obj = xs[0].as (Detail) ?? panic("wrong payload")

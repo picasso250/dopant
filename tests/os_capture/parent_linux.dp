@@ -15,36 +15,36 @@ fun main(): void {
     # /child is the QEMU initramfs path. Direct native Linux test passes its own.
     let child = "/child"
     if cli_args.len >= 2 { child = cli_args[1] }
-    let args: list[str] = [child, "hello world", "say\"yes", "trail\\", "x\\\\\"z", "", "plain"]
+    let args: list[str] = list[str] { child, "hello world", "say\"yes", "trail\\", "x\\\\\"z", "", "plain" }
     expect_capture(child, args, "ARG1=hello world\nARG2=say\"yes\nARG3=trail\\\nARG4=x\\\\\"z\nARG5=\nARG6=plain\n")
     # Direct execve preserves even a caller-chosen cli_args[0].
-    expect_capture(child, ["custom-cli_args-zero", "self"], "ARGV0=custom-cli_args-zero\n")
-    let nonzero = os.capture_argv(child, [child, "status"], 50000, 10000) ?? panic("nonzero process")
+    expect_capture(child, list[str] { "custom-cli_args-zero", "self" }, "ARGV0=custom-cli_args-zero\n")
+    let nonzero = os.capture_argv(child, list[str] { child, "status" }, 50000, 10000) ?? panic("nonzero process")
     assert(nonzero.exit_code == 7, "nonzero exit code")
     assert(str(view(nonzero.stdout)) == "EXITING", "nonzero stdout")
-    match os.capture_argv(child, [child, "many"], 100, 10000) {
+    match os.capture_argv(child, list[str] { child, "many" }, 100, 10000) {
         ok(_) => panic("failed to cap stdout")
         err(e) => assert(e.is(os.Error), "wrong oversize error type")
     }
-    match os.capture_argv(child, [child, "sleep"], 5000, 50) {
+    match os.capture_argv(child, list[str] { child, "sleep" }, 5000, 50) {
         ok(_) => panic("missing timeout")
         err(e) => assert(e.is(os.Error), "wrong timeout error")
     }
-    match os.capture_argv(child + ".missing", [child, "status"], 5000, 1000) {
+    match os.capture_argv(child + ".missing", list[str] { child, "status" }, 5000, 1000) {
         ok(_) => panic("missing executable accepted")
         err(e) => assert(e.is(os.Error), "wrong launch error")
     }
-    let nul: list[u8] = [u8(65), u8(0), u8(66)]
-    match os.capture_argv(child, [child, str(view(nul))], 5000, 1000) {
+    let nul: list[u8] = list[u8] { u8(65), u8(0), u8(66) }
+    match os.capture_argv(child, list[str] { child, str(view(nul)) }, 5000, 1000) {
         ok(_) => panic("NUL argument accepted")
         err(e) => assert(e.is(os.Error), "wrong argument validation error")
     }
-    match os.capture_argv(child, [], 5000, 1000) {
+    match os.capture_argv(child, list[str] {}, 5000, 1000) {
         ok(_) => panic("empty full cli_args accepted")
         err(e) => assert(e.is(os.Error), "wrong argument validation error")
     }
     portable.check(child)
-    let exact = process.capture(child, ["say\"yes", "trail\\", "x\\\\\"z"], 50000, 10000) ?? panic("portable exact argv")
+    let exact = process.capture(child, list[str] { "say\"yes", "trail\\", "x\\\\\"z" }, 50000, 10000) ?? panic("portable exact argv")
     assert(str(view(exact.stdout)) == "ARG1=say\"yes\nARG2=trail\\\nARG3=x\\\\\"z\n")
     println("OS_CAPTURE_LINUX_OK")
 }

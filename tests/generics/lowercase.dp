@@ -5,7 +5,7 @@ fun identity[T](x: T): T { ret x }
 fun main(): void {
     let v = holder[i64] { value: 42 }
     assert(v.value == identity[i64](42))
-    let items: list[option[i64]] = [some(7)]
+    let items: list[option[i64]] = list[option[i64]] { some(7) }
     let i = 0
     match items[i] {
         some(n) => assert(n == 7)

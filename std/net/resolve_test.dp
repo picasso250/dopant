@@ -5,16 +5,16 @@ fun dns_equal_strings(a: list[str], b: list[str]): bool {
 }
 
 test "IPv4 literal resolution and strict host names" {
-    assert(dns_equal_strings(resolve_ipv4("127.0.0.1") ?? panic("literal"), ["127.0.0.1"]))
-    assert(dns_equal_strings(resolve_ipv4("255.255.255.255") ?? panic("literal"), ["255.255.255.255"]))
+    assert(dns_equal_strings(resolve_ipv4("127.0.0.1") ?? panic("literal"), list[str] { "127.0.0.1" }))
+    assert(dns_equal_strings(resolve_ipv4("255.255.255.255") ?? panic("literal"), list[str] { "255.255.255.255" }))
     assert((dns_normalize("Example.COM.") ?? panic("normalize")) == "example.com")
-    for bad in ["", ".", "a..b", ".name", "-name", "name-", "a b", "a/b", "a:b", "你好", "a\t", "a.."] {
+    for bad in list[str] { "", ".", "a..b", ".name", "-name", "name-", "a b", "a/b", "a:b", "你好", "a\t", "a.." } {
         match resolve_ipv4(bad) {
             ok(_) => panic("accepted invalid host " + bad)
             err(e) => assert(e.is(ResolveError))
         }
     }
-    for bad in ["127.1", "001.2.3.4", "256.1.1.1", "1234", "1.2.3.4."] {
+    for bad in list[str] { "127.1", "001.2.3.4", "256.1.1.1", "1234", "1.2.3.4." } {
         match resolve_ipv4(bad) {
             ok(_) => panic("accepted noncanonical numeric address")
             err(e) => assert(e.is(ResolveError))

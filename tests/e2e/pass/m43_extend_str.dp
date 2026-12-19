@@ -20,7 +20,7 @@ fun main(): void {
     }
 
     # Growth path with static literal + heap string + embedded NUL
-    let grow_buf: list[u8] = []
+    let grow_buf: list[u8] = list[u8] {}
     let static_s = "abc"
     let dyn_s = "de" + "fg"
     let nul_s = "x\0y"
@@ -42,7 +42,7 @@ fun main(): void {
     }
 
     # Array self-extension still works across growth
-    let self_buf: list[u8] = []
+    let self_buf: list[u8] = list[u8] {}
     extend(self_buf, "123")
     extend(self_buf, self_buf)
     extend(self_buf, self_buf)

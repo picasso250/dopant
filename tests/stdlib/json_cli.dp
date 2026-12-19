@@ -89,7 +89,7 @@ fun err_line(e: error): str {
 fun parse_mode(text: str): str {
     match json.parse(text) {
         ok(v) => {
-            let buf: list[u8] = []
+            let buf: list[u8] = list[u8] {}
             encode_value(v, buf)
             ret str(view(buf))
         }
@@ -110,7 +110,7 @@ fun rt_mode(text: str): str {
         ok(parsed) => parsed
         err(e) => ret err_line(e)
     }
-    let body: list[u8] = []
+    let body: list[u8] = list[u8] {}
     encode_value(back, body)
     ret "S" + str(encoded.len) + "\n" + encoded + "\n" + str(view(body))
 }

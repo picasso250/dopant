@@ -6,19 +6,19 @@ extern "kernel32.dll" fun QueryPerformanceCounter(p: i64): i64
 extern "kernel32.dll" fun QueryPerformanceFrequency(p: i64): i64
 
 fun key_bytes(): list[u8] {
-    let k: list[u8] = []
+    let k: list[u8] = list[u8] {}
     for i in 0..16 { push(k, u8(i * 11 + 7)) }
     ret k
 }
 fun nonce_bytes(): list[u8] {
-    let n: list[u8] = []
+    let n: list[u8] = list[u8] {}
     for i in 0..12 { push(n, u8(i * 13 + 9)) }
     ret n
 }
 fun aad_bytes(): list[u8] { ret bytes("qi-independent-aes-gcm") }
 fun hex_tag(output: list[u8]): str {
     let chars = "0123456789abcdef"
-    let digits: list[u8] = []
+    let digits: list[u8] = list[u8] {}
     for i in output.len - 16..output.len {
         let b = i64(output[i])
         push(digits, chars[b >> 4])
@@ -40,7 +40,7 @@ fun main(): void {
     let t1 = list_fill(1, 0)
     assert(QueryPerformanceFrequency(frequency.data) != 0, "frequency")
     assert(QueryPerformanceCounter(t0.data) != 0, "counter start")
-    let result: list[u8] = []
+    let result: list[u8] = list[u8] {}
     for i in 0..reps { result = core.seal(g, nonce, aad, data) }
     assert(QueryPerformanceCounter(t1.data) != 0, "counter end")
     let ns = (t1[0] - t0[0]) * 1000000000 / frequency[0]

@@ -29,19 +29,19 @@ fun main(): void {
     assert((net.parse_ipv4("127.0.0.1") ?? panic("parse loopback")) == 0x7f000001, "parse loopback")
     assert((net.parse_ipv4("0.0.0.0") ?? panic("parse zero")) == 0, "parse zero")
     assert((net.parse_ipv4("255.255.255.255") ?? panic("parse max")) == 0xffffffff, "parse max")
-    for bad in ["", "999.0.0.1", "x.1.2.3", "1.2.3", "-1.2.3.4", "-0.0.0.1", "127.-0.0.1", "0127.00.00.01", "01.2.3.4", "1..2.3", "+1.2.3.4", "1.2.3.4 "] {
+    for bad in list[str] { "", "999.0.0.1", "x.1.2.3", "1.2.3", "-1.2.3.4", "-0.0.0.1", "127.-0.0.1", "0127.00.00.01", "01.2.3.4", "1..2.3", "+1.2.3.4", "1.2.3.4 " } {
         match net.parse_ipv4(bad) {
             ok(_) => panic("invalid IPv4 parsed successfully: " + bad)
-            err(e) => assert(e.as(net.Error) == some(net.Error.InvalidAddr), "wrong error type")
+            err(e) => assert(e.as (net.Error) == some(net.Error.InvalidAddr), "wrong error type")
         }
     }
     match net.listen("127.0.0.1", -1) {
         ok(_) => panic("negative port")
-        err(e) => assert(e.as(net.Error) == some(net.Error.InvalidPort))
+        err(e) => assert(e.as (net.Error) == some(net.Error.InvalidPort))
     }
     match net.connect("127.0.0.1", 0) {
         ok(_) => panic("zero connect port")
-        err(e) => assert(e.as(net.Error) == some(net.Error.InvalidPort))
+        err(e) => assert(e.as (net.Error) == some(net.Error.InvalidPort))
     }
     let listener = net.listen("127.0.0.1", 0) ?? panic("listen")
     let port = listener.local_port() ?? panic("local_port")
@@ -52,13 +52,13 @@ fun main(): void {
             other.close() ?? panic("close failed")
             panic("duplicate bind unexpectedly succeeded")
         }
-        err(e) => assert(e.as(net.Error) == some(net.Error.AddrInUse), "duplicate bind must report AddrInUse")
+        err(e) => assert(e.as (net.Error) == some(net.Error.AddrInUse), "duplicate bind must report AddrInUse")
     }
     let client = net.connect("127.0.0.1", port) ?? panic("connect API smoke")
     let peer = listener.accept() ?? panic("accept API smoke")
     match client.read(list_fill(0, u8(0))) {
         ok(_) => panic("empty receive unexpectedly succeeded")
-        err(e) => assert(e.as(net.Error) == some(net.Error.InvalidBuffer), "empty read must be InvalidBuffer")
+        err(e) => assert(e.as (net.Error) == some(net.Error.InvalidBuffer), "empty read must be InvalidBuffer")
     }
     match peer.close() {
         ok(_) => {}
@@ -70,11 +70,11 @@ fun main(): void {
     }
     match client.close() {
         ok(_) => panic("double-close client unexpectedly succeeded")
-        err(e) => assert(e.as(net.Error) == some(net.Error.Closed), "double-close client must report Closed")
+        err(e) => assert(e.as (net.Error) == some(net.Error.Closed), "double-close client must report Closed")
     }
     match client.read(list_fill(1, u8(0))) {
         ok(_) => panic("read after close succeeded")
-        err(e) => assert(e.as(net.Error) == some(net.Error.Closed), "read after close")
+        err(e) => assert(e.as (net.Error) == some(net.Error.Closed), "read after close")
     }
     match listener.close() {
         ok(_) => {}
@@ -82,18 +82,18 @@ fun main(): void {
     }
     match listener.close() {
         ok(_) => panic("double-close listener unexpectedly succeeded")
-        err(e) => assert(e.as(net.Error) == some(net.Error.Closed), "double-close listener must report Closed")
+        err(e) => assert(e.as (net.Error) == some(net.Error.Closed), "double-close listener must report Closed")
     }
     match listener.local_port() {
         ok(_) => panic("local_port after close unexpectedly succeeded")
-        err(e) => assert(e.as(net.Error) == some(net.Error.Closed), "local_port after close")
+        err(e) => assert(e.as (net.Error) == some(net.Error.Closed), "local_port after close")
     }
     match net.connect("127.0.0.1", port) {
         ok(s) => {
             s.close() ?? panic("close failed")
             panic("port still bound after close")
         }
-        err(e) => assert(e.as(net.Error) == some(net.Error.Refused), "closed port must refuse")
+        err(e) => assert(e.as (net.Error) == some(net.Error.Refused), "closed port must refuse")
     }
     println("QI_M8_NET_API_SMOKE_OK")
 }

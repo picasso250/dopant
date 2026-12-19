@@ -38,10 +38,10 @@ fun address_once(p: Pair, calls: list[i64]): i64 {
     ret ptr(p)
 }
 fun main(): void {
-    let p = Pair {x:-123,y:7}
+    let p = Pair { x: -123, y: 7 }
     let addr = ptr(p)
-    let calls = [0]
-    let q = ref[Pair](address_once(p,calls))
+    let calls = list[i64] { 0 }
+    let q = ref[Pair](address_once(p, calls))
     assert(calls[0] == 1)
     assert(ptr(q) == addr && q.x == -123)
     q.x += 100
@@ -49,11 +49,11 @@ fun main(): void {
     assert(p.x == -23 && ffi.load_u32(addr) == 4294967273)
     p.y = -50
     assert(ref[Pair](addr).y == -50)
-    let box = Box[i64] {n:42}
+    let box = Box[i64] { n: 42 }
     let b = alias[Box[i64]](ptr(box))
     b.n += 1
     assert(box.n == 43)
-    let a = list_fill(2,0)
+    let a = list_fill(2, 0)
     let g = ref[Box[i64]](ptr(a.data))
     g.n = 777
     assert(a[0] == 777 && a[1] == 0)

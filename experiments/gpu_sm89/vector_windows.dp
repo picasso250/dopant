@@ -19,11 +19,11 @@ fun vector_tests(): void {
     let f = list_fill(8, u8(0))
     let name = ffi.cstr("write_value") ?? panic("name")
     ck(cuModuleGetFunction(ptr(f.data), mod, ptr(name.data)), "vector function")
-    for n in [1, 31, 32, 127, 128, 129, 1025, 65537] {
+    for n in list[i64] { 1, 31, 32, 127, 128, 129, 1025, 65537 } {
         let count = n + 128
-        let a: list[u8] = []
-        let b: list[u8] = []
-        let out: list[u8] = []
+        let a: list[u8] = list[u8] {}
+        let b: list[u8] = list[u8] {}
+        let out: list[u8] = list[u8] {}
         for i in 0..count {
             put(a, 0xffffffff - i, 4)
             put(b, 3 * i + 17, 4)
@@ -35,8 +35,8 @@ fun vector_tests(): void {
         ck(cuMemcpyHtoD_v2(read_word(da, 8), ptr(a.data), count * 4), "copy a")
         ck(cuMemcpyHtoD_v2(read_word(db, 8), ptr(b.data), count * 4), "copy b")
         ck(cuMemcpyHtoD_v2(read_word(dc, 8), ptr(out.data), count * 4), "copy sentinel")
-        let size = packed([n], 4)
-        let args = packed([ptr(dc.data), ptr(da.data), ptr(db.data), ptr(size.data)], 8)
+        let size = packed(list[i64] { n }, 4)
+        let args = packed(list[i64] { ptr(dc.data), ptr(da.data), ptr(db.data), ptr(size.data) }, 8)
         let blocks = (n + 127) / 128
         ck(cuLaunchKernel(read_word(f, 8), blocks, 1, 1, 128, 1, 1, 0, 0, ptr(args.data), 0), "vector launch")
         ck(cuCtxSynchronize(), "vector sync")
@@ -47,7 +47,7 @@ fun vector_tests(): void {
             let expected = if i < n { (0xffffffff - i + 3 * i + 17) & 0xffffffff } else { 0xdeadbeef }
             assert(got == expected, f"n={n} i={i} got={got} expected={expected}")
         }
-        for d in [da, db, dc] { ck(cuMemFree_v2(read_word(d, 8)), "vector free") }
+        for d in list[i64] { da, db, dc } { ck(cuMemFree_v2(read_word(d, 8)), "vector free") }
         println(f"vector n={n} blocks={blocks}: OK (128 guard words intact)")
     }
     ck(cuModuleUnload(mod), "vector unload")

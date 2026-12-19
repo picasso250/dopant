@@ -326,7 +326,7 @@ fun is_path_segment_byte(b: u8): bool {
 }
 
 fun escape_path(s: str, full: bool): str {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let i = 0
     for i < s.len {
         let b = s[i]
@@ -353,7 +353,7 @@ pub fun path_escape_full(s: str): str {
 # Form-style escaping for one query component: space becomes '+', all other
 # non-unreserved bytes become %XX with uppercase hex.
 pub fun query_escape(s: str): str {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let i = 0
     for i < s.len {
         let b = s[i]
@@ -370,7 +370,7 @@ pub fun query_escape(s: str): str {
 }
 
 fun unescape(s: str, plus_is_space: bool): !str {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let i = 0
     for i < s.len {
         let b = s[i]

@@ -22,8 +22,7 @@ fun check_seed(seed: i64, state: i64, first: i64): void {
 
 test "seed 1 follows the published Park-Miller reference sequence" {
     let g = new(1)
-    let reference = [16807, 282475249, 1622650073, 984943658, 1144108930,
-        470211272, 101027544, 1457850878, 1458777923, 2007237709]
+    let reference = list[i64] { 16807, 282475249, 1622650073, 984943658, 1144108930, 470211272, 101027544, 1457850878, 1458777923, 2007237709 }
     for i in 0..reference.len {
         assert(g.next_i64() == reference[i])
     }
@@ -31,8 +30,7 @@ test "seed 1 follows the published Park-Miller reference sequence" {
 
 test "seed 42 follows an independent reference sequence" {
     let g = new(42)
-    let reference = [705894, 1126542223, 1579310009, 565444343, 807934826,
-        421520601, 2095673201, 1100194760, 1139130650, 552121545]
+    let reference = list[i64] { 705894, 1126542223, 1579310009, 565444343, 807934826, 421520601, 2095673201, 1100194760, 1139130650, 552121545 }
     for i in 0..reference.len {
         assert(g.next_i64() == reference[i])
     }
@@ -74,7 +72,7 @@ test "intn rejects invalid bounds with the offending value" {
 }
 
 test "intn stays in [0, n) including the maximum supported n" {
-    let bounds = [1, 2, 3, 4, 7, 1000, 2147483645, 2147483646]
+    let bounds = list[i64] { 1, 2, 3, 4, 7, 1000, 2147483645, 2147483646 }
     for i in 0..bounds.len {
         let n = bounds[i]
         let g = new(12345)
@@ -142,8 +140,7 @@ test "intn distributes uniformly over a large sample" {
 
 test "float64 is in [0,1) with exact reference bit patterns" {
     let g = new(1)
-    let bits = [0x3ee069800041a600, 0x3fc0d63af04358ec, 0x3fe82deb3660b7ad,
-        0x3fdd5a8614f56a18, 0x3fe10c6de08431b8]
+    let bits = list[i64] { 0x3ee069800041a600, 0x3fc0d63af04358ec, 0x3fe82deb3660b7ad, 0x3fdd5a8614f56a18, 0x3fe10c6de08431b8 }
     for i in 0..bits.len {
         let x = g.float64()
         assert(f64_bits(x) == bits[i])

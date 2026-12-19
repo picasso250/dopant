@@ -61,7 +61,7 @@ fun value_of(b: u8): i64 {
 # `encode(view(""))` is "".
 pub fun encode(data: view[u8]): str {
     let digits = "0123456789abcdef"
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let i = 0
     for i < data.len {
         let v = i64(data[i])
@@ -79,7 +79,7 @@ pub fun encode(data: view[u8]): str {
 # header for the two strict rejections. `decode("")` is an empty list.
 pub fun decode(text: str): !list[u8] {
     let n = text.len
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     if n == 0 {
         ret out
     }

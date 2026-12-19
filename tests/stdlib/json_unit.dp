@@ -5,12 +5,12 @@ import "std/encoding/json"
 # Single bytes and byte runs as strings: Qi string literals have no \u{...}
 # escape, and the interesting cases here are exactly the non-printable bytes.
 fun bytes1(value: i64): str {
-    let buf: list[u8] = [u8(value)]
+    let buf: list[u8] = list[u8] { u8(value) }
     ret str(view(buf))
 }
 
 fun bytes_of(values: list[i64]): str {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     for value in values {
         push(buf, u8(value))
     }
@@ -132,20 +132,14 @@ test "whitespace is only space, tab, lf and cr" {
     assert(norm(" \t\r\n[ 1 ,\n 2 ]\r\n\t ") == "[1,2]", "all four bytes")
     assert(norm("{\n\"a\"\n:\n1\n}") == "{\"a\":1}", "newlines everywhere")
     # U+00A0 and U+000B are not JSON whitespace.
-    assert_error("[" + bytes_of([0xc2, 0xa0]) + "1]", "UnexpectedChar", 1, 2)
+    assert_error("[" + bytes_of(list[i64] { 0xc2, 0xa0 }) + "1]", "UnexpectedChar", 1, 2)
     assert_error("[1" + bytes1(11) + "]", "UnexpectedChar", 1, 3)
 }
 
 # --- numbers -----------------------------------------------------------------
 
 test "numbers keep their exact text" {
-    let cases = [
-        "0", "-0", "1", "-1", "123", "9007199254740993",
-        "123456789012345678901234567890123456789012345678901234567890",
-        "0.5", "-0.5", "3.141592653589793238462643383279502884197",
-        "1e10", "1E10", "1e+10", "1e-10", "1.5e3", "0.0", "-0.0", "1e400",
-        "1e-400", "2E+308", "0e0",
-    ]
+    let cases = list[str] { "0", "-0", "1", "-1", "123", "9007199254740993", "123456789012345678901234567890123456789012345678901234567890", "0.5", "-0.5", "3.141592653589793238462643383279502884197", "1e10", "1E10", "1e+10", "1e-10", "1.5e3", "0.0", "-0.0", "1e400", "1e-400", "2E+308", "0e0" }
     for text in cases {
         assert(norm(text) == text, "number text survived: " + text + " -> " + norm(text))
     }
@@ -198,7 +192,7 @@ test "plain strings and escapes" {
     assert(must_parse("\"a\\\"b\"").as_str() == some("a\"b"), "escaped quote")
     assert(must_parse("\"a\\\\b\"").as_str() == some("a\\b"), "escaped backslash")
     assert(must_parse("\"a\\/b\"").as_str() == some("a/b"), "escaped slash")
-    assert(must_parse("\"\\b\\f\\n\\r\\t\"").as_str() == some(bytes_of([8, 12, 10, 13, 9])), "short escapes")
+    assert(must_parse("\"\\b\\f\\n\\r\\t\"").as_str() == some(bytes_of(list[i64] { 8, 12, 10, 13, 9 })), "short escapes")
     assert(must_parse("\"\\u0041\"").as_str() == some("A"), "ascii escape")
     assert(must_parse("\"\\u00e9\"").as_str() == some("é"), "two-byte escape")
     assert(must_parse("\"\\u4e16\"").as_str() == some("世"), "three-byte escape")
@@ -211,12 +205,12 @@ test "plain strings and escapes" {
 
 test "raw unicode is validated utf-8" {
     assert(must_parse("\"héllo 世界\"").as_str() == some("héllo 世界"), "raw utf-8")
-    let bad = str(view([u8(34), u8(255), u8(34)]))
+    let bad = str(view(list[u8] { u8(34), u8(255), u8(34) }))
     assert_error(bad, "InvalidUtf8", 1, 2)
-    let truncated = str(view([u8(34), u8(0xc3), u8(34)]))
+    let truncated = str(view(list[u8] { u8(34), u8(0xc3), u8(34) }))
     assert_error(truncated, "InvalidUtf8", 1, 2)
     # ED A0 80 is a surrogate encoded as UTF-8, which RFC 3629 forbids.
-    let surrogate = str(view([u8(34), u8(0xed), u8(0xa0), u8(0x80), u8(34)]))
+    let surrogate = str(view(list[u8] { u8(34), u8(0xed), u8(0xa0), u8(0x80), u8(34) }))
     assert_error(surrogate, "InvalidUtf8", 1, 2)
 }
 
@@ -300,9 +294,9 @@ test "empty and whitespace-only input" {
 }
 
 test "a byte order mark is rejected" {
-    let bom = str(view([u8(0xef), u8(0xbb), u8(0xbf)]))
+    let bom = str(view(list[u8] { u8(0xef), u8(0xbb), u8(0xbf) }))
     assert_error(bom, "ByteOrderMark", 1, 1)
-    let bom_null = str(view([u8(0xef), u8(0xbb), u8(0xbf), u8(110), u8(117), u8(108), u8(108)]))
+    let bom_null = str(view(list[u8] { u8(0xef), u8(0xbb), u8(0xbf), u8(110), u8(117), u8(108), u8(108) }))
     assert_error(bom_null, "ByteOrderMark", 1, 1)
 }
 
@@ -338,14 +332,14 @@ test "printed strings escape only what must be escaped" {
     assert(must_stringify(json.Value.String("a\"b")) == "\"a\\\"b\"", "quote")
     assert(must_stringify(json.Value.String("a\\b")) == "\"a\\\\b\"", "backslash")
     assert(must_stringify(json.Value.String("a/b")) == "\"a/b\"", "slash stays raw")
-    assert(must_stringify(json.Value.String(bytes_of([8, 12, 10, 13, 9]))) == "\"\\b\\f\\n\\r\\t\"", "short forms")
-    assert(must_stringify(json.Value.String(bytes_of([1, 31]))) == "\"\\u0001\\u001f\"", "other controls")
+    assert(must_stringify(json.Value.String(bytes_of(list[i64] { 8, 12, 10, 13, 9 }))) == "\"\\b\\f\\n\\r\\t\"", "short forms")
+    assert(must_stringify(json.Value.String(bytes_of(list[i64] { 1, 31 }))) == "\"\\u0001\\u001f\"", "other controls")
     assert(must_stringify(json.Value.String("é世😀")) == "\"é世😀\"", "raw utf-8")
     assert(must_stringify(json.Value.String(bytes1(127))) == "\"" + bytes1(127) + "\"", "del is not escaped")
 }
 
 test "printing rejects a number that is not valid json" {
-    let bad: list[str] = ["01", "1.", ".5", "1e", " 1", "1 ", "+1", "0x1", "", "1,2", "Infinity"]
+    let bad: list[str] = list[str] { "01", "1.", ".5", "1e", " 1", "1 ", "+1", "0x1", "", "1,2", "Infinity" }
     for text in bad {
         let e = print_error_of(json.Value.Number(text))
         assert(e.offset() == -1, "no position for " + text)
@@ -356,7 +350,7 @@ test "printing rejects a number that is not valid json" {
 }
 
 test "printing rejects a string that is not utf-8" {
-    let bad = str(view([u8(0xff)]))
+    let bad = str(view(list[u8] { u8(0xff) }))
     let e = print_error_of(json.Value.String(bad))
     assert(str(e) == "string value is not valid UTF-8", str(e))
     assert(e.offset() == -1, "no position")
@@ -389,8 +383,8 @@ test "pretty output round-trips and indents" {
         err(e) => panic("compact failed: " + str(e))
     }
     assert(compact == text, compact)
-    assert(must_stringify(json.Value.Array([])) == "[]", "empty array stays inline")
-    assert(must_stringify(json.Value.Object({})) == "{}", "empty object stays inline")
+    assert(must_stringify(json.Value.Array(list[json.Value] {})) == "[]", "empty array stays inline")
+    assert(must_stringify(json.Value.Object(map[str, json.Value] {})) == "{}", "empty object stays inline")
 }
 
 test "structural equality" {
@@ -406,14 +400,7 @@ test "structural equality" {
 }
 
 test "round trip through text preserves values" {
-    let cases = [
-        "null", "true", "false", "0", "-1.5e-3", "\"\"", "\"é\\n\\t\\\"\"",
-        "[]", "{}", "[[]]", "[{},[]]",
-        "{\"a\":[1,2,{\"b\":\"c\"}],\"d\":null}",
-        "[1,\"two\",true,null,{},[],0.5]",
-        "{\"\\u0000\":\"\\u0000\"}",
-        "{\"emoji 😀\":[\"𝄞\"]}",
-    ]
+    let cases = list[str] { "null", "true", "false", "0", "-1.5e-3", "\"\"", "\"é\\n\\t\\\"\"", "[]", "{}", "[[]]", "[{},[]]", "{\"a\":[1,2,{\"b\":\"c\"}],\"d\":null}", "[1,\"two\",true,null,{},[],0.5]", "{\"\\u0000\":\"\\u0000\"}", "{\"emoji 😀\":[\"𝄞\"]}" }
     for text in cases {
         let once = must_stringify(must_parse(text))
         let twice = must_stringify(must_parse(once))

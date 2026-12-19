@@ -24,7 +24,7 @@ def main():
                 r=subprocess.run([str(exe)],capture_output=True,timeout=30,cwd=folder)
                 assert r.returncode==0 and r.stdout.strip()==b"QI_CORE_CLOSURE_OK",(r.returncode,r.stdout,r.stderr)
         src=folder/"bad.dp"
-        prefix='fun main(): void {\n let xs = [1,2,3]\n let bs = bytes("abc")\n let v = view(bs)\n'
+        prefix='fun main(): void {\n let xs = list[i64]{ 1, 2, 3 }\n let bs = bytes("abc")\n let v = view(bs)\n'
         for expr in ['let x = str(xs)','let x = str(bs)','let x = str(view(xs))','let x = str()','let x = pop(v)','let x = pop()','truncate(v,0)','truncate(xs,true)','truncate(xs)']:
             src.write_text(prefix+expr+"\n}\n",encoding="utf8")
             r=qi("check",src,success=False)

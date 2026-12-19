@@ -152,11 +152,11 @@ fun dynamic_trees(b: Bits): !Trees {
     let nd = take(b, 5)? + 1
     let nc = take(b, 4)? + 4
     if nl > 286 { err Error.InvalidTree }
-    let order: list[i64] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15]
+    let order: list[i64] = list[i64] { 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 }
     let cl = list_fill(19, 0)
     for i in 0..nc { cl[order[i]] = take(b, 3)? }
     let ct = tree(cl, false, false)?
-    let lengths: list[i64] = []
+    let lengths: list[i64] = list[i64] {}
     for lengths.len < nl + nd {
         let s = symbol(b, ct)?
         if s < 16 {
@@ -178,8 +178,8 @@ fun dynamic_trees(b: Bits): !Trees {
         }
     }
     if lengths[256] == 0 { err Error.InvalidTree }
-    let lit: list[i64] = []
-    let dist: list[i64] = []
+    let lit: list[i64] = list[i64] {}
+    let dist: list[i64] = list[i64] {}
     for i in 0..nl { push(lit, lengths[i]) }
     for i in nl..nl + nd { push(dist, lengths[i]) }
     ret Trees { lit: tree(lit, true, false)?, dist: tree(dist, true, true)? }
@@ -190,8 +190,8 @@ type Lengths {
 }
 fun length_table(): Lengths {
     ret Lengths {
-        base: [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258],
-        extra: [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+        base: list[i64] { 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258 },
+        extra: list[i64] { 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0 }
     }
 }
 fun distance_extra(s: i64): i64 {
@@ -266,7 +266,7 @@ fun stored_block(b: Bits, out: list[u8], limit: i64): !void {
 pub fun decompress_prefix(data: view[u8], max_output: i64): !Decoded {
     if max_output < 0 { err Error.InvalidLimit }
     let b = Bits { data: data, pos: 0, acc: 0, count: 0 }
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let table = length_table()
     for true {
         let final = take(b, 1)?
@@ -341,7 +341,7 @@ fun hash3(data: view[u8], pos: i64): i64 {
     ret ((i64(data[pos]) * 251 + i64(data[pos + 1])) * 251 + i64(data[pos + 2])) & 65535
 }
 fun fixed_compress(data: view[u8]): list[u8] {
-    let w = BitWriter { data: [], acc: 0, count: 0 }
+    let w = BitWriter { data: list[u8] {}, acc: 0, count: 0 }
     write_bits(w, 3, 3)
     let last = list_fill(65536, -1)
     let table = length_table()
@@ -378,7 +378,7 @@ fun fixed_compress(data: view[u8]): list[u8] {
     ret w.data
 }
 fun stored_compress(data: view[u8]): list[u8] {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let pos = 0
     for true {
         let n = data.len - pos

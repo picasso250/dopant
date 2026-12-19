@@ -221,14 +221,9 @@ class Translate:
         elif token=="(":
             left="("+self.expr()+")";self.need(")")
         elif token=="[":
-            left="L(["+",".join(self.items("]"))+"])"
+            self.fail("bare '[...]' list literals were removed; write list[T]{ ... } or view[T]{ ... }, for example list[i64]{ 1, 2 } or view[i64]{ 1, 2 }")
         elif token=="{":
-            pairs=[];self.nl()
-            while self.peek()!="}":
-                k=self.expr();self.need(":");v=self.expr();pairs.append(f"{k}:{v}");self.nl()
-                if not self.accept(","):break
-                self.nl()
-            self.need("}");left="M({"+",".join(pairs)+"})"
+            self.fail("bare '{...}' map literals were removed; write map[K, V]{ ... }, for example map[str, i64]{ \"a\": 1 }")
         elif kind=="string":
             if token.startswith('f"'):
                 # The bootstrap subset uses simple variable/field holes.
@@ -244,6 +239,41 @@ class Translate:
         elif kind=="num":left=str(i64(int(token,16 if token.lower().startswith("0x") else 10)))
         elif kind=="id":
             left=self.resolve(token);seq_id=self.is_seq(token)
+            if self.peek()=="[" and token in ("list","map","view"):
+                self.take();depth=1
+                while depth:
+                    x=self.take()
+                    if x=="[":depth+=1
+                    elif x=="]":depth-=1
+                    elif x=="<EOF>":self.fail("unfinished container type")
+                if self.peek()=="{":
+                    self.take();self.nl()
+                    if token=="map":
+                        pairs=[]
+                        while self.peek()!="}":
+                            k=self.expr();self.need(":");v=self.expr();pairs.append(f"{k}:{v}");self.nl()
+                            if not self.accept(","):break
+                            self.nl()
+                        self.need("}");left="M({"+",".join(pairs)+"})"
+                    else:
+                        left="L(["+",".join(self.items("}"))+"])"
+                    seq_id=token!="map"
+            elif self.peek()=="[" and struct:
+                saved=self.p;self.take();depth=1;ok=True
+                while depth:
+                    x=self.take()
+                    if x=="[":depth+=1
+                    elif x=="]":depth-=1
+                    elif x=="<EOF>":ok=False;break
+                if ok and self.peek()=="{":
+                    self.take();fields=[];self.nl()
+                    while self.peek()!="}":
+                        k=qname(self.take());self.need(":");v=self.expr();fields.append(f"{k}={v}");self.nl()
+                        if not self.accept(","):break
+                        self.nl()
+                    self.need("}");left=left+"("+",".join(fields)+")";seq_id=False
+                else:
+                    self.p=saved
             if struct and self.peek()=="{" and token not in ("true","false","none"):
                 self.take();fields=[];self.nl()
                 while self.peek()!="}":

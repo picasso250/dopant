@@ -24,10 +24,10 @@ def main():
                 assert r.returncode==0 and r.stdout.strip()==b"QI_EXTEND_OK",(r.returncode,r.stdout,r.stderr)
         source=folder/"bad.dp"
         for expr in ["extend(view(xs),view(xs))","extend(xs,view(bs))","extend(bs,view(xs))","extend(xs,bs)","extend(xs,42)","extend(xs)",'extend(xs,"x")']:
-            source.write_text('fun main(): void {\n let xs = [1,2]\n let bs = bytes("a")\n '+expr+"\n}\n",encoding="utf8")
+            source.write_text('fun main(): void {\n let xs = list[i64]{ 1, 2 }\n let bs = bytes("a")\n '+expr+"\n}\n",encoding="utf8")
             r=qi("check",source,success=False)
             assert b"E0312" in r.stdout+r.stderr,(expr,r.stdout,r.stderr)
-        source.write_text("fun main(): void {\n let xs = [1,2]\n let v = view(xs)\n xs.len = 1\n extend(xs,v)\n}\n",encoding="utf8")
+        source.write_text("fun main(): void {\n let xs = list[i64]{ 1, 2 }\n let v = view(xs)\n xs.len = 1\n extend(xs,v)\n}\n",encoding="utf8")
         image=folder/("trap.exe" if host=="windows" else "trap")
         qi("build","-o",image,source)
         r=subprocess.run([str(image)],capture_output=True,timeout=10)

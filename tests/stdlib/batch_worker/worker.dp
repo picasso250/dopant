@@ -7,7 +7,7 @@ import "std/encoding/base64"
 pub fun serve(action: fun(list[str], str): void): void {
     let buf = list_fill(65536, u8(0))
     for true {
-        let line: list[u8] = []
+        let line: list[u8] = list[u8] {}
         for true {
             let n = os.read_stdin_into(buf) ?? panic("batch stdin")
             if n == 0 {
@@ -22,7 +22,7 @@ pub fun serve(action: fun(list[str], str): void): void {
         }
         let fields = strings.split(str(view(line)), "\t")
         assert(fields.len >= 3)
-        let args: list[str] = []
+        let args: list[str] = list[str] {}
         for i in 0..fields.len - 1 { push(args, fields[i]) }
         let body = base64.decode_text(fields[fields.len - 1]) ?? panic("batch body")
         action(args, body)

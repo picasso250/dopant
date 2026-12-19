@@ -79,7 +79,7 @@ fun sema_is_main_fn(fn: AstFunDef): i64 {
     ret 0
 }
 fun sema_copy_params(params: AstParam[]): AstParam[] {
-    let out: list[AstParam] = []
+    let out: list[AstParam] = list[AstParam] {}
     let i = 0
     for i < params.len {
         let src = params.data[i]
@@ -98,7 +98,7 @@ fun sema_copy_params(params: AstParam[]): AstParam[] {
     ret out
 }
 fun sema_fn_type_of_params(params: AstParam[], ret_t: str): str {
-    let parts: list[str] = []
+    let parts: list[str] = list[str] {}
     let i = 0
     for i < params.len {
         push(parts, params.data[i].type_name)
@@ -121,7 +121,7 @@ fun sema_wrap_func(ctx: SemaCtx, expr: AstExpr, fn: AstFunDef): str {
         target: target,
         params: params,
         ret_type: fn.type_name,
-        captures: [],
+        captures: list[AstCapture] {},
         body: ast_block_empty(),
         fn_type: fn_t,
         file: expr.file,
@@ -488,7 +488,7 @@ fun sema_check_method_or_enum_tuple(ctx: SemaCtx, expr: AstExpr): str {
     }
     if expr_object(expr).kind == ExprKind.FieldAccess && expr_object(expr_object(expr)).kind == ExprKind.Var && sema_lookup_local_index(ctx, expr_object(expr_object(expr)).name) < 0 {
         let alias_pkg = sema_find_import_pkg(ctx.syms, ctx.current_file, expr_object(expr_object(expr)).name)
-        if alias_pkg.len > 0 {
+        if alias_pkg.len > 0 && sema_find_global(ctx.syms, sema_qualify_name(alias_pkg, expr_object(expr).name)) < 0 {
             let eidx = sema_find_enum(ctx.syms, sema_qualify_name(alias_pkg, expr_object(expr).name))
             if eidx < 0 {
                 let i = 0
@@ -691,7 +691,7 @@ fun sema_check_match(ctx: SemaCtx, expr: AstExpr, expected: str, discard: i64): 
         ret "<error>"
     }
     let covered = list_fill(total_cases, 0)
-    let typed_errors: map[str, bool] = {}
+    let typed_errors: map[str, bool] = map[str, bool] {}
     let has_wild = 0
     let result_t = ""
     let arms_all_return = 1
@@ -934,10 +934,6 @@ fun sema_check_match(ctx: SemaCtx, expr: AstExpr, expected: str, discard: i64): 
             exp_arm = result_t
         }
         let arm_returns = 0
-        if discard == 1 && arm.expr.kind == ExprKind.EmptyMap && sema_is_map(exp_arm) == 0 {
-            arm.is_block = 1
-            arm.body = ast_block()
-        }
         if arm.is_block == 1 {
             arm_returns = sema_check_block(ctx, arm.body)
         } else {
@@ -969,7 +965,7 @@ fun sema_check_match(ctx: SemaCtx, expr: AstExpr, expected: str, discard: i64): 
         i = i + 1
     }
     if has_wild == 0 && expr.op != "invalid_arm" {
-        let missing: list[u8] = []
+        let missing: list[u8] = list[u8] {}
         let miss_count = 0
         let k = 0
         for k < total_cases {
@@ -1051,7 +1047,7 @@ fun sema_check_match(ctx: SemaCtx, expr: AstExpr, expected: str, discard: i64): 
     ret result_t
 }
 fun sema_is_comparable(ctx: SemaCtx, t: str): i64 {
-    ret sema_is_comparable_rec(ctx.program.structs, ctx.program.enums, ctx.syms, t, [], 1)
+    ret sema_is_comparable_rec(ctx.program.structs, ctx.program.enums, ctx.syms, t, list[str] {}, 1)
 }
 fun sema_is_comparable_rec(structs: AstStructDef[], enums: AstEnumDef[], syms: SemaSymbolTable, t: str, visited: str[], allow_float: i64): i64 {
     if sema_is_err(t) == 1 {
@@ -1404,7 +1400,7 @@ fun sema_check_selective_try(ctx: SemaCtx, expr: AstExpr): str {
         diag_detail(d, "!T -> !T", sema_fmt_type(source_t) + " -> " + sema_fmt_type(ctx.current_ret_type), "use an open error return type or handle this result with match")
         ret "<error>"
     }
-    let covered: map[str, bool] = {}
+    let covered: map[str, bool] = map[str, bool] {}
     let i = 0
     for i < expr.arms.len {
         let arm = expr.arms.data[i]
@@ -1571,8 +1567,43 @@ fun sema_literal_item(ctx: SemaCtx, item: AstExpr, typ: str): str {
     }
     ret typ
 }
+fun sema_surface_list_elem(t: str): str {
+    if text_starts_with(t, "list[") == 1 && t.len >= 6 && t.data[t.len - 1] == 93 {
+        ret __str_new(t.data + 5, t.len - 6)
+    }
+    ret ""
+}
+fun sema_resolve_ctor_type(ctx: SemaCtx, expr: AstExpr): str {
+    let raw = expr.type_name
+    if raw.len == 0 {
+        ret ""
+    }
+    if sema_is_slice(raw) == 1 {
+        ret "view[" + sema_resolve_type(ctx.syms, expr.file, sema_slice_elem(raw)) + "]"
+    }
+    let list_elem = sema_surface_list_elem(raw)
+    if list_elem.len > 0 || sema_is_array(raw) == 1 {
+        if list_elem.len == 0 {
+            list_elem = sema_array_elem(raw)
+        }
+        ret sema_list_type(sema_resolve_type(ctx.syms, expr.file, list_elem))
+    }
+    if sema_is_map(raw) == 1 {
+        ret "map[" + sema_resolve_type(ctx.syms, expr.file, sema_map_key(raw)) + "," + sema_resolve_type(ctx.syms, expr.file, sema_map_val(raw)) + "]"
+    }
+    ret raw
+}
 fun sema_container_literal(ctx: SemaCtx, expr: AstExpr, expected: str): str {
     let errors = ctx.bag.error_count
+    let ctor = sema_resolve_ctor_type(ctx, expr)
+    if ctor.len > 0 {
+        if sema_type_exists(ctx.syms, ctor, 0) == 0 {
+            let d = sema_err_expr(ctx, "E0203", expr, "unknown type '" + sema_fmt_type(ctor) + "' in container constructor")
+            diag_detail(d, "known type", sema_fmt_type(ctor), "")
+            ret "<error>"
+        }
+        expected = ctor
+    }
     let key = ""
     let val = ""
     if expr.kind == ExprKind.MapLit {
@@ -1598,7 +1629,7 @@ fun sema_container_literal(ctx: SemaCtx, expr: AstExpr, expected: str): str {
         ret "<error>"
     }
     if expr.kind == ExprKind.MapLit {
-        if sema_is_hashable_rec(ctx.program, ctx.syms, key, []) == 0 {
+        if sema_is_hashable_rec(ctx.program, ctx.syms, key, list[str] {}) == 0 {
             let d = sema_err_expr(ctx, "E0316", expr.args.data[0], "invalid map literal key type")
             sema_report_bad_map_key(d, key)
             ret "<error>"
@@ -1636,6 +1667,9 @@ fun sema_check_expr_expect_inner(ctx: SemaCtx, expr: AstExpr, expected: str): st
     match expr.kind {
         ExprKind.Empty | ExprKind.EnumTuple | ExprKind.EnumUnit | ExprKind.ErrorMethod | ExprKind.FnAddr | ExprKind.IndirectCall | ExprKind.MapMethod | ExprKind.OptNone | ExprKind.OptSome | ExprKind.RawPtrAddr => {
             ret sema_set_type(expr, "<error>")
+        }
+        ExprKind.ConstView => {
+            ret sema_set_type(expr, expr.type_name)
         }
         ExprKind.LayoutQuery => {
             ret sema_set_type(expr, sema_layout_query(ctx, expr))
@@ -1716,28 +1750,61 @@ fun sema_check_expr_expect_inner(ctx: SemaCtx, expr: AstExpr, expected: str): st
             ret sema_set_type(expr, "u8[]")
         }
         ExprKind.ListLit | ExprKind.MapLit => {
+            let ctor = sema_resolve_ctor_type(ctx, expr)
+            if sema_is_slice(ctor) == 1 {
+                ret sema_set_type(expr, sema_check_view_literal(ctx, expr, ctor))
+            }
             ret sema_set_type(expr, sema_container_literal(ctx, expr, expected))
         }
         ExprKind.EmptyList => {
+            let ctor = sema_resolve_ctor_type(ctx, expr)
+            if sema_is_slice(ctor) == 1 {
+                ret sema_set_type(expr, sema_check_view_literal(ctx, expr, ctor))
+            }
+            if ctor.len > 0 && sema_is_array(ctor) == 1 {
+                expected = ctor
+            }
             if sema_is_err(expected) == 1 {
                 ret sema_set_type(expr, "<error>")
             }
             if sema_is_array(expected) == 0 {
-                let d = sema_err_expr(ctx, "E0403", expr, "cannot infer element type of empty list '[]'")
-                diag_detail(d, "list[T] context", "[]", "add a type annotation like 'let xs: list[i64] = []'")
+                let d = sema_err_expr(ctx, "E0403", expr, "cannot infer element type of empty list")
+                diag_detail(d, "list[T]{}", "list[T]{}", "write list[i64]{} or add a type annotation")
+                ret sema_set_type(expr, "<error>")
+            }
+            if ctor.len > 0 && sema_type_exists(ctx.syms, expected, 0) == 0 {
+                let d = sema_err_expr(ctx, "E0203", expr, "unknown type '" + sema_fmt_type(expected) + "' in container constructor")
+                diag_detail(d, "known type", sema_fmt_type(expected), "")
                 ret sema_set_type(expr, "<error>")
             }
             expr.type_name = sema_array_elem(expected)
             ret sema_set_type(expr, expected)
         }
         ExprKind.EmptyMap => {
+            let ctor = sema_resolve_ctor_type(ctx, expr)
+            if ctor.len > 0 && sema_is_map(ctor) == 1 {
+                expected = ctor
+            }
             if sema_is_err(expected) == 1 {
                 ret sema_set_type(expr, "<error>")
             }
             if sema_is_map(expected) == 0 {
-                let d = sema_err_expr(ctx, "E0403", expr, "cannot infer key/value types of empty map '{}'")
-                diag_detail(d, "map[K, V] context", "{}", "add a type annotation like 'let m: map[str, i64] = {}'")
+                let d = sema_err_expr(ctx, "E0403", expr, "cannot infer key/value types of empty map")
+                diag_detail(d, "map[K, V]{}", "map[K, V]{}", "write map[str, i64]{} or add a type annotation")
                 ret sema_set_type(expr, "<error>")
+            }
+            if ctor.len > 0 {
+                if sema_type_exists(ctx.syms, expected, 0) == 0 {
+                    let d = sema_err_expr(ctx, "E0203", expr, "unknown type '" + sema_fmt_type(expected) + "' in container constructor")
+                    diag_detail(d, "known type", sema_fmt_type(expected), "")
+                    ret sema_set_type(expr, "<error>")
+                }
+                let bad_k = sema_map_key(expected)
+                if sema_is_hashable_rec(ctx.program, ctx.syms, bad_k, list[str] {}) == 0 {
+                    let d = sema_err_expr(ctx, "E0316", expr, "invalid map literal key type")
+                    sema_report_bad_map_key(d, bad_k)
+                    ret sema_set_type(expr, "<error>")
+                }
             }
             expr.type_name = expected
             ret sema_set_type(expr, expected)
@@ -1928,7 +1995,7 @@ fun sema_check_expr_expect_inner(ctx: SemaCtx, expr: AstExpr, expected: str): st
         ExprKind.FieldAccess => {
             if expr_object(expr).kind == ExprKind.FieldAccess && expr_object(expr_object(expr)).kind == ExprKind.Var && sema_lookup_local_index(ctx, expr_object(expr_object(expr)).name) < 0 {
                 let alias_pkg = sema_find_import_pkg(ctx.syms, ctx.current_file, expr_object(expr_object(expr)).name)
-                if alias_pkg.len > 0 {
+                if alias_pkg.len > 0 && sema_find_global(ctx.syms, sema_qualify_name(alias_pkg, expr_object(expr).name)) < 0 {
                     let eidx = sema_find_enum(ctx.syms, sema_qualify_name(alias_pkg, expr_object(expr).name))
                     if eidx < 0 {
                         let d = sema_err_expr(ctx, "E0203", expr, "unknown enum '" + expr_object(expr_object(expr)).name + "." + expr_object(expr).name + "'")

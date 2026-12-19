@@ -1,7 +1,7 @@
 fun fnlist[T](x: T): T { ret x }
 fun increment(n: i64): i64 { ret n + 1 }
 fun main(): void {
-    let fnlist: list[fun(i64): i64] = [increment]
+    let fnlist: list[fun(i64): i64] = list[fun(i64): i64] { increment }
     let k = 0
     assert(fnlist[k](11) == 12, "indexed callable wins over generic name")
     println("QI_GENERIC_SHADOW_OK")

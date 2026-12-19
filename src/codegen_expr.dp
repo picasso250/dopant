@@ -9,12 +9,12 @@ fun emit_closure_fn(e: EmitterState, cl: IrClosure): i64 {
     e.current_fn_display = cl.symbol
     e.current_ret_type = user_type(cl.ret_type)
     e.current_ep_id = fresh_label(e)
-    e.pre_exprs = []
-    e.post_exprs = []
+    e.pre_exprs = list[IrExpr] {}
+    e.post_exprs = list[IrExpr] {}
     e.result_binding_id = 0
     e.ret_save_slot = 0
     e.ret_error_slot = 0
-    e.defer_stmts = []
+    e.defer_stmts = list[IrStmt] {}
     add_local(e, "$env", type_i64())
     let i = 0
     for i < cl.params.len {
@@ -83,7 +83,7 @@ fun emit_closure_fn(e: EmitterState, cl: IrClosure): i64 {
         }
         emit_block(e, cl.body)
     } else {
-        let slots: list[i64] = []
+        let slots: list[i64] = list[i64] {}
         i = 0
         for i < cl.params.len {
             let p = cl.params.data[i]
@@ -199,7 +199,7 @@ fun emit_call_expr(e: EmitterState, expr: IrExpr): i64 {
         if expr.args.len != e.externs.data[external].params.len {
             codegen_error("extern call has wrong argument count")
         }
-        let slots: list[i64] = []
+        let slots: list[i64] = list[i64] {}
         let i = 0
         for i < expr.args.len {
             let arg = expr.args.data[i]
@@ -421,7 +421,7 @@ fun emit_call_expr(e: EmitterState, expr: IrExpr): i64 {
             codegen_error("syscall expects 1..7 arguments")
         }
         let saved_temps = e.temp_count
-        let slots: list[i64] = []
+        let slots: list[i64] = list[i64] {}
         let i = 0
         for i < expr.args.len {
             emit_expr(e, expr.args.data[i])
@@ -1275,7 +1275,7 @@ fun emit_map_literal(e: EmitterState, expr: IrExpr): i64 {
     out_line(e, "    lea rdx, [" + efn + "]")
     emit_call_inst(e, "_map_new")
     if expr.args.len > 0 {
-        let slots: list[i64] = []
+        let slots: list[i64] = list[i64] {}
         push(slots, temp_save_rax(e))
         let mark = e.temp_count
         let i = 0
@@ -1829,6 +1829,10 @@ fun emit_expr(e: EmitterState, expr: IrExpr): i64 {
         IrExprKind.String => {
             let id = get_string_id(e, expr.value)
             emit_lea_ref_id(e, "rax", "_str_obj_", id)
+            ret 0
+        }
+        IrExprKind.ConstView => {
+            emit_lea_ref_id(e, "rax", "_cv_view_", expr.binding_id)
             ret 0
         }
         IrExprKind.Embed => {

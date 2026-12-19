@@ -59,7 +59,7 @@ fun run(path: str): !void {
     assert((existing.size()?) == 4)
     assert((existing.read(buf)?) == 4 && str(view(buf)) == "ab!Z")
     existing.seek(0)?
-    let output: list[u8] = []
+    let output: list[u8] = list[u8] {}
     assert((io.copy(io.memory_writer(output), io.file_handle_reader(existing))?) == 4)
     assert(str(view(output)) == "ab!Z")
     let writer = io.file_handle_writer(existing)

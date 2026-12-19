@@ -5,7 +5,7 @@ import "portable"
 fun capture(exe: str, raw_line: str, limit: i64, timeout: i64): os.Captured {
     match os.capture_command_line(exe, raw_line, limit, timeout) {
         ok(result) => ret result
-        err(e) => match e.as(os.Error) {
+        err(e) => match e.as (os.Error) {
             some(detail) => panic("capture failed: " + str(detail))
             none => panic("capture failed: " + str(e))
         }
@@ -50,13 +50,13 @@ fun main(): void {
         ok(_) => panic("missing executable accepted")
         err(e) => assert(e.is(os.Error))
     }
-    let nul: list[u8] = [u8(65), u8(0), u8(66)]
+    let nul: list[u8] = list[u8] { u8(65), u8(0), u8(66) }
     match os.capture_command_line(child, str(view(nul)), 5000, 1000) {
         ok(_) => panic("embedded NUL accepted")
         err(e) => assert(e.is(os.Error))
     }
     portable.check(child)
-    let escaped = process.capture(rawchild, ["a\"b", "trail\\", "", "hello world"], 50000, 10000) ?? panic("portable CRT quoting")
+    let escaped = process.capture(rawchild, list[str] { "a\"b", "trail\\", "", "hello world" }, 50000, 10000) ?? panic("portable CRT quoting")
     let expected = "\"" + rawchild + "\" \"a\\\"b\" \"trail\\\\\" \"\" \"hello world\""
     assert(str(view(escaped.stdout)) == "RAW=" + expected + "\n", "portable CRT quoting changed")
     println("OS_CAPTURE_WINDOWS_OK")

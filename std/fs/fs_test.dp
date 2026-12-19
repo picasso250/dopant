@@ -57,9 +57,9 @@ test "create_temp creates distinct, empty, caller-owned files" {
 
 test "empty prefix is allowed and names stay unique" {
     let parent = new_parent()
-    let seen: map[str, bool] = {}
-    let paths: list[str] = []
-    let files: list[File] = []
+    let seen: map[str, bool] = map[str, bool] {}
+    let paths: list[str] = list[str] {}
+    let files: list[File] = list[File] {}
     for i in 0..32 {
         let t = create_temp(parent, "") ?? panic("create " + str(i))
         assert(!seen.has(t.path))
@@ -107,7 +107,7 @@ test "mkdir_temp creates an empty directory and remove_dir is empty-only" {
 
 test "invalid prefixes and missing parents are rejected" {
     let parent = new_parent()
-    let bad = ["a/b", "a.b", "a b", "a+b", "a=b", str(view([u8(195), u8(169)]))]
+    let bad = list[str] { "a/b", "a.b", "a b", "a+b", "a=b", str(view(list[u8] { u8(195), u8(169) })) }
     for p in bad {
         match create_temp(parent, p) {
             ok(t) => {

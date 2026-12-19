@@ -74,7 +74,7 @@ fun member(data: view[u8], limit: i64): !Member {
 }
 # Deterministic single member, no metadata, mtime=0, OS=255 (unknown).
 pub fun compress(data: view[u8]): list[u8] {
-    let out: list[u8] = [31, 139, 8, 0, 0, 0, 0, 0, 0, 255]
+    let out: list[u8] = list[u8] { 31, 139, 8, 0, 0, 0, 0, 0, 0, 255 }
     let raw = flate.compress(data)
     extend(out, raw)
     binary.append_u32_le(out, crc32.checksum(data)) ?? panic("internal CRC32")
@@ -86,7 +86,7 @@ pub fun compress(data: view[u8]): list[u8] {
 pub fun decompress(data: view[u8], max_output: i64): !list[u8] {
     if max_output < 0 { err Error.InvalidLimit }
     if data.len == 0 { err Error.Truncated }
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let pos = 0
     for pos < data.len {
         let decoded = member(data[pos..], max_output - out.len)?

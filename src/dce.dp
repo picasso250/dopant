@@ -11,7 +11,7 @@ type DceBlock {
 }
 fun dce_add(blocks: DceBlock[], section: i64, start: i64, end: i64, root: bool): void {
     if end > start {
-        push(blocks, DceBlock { section: section, start: start, end: end, live: root, new_start: 0, edges: [] })
+        push(blocks, DceBlock { section: section, start: start, end: end, live: root, new_start: 0, edges: list[i64] {} })
     }
 }
 fun dce_partition(image: ExeImage, blocks: DceBlock[], names: str[], tail: str, section: i64, total: i64): bool {
@@ -71,7 +71,7 @@ fun dce_compact_bytes(blocks: DceBlock[], section: i64, old: u8[]): u8[] {
     ret out
 }
 fun dce_prune(image: ExeImage, e: EmitterState, ast: IrProgram): void {
-    let funcs: list[str] = []
+    let funcs: list[str] = list[str] {}
     for fn in ast.funcs {
         if fn.is_ignored_main != 0 { continue }
         let name = fn.symbol_name
@@ -80,12 +80,13 @@ fun dce_prune(image: ExeImage, e: EmitterState, ast: IrProgram): void {
         push(funcs, name)
     }
     for cl in ast.closures { push(funcs, cl.symbol) }
-    let strings: list[str] = []
+    let strings: list[str] = list[str] {}
     for lit in e.strings { push(strings, "_str_" + str(lit.id)) }
-    let blocks: list[DceBlock] = []
+    for cv in e.const_views { push(strings, "_cv_data_" + str(cv.id)) }
+    let blocks: list[DceBlock] = list[DceBlock] {}
     if !dce_partition(image, blocks, funcs, "$dp$dce$text_end", 1, image.text.len) { ret }
     if !dce_partition(image, blocks, strings, "$dp$dce$data_end", 2, image.data.len) { ret }
-    let queue: list[i64] = []
+    let queue: list[i64] = list[i64] {}
     for i in 0..blocks.len {
         if blocks.data[i].live { push(queue, i) }
     }
@@ -121,7 +122,7 @@ fun dce_prune(image: ExeImage, e: EmitterState, ast: IrProgram): void {
     }
     let text = dce_compact_bytes(blocks, 1, image.text)
     let data = dce_compact_bytes(blocks, 2, image.data)
-    let relocs: list[AsmReloc] = []
+    let relocs: list[AsmReloc] = list[AsmReloc] {}
     for r in image.relocs {
         let from = dce_owner(blocks, r.section, r.offset)
         let b = blocks.data[from]

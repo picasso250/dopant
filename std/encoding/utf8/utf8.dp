@@ -218,7 +218,7 @@ pub fun append(out: list[u8], value: i64): !void {
 
 # Encode one Unicode scalar into a new string.
 pub fun encode(value: i64): !str {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     append(out, value)?
     ret str(view(out))
 }

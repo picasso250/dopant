@@ -74,7 +74,7 @@ def guest_program():
         for streaming in (False,True):
             z=python_zip(entries,method,streaming,b"comment",True)
             lines.append(f'    verify("{B64(z)}")')
-    lines += ['    let empty = zip.pack(view([])) ?? panic("empty")',
+    lines += ['    let empty = zip.pack(view(list[zip.Entry]{})) ?? panic("empty")',
               '    assert((zip.unpack(view(empty),0,0) ?? panic("empty")).len == 0)',
               '    println("QI_ZIP_VM_OK")','}']
     return chr(10).join(lines)+chr(10)

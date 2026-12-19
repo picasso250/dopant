@@ -116,7 +116,7 @@ fun (c: Cursor) quoted(): !str {
     let open_line = c.line
     let open_column = c.column_at(c.pos)
     c.pos += 1
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     for true {
         if c.pos >= c.text.len {
             err Error { kind: ErrorKind.UnterminatedQuote, line: open_line, column: open_column }
@@ -160,7 +160,7 @@ fun (c: Cursor) quoted(): !str {
 }
 
 fun (c: Cursor) record(): !list[str] {
-    let row: list[str] = []
+    let row: list[str] = list[str] {}
     for true {
         push(row, c.field()?)
         if c.pos >= c.text.len {
@@ -207,7 +207,7 @@ fun (c: Cursor) skip_blank_line(): bool {
 }
 
 pub fun parse(text: str): !list[list[str]] {
-    let rows: list[list[str]] = []
+    let rows: list[list[str]] = list[list[str]] {}
     let c = Cursor { text: text, pos: 0, line: 1, line_start: 0 }
     for c.pos < text.len {
         if c.skip_blank_line() {
@@ -256,7 +256,7 @@ fun write_field(buf: list[u8], field: str, only_field: bool): void {
 # for every record shape with at least one field. A zero-field record has no
 # CSV spelling, so it is a programming error and panics by row index.
 pub fun stringify(rows: list[list[str]]): str {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     for r in 0..rows.len {
         let row = rows[r]
         if row.len == 0 {

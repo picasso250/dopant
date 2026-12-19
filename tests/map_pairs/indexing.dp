@@ -1,5 +1,5 @@
 fun main(): void {
-    let counts: map[str, i64] = {}
+    let counts: map[str, i64] = map[str, i64] {}
     assert(counts["red"] == none)
     counts["red"] = 1
     assert(counts["red"] == some(1))
@@ -8,11 +8,11 @@ fun main(): void {
     let key = "blue"
     counts[key] = 7
     assert((counts["blue"] ?? 0) == 7)
-    let bits: map[u8, u8] = {}
+    let bits: map[u8, u8] = map[u8, u8] {}
     bits[u8(255)] = u8(200)
     assert(bits[u8(255)] == some(u8(200)))
     assert(bits[u8(1)] == none)
-    let nested: map[str, map[str, i64]] = {}
+    let nested: map[str, map[str, i64]] = map[str, map[str, i64]] {}
     nested["outer"] = counts
     match nested["outer"] {
         some(inner) => assert(inner["red"] == some(3))

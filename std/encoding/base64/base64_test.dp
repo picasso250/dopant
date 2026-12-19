@@ -58,19 +58,19 @@ test "all four encoders match Python base64" {
     assert(encode_raw(view("foo")) == "Zm9v")
     assert(encode_raw_url(view("foo")) == "Zm9v")
 
-    let plus_slash: list[u8] = [u8(251), u8(255)]
+    let plus_slash: list[u8] = list[u8] { u8(251), u8(255) }
     assert(encode(view(plus_slash)) == "+/8=")
     assert(encode_url(view(plus_slash)) == "-_8=")
     assert(encode_raw(view(plus_slash)) == "+/8")
     assert(encode_raw_url(view(plus_slash)) == "-_8")
 
-    let binary: list[u8] = [u8(255), u8(0), u8(128), u8(10), u8(16), u8(39), u8(255)]
+    let binary: list[u8] = list[u8] { u8(255), u8(0), u8(128), u8(10), u8(16), u8(39), u8(255) }
     assert(encode(view(binary)) == "/wCAChAn/w==")
     assert(encode_url(view(binary)) == "_wCAChAn_w==")
     assert(encode_raw(view(binary)) == "/wCAChAn/w")
     assert(encode_raw_url(view(binary)) == "_wCAChAn_w")
 
-    let empty: list[u8] = []
+    let empty: list[u8] = list[u8] {}
     assert(encode(view(empty)) == "")
     assert(encode_url(view(empty)) == "")
     assert(encode_raw(view(empty)) == "")
@@ -78,7 +78,7 @@ test "all four encoders match Python base64" {
 }
 
 test "all four decoders read their own spelling" {
-    let expected = str(view([u8(251), u8(255)]))
+    let expected = str(view(list[u8] { u8(251), u8(255) }))
     assert(bytes_text(ok_bytes(decode, "+/8=")) == expected)
     assert(bytes_text(ok_bytes(decode_url, "-_8=")) == expected)
     assert(bytes_text(ok_bytes(decode_raw, "+/8")) == expected)
@@ -89,7 +89,7 @@ test "all four decoders read their own spelling" {
 }
 
 test "every byte value round-trips through all four variants" {
-    let data: list[u8] = []
+    let data: list[u8] = list[u8] {}
     for i in 0..256 {
         push(data, u8(i))
     }
@@ -104,7 +104,7 @@ test "every byte value round-trips through all four variants" {
     let b = ok_bytes(decode_url, encode_url(view(data)))
     let c = ok_bytes(decode_raw, encode_raw(view(data)))
     let d = ok_bytes(decode_raw_url, encode_raw_url(view(data)))
-    for back in [a, b, c, d] {
+    for back in list[list[u8]] { a, b, c, d } {
         assert(back.len == data.len)
         for i in 0..256 {
             assert(back[i] == data[i])

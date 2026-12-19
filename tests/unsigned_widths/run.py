@@ -54,10 +54,10 @@ def main():
             "let x = u16(1.0)",
             "let x = u32(1.0)",
             "let x: u16 = 1\n    x += 1.0",
-            "let x: list[u16] = [65536]",
-            "let x: list[u32] = [4294967296]",
-            "let x: list[u16] = [1]\n    let y: list[u32] = x",
-            "let x: list[u16] = [1]\n    let y: list[u32] = [2]\n    extend(x,y)",
+            "let x: list[u16] = list[u16]{ 65536 }",
+            "let x: list[u32] = list[u32]{ 4294967296 }",
+            "let x: list[u16] = list[u16]{ 1 }\n    let y: list[u32] = x",
+            "let x: list[u16] = list[u16]{ 1 }\n    let y: list[u32] = list[u32]{ 2 }\n    extend(x,y)",
         ]:
             bad.write_text("fun main(): void {\n    "+source+"\n}\n",encoding="utf8")
             p=run("check",bad)

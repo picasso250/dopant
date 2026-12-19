@@ -7,7 +7,7 @@ fun main(): void {
     assert(b == "ok", "imported string generic")
     let boxed: demo.Box[i64] = demo.make[i64](7)
     assert(boxed.value == 7, "imported type generic")
-    let wrap: demo.Box[list[i64]] = demo.make[list[i64]]([6, 8])
+    let wrap: demo.Box[list[i64]] = demo.make[list[i64]](list[i64] { 6, 8 })
     assert(wrap.value[1] == 8, "nested generic argument")
     println("QI_GENERIC_PACKAGE_OK")
 }

@@ -65,7 +65,7 @@ BUILD_AND_TEST_SRC = """fun abs_val(x: i64): i64 {
 }
 
 fun make_nums(): list[i64] {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64]{}
     push(xs, 10)
     push(xs, 20)
     push(xs, 12)
@@ -96,7 +96,7 @@ test "bool and unary ops" {
 }
 
 test "list direct indexing and nested lists" {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64]{}
     push(xs, 10)
     push(xs, 20)
     assert(xs[0] == 10, "xs[0] == 10")
@@ -105,13 +105,13 @@ test "list direct indexing and nested lists" {
     assert(xs[1] == 32, "xs[1] mutated to 32")
     assert(sum_nums(xs) == 42, "10 + 32 == 42")
 
-    let flags: list[bool] = []
+    let flags: list[bool] = list[bool]{}
     push(flags, true)
     push(flags, false)
     assert(flags.len == 2, "list[bool].len == 2")
     assert(flags[0] && !flags[1], "list[bool] indexing")
 
-    let grid: list[list[i64]] = []
+    let grid: list[list[i64]] = list[list[i64]]{}
     push(grid, xs)
     assert(grid.len == 1, "nested list len")
     assert(grid[0][1] == 32, "nested list indexing")
@@ -144,7 +144,7 @@ fun main(): void {
 """
 
 OOB_SRC = """fun main(): void {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64]{}
     push(xs, 10)
     let bad = xs[1]
     print(str(bad) + "\\n")
@@ -181,7 +181,7 @@ fun widen(e: error): bool {
 fun bad_checks(): void {
     let a = noop() == noop()
     Sleep(true)
-    let s = str([123])
+    let s = str(list[i64]{ 123 })
     main()
 }
 

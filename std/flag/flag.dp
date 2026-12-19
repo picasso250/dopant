@@ -42,7 +42,7 @@ pub type FlagSet {
 }
 
 pub fun new_set(): FlagSet {
-    ret FlagSet { kinds: {}, defs: {}, values: {}, help: {}, order: [], dups: [], pos: [] }
+    ret FlagSet { kinds: map[str, str] {}, defs: map[str, str] {}, values: map[str, str] {}, help: map[str, str] {}, order: list[str] {}, dups: list[str] {}, pos: list[str] {} }
 }
 
 # A name registered twice is remembered and reported by parse(); the last
@@ -106,7 +106,7 @@ fun (f: FlagSet) assign(name: str, kind: str, text: str): !void {
 # parse() is repeatable: every call starts from the registered defaults and
 # clears previous positional arguments.
 fun (f: FlagSet) reset(): void {
-    f.pos = []
+    f.pos = list[str] {}
     for name in f.order {
         f.values[name] = f.defs[name] ?? ""
     }
@@ -231,7 +231,7 @@ pub fun (f: FlagSet) get_str(name: str): str {
 }
 
 pub fun (f: FlagSet) args(): list[str] {
-    let out: list[str] = []
+    let out: list[str] = list[str] {}
     extend(out, view(f.pos))
     ret out
 }

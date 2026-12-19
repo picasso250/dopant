@@ -22,7 +22,7 @@ fun mono_head(text: str): str {
     ret __str_new(text.data, b)
 }
 fun mono_args(text: str): str[] {
-    let out: list[str] = []
+    let out: list[str] = list[str] {}
     let begin = mono_bracket(text)
     if begin < 0 || text.len < 2 || text.data[text.len - 1] != 93 {
         ret out
@@ -57,7 +57,7 @@ fun mono_suffix(args: str[]): str {
 }
 fun mono_subst(raw: str, params: str[], args: str[]): str {
     if raw.len == 0 || params.len == 0 { ret raw }
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let i = 0
     for i < raw.len {
         let c = raw.data[i]
@@ -128,7 +128,7 @@ fun mono_clone_expr(node: AstExpr, params: str[], args: str[]): AstExpr {
     i = 0
     for i < node.arms.len {
         let a = node.arms.data[i]
-        let binds: list[AstMatchBinding] = []
+        let binds: list[AstMatchBinding] = list[AstMatchBinding] {}
         let j = 0
         for j < a.bindings.len {
             let b = a.bindings.data[j]
@@ -209,7 +209,7 @@ fun mono_find_fn(state: MonoState, full: str): i64 {
     ret 0 - 1
 }
 fun mono_concrete_args(state: MonoState, file: str, raw: str): str[] {
-    let out: list[str] = []
+    let out: list[str] = list[str] {}
     let parsed = mono_args(raw)
     let i = 0
     for i < parsed.len {
@@ -223,7 +223,7 @@ fun mono_concrete_args(state: MonoState, file: str, raw: str): str[] {
 # sema would reinterpret T as library::Record in the template's source file.
 # The :: root marker exists only inside the compiler, never in Qi source.
 fun mono_guard_root_types(syms: SemaSymbolTable, raw: str): str {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let i = 0
     for i < raw.len {
         let c = raw.data[i]
@@ -269,7 +269,7 @@ fun mono_guard_root_types(syms: SemaSymbolTable, raw: str): str {
     ret __str_new(out.data, out.len)
 }
 fun mono_scoped_args(syms: SemaSymbolTable, args: str[]): str[] {
-    let out: list[str] = []
+    let out: list[str] = list[str] {}
     let i = 0
     for i < args.len {
         push(out, mono_guard_root_types(syms, args.data[i]))
@@ -292,7 +292,7 @@ fun mono_instantiate_struct(state: MonoState, full: str, args: str[], file: str,
     }
     state.instances = state.instances + 1
     let scoped_args = mono_scoped_args(state.syms, args)
-    let fields: list[AstStructField] = []
+    let fields: list[AstStructField] = list[AstStructField] {}
     let i = 0
     for i < src.fields.len {
         let f = src.fields.data[i]
@@ -304,7 +304,7 @@ fun mono_instantiate_struct(state: MonoState, full: str, args: str[], file: str,
     }
     let new_idx = state.program.structs.len
     push(state.program.structs, AstStructDef {
-        name: name, type_params: [], pkg: src.pkg, is_pub: src.is_pub,
+        name: name, type_params: list[str] {}, pkg: src.pkg, is_pub: src.is_pub,
         fields: fields, file: src.file, line: src.line, col: src.col,
         end_col: src.end_col,
     })
@@ -326,7 +326,7 @@ fun mono_instantiate_fn(state: MonoState, full: str, args: str[], file: str, lin
     }
     state.instances = state.instances + 1
     let scoped_args = mono_scoped_args(state.syms, args)
-    let params: list[AstParam] = []
+    let params: list[AstParam] = list[AstParam] {}
     let i = 0
     for i < src.params.len {
         let p = src.params.data[i]
@@ -337,13 +337,13 @@ fun mono_instantiate_fn(state: MonoState, full: str, args: str[], file: str, lin
         })
         i = i + 1
     }
-    let pres: list[AstExpr] = []
+    let pres: list[AstExpr] = list[AstExpr] {}
     i = 0
     for i < src.pre_exprs.len {
         push(pres, mono_clone_expr(src.pre_exprs.data[i], src.type_params, scoped_args))
         i = i + 1
     }
-    let posts: list[AstExpr] = []
+    let posts: list[AstExpr] = list[AstExpr] {}
     i = 0
     for i < src.post_exprs.len {
         push(posts, mono_clone_expr(src.post_exprs.data[i], src.type_params, scoped_args))
@@ -352,8 +352,8 @@ fun mono_instantiate_fn(state: MonoState, full: str, args: str[], file: str, lin
     let new_idx = state.program.funcs.len
     let new_fn = AstFunDef {
         contract_spans: src.contract_spans,
-        asm_choices: [],
-        name: name, type_params: [], pkg: src.pkg, is_pub: src.is_pub,
+        asm_choices: list[AstAsmChoice] {},
+        name: name, type_params: list[str] {}, pkg: src.pkg, is_pub: src.is_pub,
         type_name: mono_subst(src.type_name, src.type_params, scoped_args),
         recv_name: "", recv_type: "", recv_binding_id: 0,
         symbol_name: "$g$" + str(state.instances),
@@ -487,9 +487,9 @@ fun mono_scan_block(state: MonoState, block: AstBlock): i64 {
 }
 fun mono_expand_program(program: AstProgram, bag: DiagBag): SemaSymbolTable {
     let state = MonoState {
-        program: program, syms: sema_symtab_new(), functions: [], structs: [], bag: bag, instances: 0,
+        program: program, syms: sema_symtab_new(), functions: list[AstFunDef] {}, structs: list[AstStructDef] {}, bag: bag, instances: 0,
     }
-    let concrete: list[AstFunDef] = []
+    let concrete: list[AstFunDef] = list[AstFunDef] {}
     let i = 0
     for i < program.funcs.len {
         let fn = program.funcs.data[i]
@@ -504,7 +504,7 @@ fun mono_expand_program(program: AstProgram, bag: DiagBag): SemaSymbolTable {
         i = i + 1
     }
     program.funcs = concrete
-    let types: list[AstStructDef] = []
+    let types: list[AstStructDef] = list[AstStructDef] {}
     i = 0
     for i < program.structs.len {
         let st = program.structs.data[i]

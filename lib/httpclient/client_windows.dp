@@ -76,7 +76,7 @@ fun platform_request(method: str, url: Url, headers: str, body: list[u8], max_bo
     if WinHttpQueryHeaders(req, 536870931, 0, status.data, size.data, 0) == 0 { err win_error("status") }
     let code = ffi.load_u32(ptr(status.data))
     let raw = response_headers(req)?
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let chunk = list_fill(8192, u8(0))
     let count = list_fill(4, u8(0))
     for true {

@@ -150,7 +150,7 @@ fun ft_scan_fstring_end(s: str, at: i64): i64 {
 }
 # ── Scanner ───────────────────────────────────────────────────────────────
 fun ft_tokenize(src: str): FTok[] {
-    let toks: list[FTok] = []
+    let toks: list[FTok] = list[FTok] {}
     let p = src.data
     let n = src.len
     let i = 0
@@ -456,8 +456,8 @@ fun ft_sep(toks: FTok[], un: i64[], pi: i64, ci: i64): i64 {
 fun ft_format_layout(src: str): str {
     let toks = ft_tokenize(src)
     let n = toks.len
-    let un: list[i64] = []
-    let out: list[u8] = []
+    let un: list[i64] = list[i64] {}
+    let out: list[u8] = list[u8] {}
     # Pass 1: flag unary `-` / `!` so spacing can tell `a - b` from `-x`.
     let i = 0
     let prev = 0 - 1
@@ -482,7 +482,7 @@ fun ft_format_layout(src: str): str {
     # Each open `{`, `(`, `[` pushes 1 if it is the first unclosed opener on its
     # line (above `line_base`), or 0 otherwise, so `f(xs, fun(...): bool {` only
     # indents the body by one level and `})` aligns cleanly with `f(...)`.
-    let ind_stack: list[i64] = []
+    let ind_stack: list[i64] = list[i64] {}
     let ind_depth = 0
     let indent = 0
     let pend = 0
@@ -616,7 +616,7 @@ fun ft_format_layout(src: str): str {
 # independent from declaration order: AI can append dependencies after writing
 # code, and fmt moves them to the customary header position.
 fun ft_split_lines(text: str): list[str] {
-    let lines: list[str] = []
+    let lines: list[str] = list[str] {}
     let start = 0
     let i = 0
     for i < text.len {
@@ -646,7 +646,7 @@ fun ft_import_line(line: str): i64 {
 # Rejoin the already-formatted lines, removing leading/trailing blank lines and
 # folding blank-line runs to one. All nonblank line bytes remain untouched.
 fun ft_join_lines(lines: str[]): str {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let wrote = 0
     let blank = 0
     let i = 0
@@ -709,7 +709,7 @@ fun ft_hoist_imports(layout: str): str {
         ret layout
     }
 
-    let moved: list[i64] = []
+    let moved: list[i64] = list[i64] {}
     i = 0
     for i < n {
         push(moved, 0)
@@ -729,9 +729,9 @@ fun ft_hoist_imports(layout: str): str {
         }
         i = i + 1
     }
-    let header: list[str] = []
-    let imports: list[str] = []
-    let body: list[str] = []
+    let header: list[str] = list[str] {}
+    let imports: list[str] = list[str] {}
+    let body: list[str] = list[str] {}
     i = 0
     for i < n {
         if i < header_end {
@@ -817,7 +817,7 @@ fun fmt_write_text(path: str, text: str): i64 {
 }
 # ── CLI entry: parse-only safety gate, then --stdout / --check / in place ──
 fun fmt_run(inputs: str[], check: i64, to_stdout: i64, error_format: str): i64 {
-    let files: list[str] = []
+    let files: list[str] = list[str] {}
     fmt_collect_inputs(files, inputs)
     if files.len == 0 {
         die_driver("fmt: no .dp files found")

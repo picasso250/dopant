@@ -96,7 +96,7 @@ fun pe_declared_dll(externs: AstExternDef[], name: str): str {
 fun pe_collect_imports(image: ExeImage, externs: AstExternDef[]): PeImport[] {
     # Relocation order is deterministic; preserve it instead of normalizing
     # small programs into the same sorted IAT byte pattern.
-    let out: list[PeImport] = []
+    let out: list[PeImport] = list[PeImport] {}
     let i = 0
     for i < image.relocs.len {
         let r = image.relocs.data[i]
@@ -126,7 +126,7 @@ fun pe_collect_imports(image: ExeImage, externs: AstExternDef[]): PeImport[] {
     ret out
 }
 fun pe_make_dlls(imports: PeImport[]): PeDll[] {
-    let dlls: list[PeDll] = []
+    let dlls: list[PeDll] = list[PeDll] {}
     let i = 0
     for i < imports.len {
         let dll_index = 0 - 1
@@ -140,7 +140,7 @@ fun pe_make_dlls(imports: PeImport[]): PeDll[] {
         if dll_index < 0 {
             let group = PeDll {
                 name: imports.data[i].dll,
-                items: [],
+                items: list[PeImport] {},
                 ilt_offset: 0,
                 iat_offset: 0,
                 name_offset: 0,
@@ -167,7 +167,7 @@ fun pe_add_thunks(image: ExeImage, imports: PeImport[]): i64 {
     ret 0
 }
 fun pe_build_idata(dlls: PeDll[], rva: i64): u8[] {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     bin_zero(out, (dlls.len + 1) * 20)
     let i = 0
     for i < dlls.len {
@@ -292,7 +292,7 @@ fun pe_patch_relocs(image: ExeImage, imports: PeImport[], data_rva: i64): i64 {
 # The assembler appends offsets monotonically within each section; walk
 # text then data to produce ordered 4 KiB page blocks without sorting.
 fun pe_base_relocs(image: ExeImage, data_rva: i64): u8[] {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let page = -1
     let block = 0
     let previous = -1
@@ -384,7 +384,7 @@ fun pe_make_section(name: str, rva: i64, size: i64, raw: i64): PeSection {
     ret sec
 }
 fun pe_build_headers(image: ExeImage, rdata: u8[], dlls: PeDll[], data_rva: i64, reloc: u8[]): u8[] {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let rdata_rva = bin_align(0x1000 + image.text.len, 0x1000)
     let text = pe_make_section(".text", 0x1000, image.text.len, 0x400)
     let rdata_sec = pe_make_section(".rdata", rdata_rva, rdata.len, text.raw_offset + text.raw_size)

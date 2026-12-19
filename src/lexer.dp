@@ -279,7 +279,7 @@ fun decimal_suffix_end(src: str, pos: i64): i64 {
 }
 # ── Lexer ───────────────────────────────────────────────────────────────
 fun lex_with_diags(src: str, file: str, bag: DiagBag): Token[] {
-    let tokens: list[Token] = []
+    let tokens: list[Token] = list[Token] {}
     let n = src.len
     let pos = 0
     let line = 1
@@ -381,7 +381,7 @@ fun lex_with_diags(src: str, file: str, bag: DiagBag): Token[] {
             let start_line = line
             let start_col = pos - line_start + 1
             pos = pos + 1
-            let buf: list[u8] = []
+            let buf: list[u8] = list[u8] {}
             let scanning = 1
             let had_err = 0
             for scanning == 1 && pos < n {

@@ -57,7 +57,7 @@ arguments differently.
 import "std/process"
 
 fun run(exe: str): !void {
-    let result = process.capture(exe, ["--version"], 65536, 5000)?
+    let result = process.capture(exe, list[str]{ "--version" }, 65536, 5000)?
     println(str(view(result.stdout)))
     println(str(result.exit_code))
 }

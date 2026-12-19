@@ -42,7 +42,7 @@ fun main(): void {
     assert(f"{{}}" == "{}")
     assert(f"x={a+1}; b={b-2}" == "x=13; b=32")
     assert(f"t={true};f={false}" == "t=true;f=false")
-    let m: map[str, i64] = { "red": 4 }
+    let m: map[str, i64] = map[str, i64] { "red": 4 }
     assert(f"{m["red"] ?? 0},{m["blue"] ?? 0}" == "4,0")
     assert(f"escape:\n{a}" == "escape:\n12")
     let small = u8(255)
@@ -51,7 +51,7 @@ fun main(): void {
     assert(f"{half}" == "1.5")
     let one_half = f32(1.5)
     assert(f"{one_half}" == "1.5")
-    let xs = [0]
+    let xs = list[i64] { 0 }
     assert(f"{bump(xs)}:{bump(xs)}" == "1:2")
     assert(xs[0] == 2)
     assert(f"{f"{a}"}" == "12")
@@ -63,16 +63,16 @@ fun main(): void {
     assert(str(u32(4294967295)) == "4294967295")
     assert(str(true) == "true" && str(false) == "false")
     assert(str(f32(1.5)) == "1.5" && str(f64(1.5)) == "1.5")
-    assert(str(view([65, 66])) == "AB")
-    assert(str(view([])) == "")
+    assert(str(view(list[u8] { 65, 66 })) == "AB")
+    assert(str(view(list[u8] {})) == "")
     assert(str(if true { 42 } else { 0 }) == "42")
     let p = Point { x: 10, y: 20 }
     assert(str(p) == "(10, 20)")
     assert(f"{p}" == str(p))
     assert(str(Marker.Bad) == "bad")
     assert(f"{Marker.Good}" == "good")
-    assert(f"{view([65, 66])}" == "AB")
-    let calls = [0]
+    assert(f"{view(list[u8]{ 65, 66 })}" == "AB")
+    let calls = list[i64] { 0 }
     let c = Counted { calls: calls }
     match forward(c) {
         ok(_) => panic("expected error")

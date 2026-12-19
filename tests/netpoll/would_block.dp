@@ -16,7 +16,7 @@ fun main(): void {
     assert((netpoll.try_accept(listener) ?? panic("try_accept error")) == none, "try_accept would block")
 
     let client = net.connect("127.0.0.1", port) ?? panic("connect")
-    let watched = [netpoll.Watch { fd: listener.fd, read: true, write: false }]
+    let watched = list[netpoll.Watch] { netpoll.Watch { fd: listener.fd, read: true, write: false } }
     let ready = netpoll.wait(watched, 1000) ?? panic("poll listener")
     assert(ready.len == 1 && ready[0].readable, "connection must make listener ready")
     let incoming = netpoll.try_accept(listener) ?? panic("accept")

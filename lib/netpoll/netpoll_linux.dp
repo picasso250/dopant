@@ -31,7 +31,7 @@ fun platform_wait(watches: list[Watch], timeout_ms: i64): !list[Ready] {
         ret list_fill(watches.len, Ready { readable: false, writable: false, error: false })
     }
     if rc < 0 { err Error.Os(rc) }
-    let out: list[Ready] = []
+    let out: list[Ready] = list[Ready] {}
     for i in 0..watches.len {
         let bits = get16(pfds, i * 8 + 6)
         push(out, Ready {

@@ -33,7 +33,7 @@ fun main(): void {
         assert(__net_tcp_close(listen_fd) == 0, "child close inherited listener")
         let client = __net_tcp_connect(0x7f000001, port)
         if client < 0 { fail("connect", client) }
-        let data: list[u8] = [u8(99),u8(97),u8(116),u8(33)]
+        let data: list[u8] = list[u8] { u8(99), u8(97), u8(116), u8(33) }
         let part = data[1..]
         let sent = __net_tcp_send(client, part)
         if sent != 3 { fail("send", sent) }
@@ -57,7 +57,7 @@ fun main(): void {
     if eof != 0 { fail("server_eof", eof) }
     assert(__net_tcp_close(server) == 0, "server close")
     assert(__net_tcp_close(listen_fd) == 0, "listener close")
-    let status: list[u8] = list_fill(4,u8(0))
+    let status: list[u8] = list_fill(4, u8(0))
     assert(syscall(61, pid, status.data, 0, 0) == pid, "wait")
     assert(status[0] == 0 && status[1] == 0, "child exit")
     assert(__net_tcp_recv(-1, list_fill(0, u8(0))) < 0, "zero length recv rejects")
@@ -70,7 +70,7 @@ fun main(): void {
     let left = i64(pair[0]) + i64(pair[1]) * 256 + i64(pair[2]) * 65536 + i64(pair[3]) * 16777216
     let right = i64(pair[4]) + i64(pair[5]) * 256 + i64(pair[6]) * 65536 + i64(pair[7]) * 16777216
     assert(syscall(3, right) == 0, "socketpair peer close")
-    let broken: list[u8] = [u8(42)]
+    let broken: list[u8] = list[u8] { u8(42) }
     let pipe_error = __net_tcp_send(left, broken[..])
     if pipe_error != -32 { fail("MSG_NOSIGNAL", pipe_error) }
     assert(syscall(3, left) == 0, "socketpair close")

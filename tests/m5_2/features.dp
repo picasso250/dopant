@@ -60,7 +60,7 @@ fun range_u8(start: u8, end: u8): i64 {
 }
 
 fun capture_range(n: i64): i64 {
-    let fns: list[fun(): i64] = []
+    let fns: list[fun(): i64] = list[fun(): i64] {}
     for i in 0..n {
         push(fns, fun(): i64 { ret i })
     }
@@ -94,7 +94,7 @@ fun in_named(): i64 {
 }
 
 fun for_list_i64(): i64 {
-    let xs = [1, 2, 3, 4]
+    let xs = list[i64] { 1, 2, 3, 4 }
     let total = 0
     for x in xs {
         total += x
@@ -103,7 +103,7 @@ fun for_list_i64(): i64 {
 }
 
 fun for_list_u8(): i64 {
-    let bs: list[u8] = [1, 2, 255]
+    let bs: list[u8] = list[u8] { 1, 2, 255 }
     let total = 0
     for b in bs {
         total += b
@@ -112,7 +112,7 @@ fun for_list_u8(): i64 {
 }
 
 fun for_list_str(): str {
-    let parts = ["a", "b", "c"]
+    let parts = list[str] { "a", "b", "c" }
     let out = ""
     for p in parts {
         out += p
@@ -121,7 +121,7 @@ fun for_list_str(): str {
 }
 
 fun for_slice_i64(): i64 {
-    let xs = [10, 20, 30, 40]
+    let xs = list[i64] { 10, 20, 30, 40 }
     let sl = xs[1..3]
     let total = 0
     for v in sl {
@@ -174,7 +174,7 @@ fun for_push(xs: list[i64]): i64 {
 }
 
 fun capture_list(xs: list[i64]): i64 {
-    let fns: list[fun(): i64] = []
+    let fns: list[fun(): i64] = list[fun(): i64] {}
     for x in xs {
         push(fns, fun(): i64 { ret x })
     }
@@ -188,7 +188,7 @@ fun capture_list(xs: list[i64]): i64 {
 }
 
 fun empty_collection(): i64 {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64] {}
     let seen = 0
     for x in xs {
         seen += x
@@ -403,17 +403,17 @@ fun run_all(): void {
     assert(for_slice_i64() == 50)
     assert(for_slice_u8() == 131)
     assert(for_str_bytes("ABC") == 198)
-    assert(for_in_control([1, 0 - 5, 2, 500, 3]) == 3)
+    assert(for_in_control(list[i64] { 1, 0 - 5, 2, 500, 3 }) == 3)
     assert(empty_collection() == 0)
-    assert(capture_list([1, 2, 3]) == 123)
+    assert(capture_list(list[i64] { 1, 2, 3 }) == 123)
 
-    let grow = [1, 2, 3, 4]
+    let grow = list[i64] { 1, 2, 3, 4 }
     assert(for_push(grow) == 4)
     assert(grow.len == 7 && grow[6] == 103 && grow[4] == 101)
-    let live = ["ab", "cde"]
+    let live = list[str] { "ab", "cde" }
     assert(for_in_gc(live) == 5)
     assert(for_split("aa,bbb,c") == 6)
-    assert(for_slice_str(["ab", "cde", "f"]) == 5)
+    assert(for_slice_str(list[str] { "ab", "cde", "f" }) == 5)
 
     assert(index_ok() == 1)
     assert(method_bool() == 1)

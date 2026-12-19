@@ -13,7 +13,7 @@ fun expect_sorted(xs: list[i64]): void {
 }
 
 test "empty list stays empty" {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64] {}
     i64s(xs)
     assert(xs.len == 0)
     by[i64](xs, fun(a: i64, b: i64): bool { ret false })
@@ -21,14 +21,14 @@ test "empty list stays empty" {
 }
 
 test "single element is unchanged" {
-    let xs: list[i64] = [42]
+    let xs: list[i64] = list[i64] { 42 }
     i64s(xs)
     assert(xs.len == 1)
     assert(xs[0] == 42)
 }
 
 test "already sorted list is unchanged" {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64] {}
     for i in 0..64 {
         push(xs, i64(i))
     }
@@ -40,7 +40,7 @@ test "already sorted list is unchanged" {
 }
 
 test "reverse sorted list is reversed" {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64] {}
     for i in 0..64 {
         push(xs, 63 - i64(i))
     }
@@ -52,7 +52,7 @@ test "reverse sorted list is reversed" {
 }
 
 test "many duplicates keep every element" {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64] {}
     for i in 0..50 {
         push(xs, i64(i % 5))
     }
@@ -67,7 +67,7 @@ test "many duplicates keep every element" {
 }
 
 test "negative values sort below positives" {
-    let xs: list[i64] = [0, -1, 7, -9223372036854775807, 3, -5, 9223372036854775807, -3]
+    let xs: list[i64] = list[i64] { 0, -1, 7, -9223372036854775807, 3, -5, 9223372036854775807, -3 }
     i64s(xs)
     expect_sorted(xs)
     assert(xs[0] == -9223372036854775807)
@@ -81,7 +81,7 @@ test "negative values sort below positives" {
 test "a hundred element shuffle sorts exactly" {
     # A stride that is coprime with the modulus visits every residue once, so
     # the input is a permutation of 0..100 with no accidental order.
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64] {}
     for i in 0..101 {
         push(xs, (i64(i) * 37) % 101)
     }
@@ -94,7 +94,7 @@ test "a hundred element shuffle sorts exactly" {
 }
 
 test "comparator controls the order" {
-    let xs: list[i64] = [3, 1, 4, 1, 5, 9, 2, 6]
+    let xs: list[i64] = list[i64] { 3, 1, 4, 1, 5, 9, 2, 6 }
     by[i64](xs, fun(a: i64, b: i64): bool { ret a > b })
     assert(xs.len == 8)
     for i in 1..xs.len {
@@ -107,7 +107,7 @@ test "comparator controls the order" {
 test "comparator receives both arguments in heap order" {
     # Sorting by distance from zero proves the comparator is actually consulted,
     # not just ignored in favour of the natural order.
-    let xs: list[i64] = [-9, 4, -1, 8, 0, 3]
+    let xs: list[i64] = list[i64] { -9, 4, -1, 8, 0, 3 }
     by[i64](xs, fun(a: i64, b: i64): bool {
         let da = a
         if da < 0 {
@@ -139,16 +139,16 @@ fun less_record(a: SortRecord, b: SortRecord): bool {
 }
 
 test "generic empty and singleton" {
-    let empty: list[i64] = []
+    let empty: list[i64] = list[i64] {}
     by[i64](empty, less_int)
     assert(empty.len == 0)
-    let one: list[str] = ["only"]
+    let one: list[str] = list[str] { "only" }
     strs(one)
     assert(one.len == 1 && one[0] == "only")
 }
 
 test "generic integers reverse and duplicates" {
-    let xs: list[i64] = [5, 4, 4, 3, 2, 1, 1]
+    let xs: list[i64] = list[i64] { 5, 4, 4, 3, 2, 1, 1 }
     by[i64](xs, less_int)
     assert(xs.len == 7)
     assert(xs[0] == 1 && xs[1] == 1 && xs[2] == 2 && xs[3] == 3)
@@ -156,7 +156,7 @@ test "generic integers reverse and duplicates" {
 }
 
 test "strings in byte order" {
-    let xs: list[str] = ["z", "ab", "a", "", "ab"]
+    let xs: list[str] = list[str] { "z", "ab", "a", "", "ab" }
     strs(xs)
     assert(xs.len == 5)
     assert(xs[0] == "" && xs[1] == "a" && xs[2] == "ab")
@@ -164,7 +164,7 @@ test "strings in byte order" {
 }
 
 test "generic user records preserve values" {
-    let xs: list[SortRecord] = [SortRecord { key: 3, label: "c" }, SortRecord { key: 1, label: "a" }, SortRecord { key: 2, label: "b" }]
+    let xs: list[SortRecord] = list[SortRecord] { SortRecord { key: 3, label: "c" }, SortRecord { key: 1, label: "a" }, SortRecord { key: 2, label: "b" } }
     by[SortRecord](xs, less_record)
     assert(xs.len == 3)
     assert(xs[0].key == 1 && xs[0].label == "a")

@@ -86,7 +86,7 @@ fun main(): void {
         if client_fd < 0 { fail("client_socket", client_fd) }
         let connected = syscall(42, client_fd, addr.data, addr.len)
         if connected < 0 { fail("connect", connected) }
-        let payload: list[u8] = [u8(80), u8(73), u8(78), u8(71)]
+        let payload: list[u8] = list[u8] { u8(80), u8(73), u8(78), u8(71) }
         write_all(client_fd, payload)
         let reply: list[u8] = list_fill(4, u8(0))
         read_exact(client_fd, reply)

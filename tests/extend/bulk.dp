@@ -12,19 +12,19 @@ fun target(calls: list[i64], xs: list[i64]): list[i64] {
     ret xs
 }
 fun refs(): list[Item] {
-    let src: list[Item] = [Item { text: "x" + str(123) }, Item { text: "y" + str(456) }]
-    let dst: list[Item] = []
+    let src: list[Item] = list[Item] { Item { text: "x" + str(123) }, Item { text: "y" + str(456) } }
+    let dst: list[Item] = list[Item] {}
     extend(dst, view(src))
     ret dst
 }
 fun main(): void {
     for n in 0..34 {
-        let src: list[u8] = []
+        let src: list[u8] = list[u8] {}
         for i in 0..n + 3 { push(src, u8(i)) }
-        let dst: list[u8] = [255]
-        extend(dst, src[2..2+n])
-        assert(dst.len == n+1 && dst[0] == u8(255))
-        for i in 0..n { assert(dst[i+1] == u8(i+2)) }
+        let dst: list[u8] = list[u8] { 255 }
+        extend(dst, src[2..2 + n])
+        assert(dst.len == n + 1 && dst[0] == u8(255))
+        for i in 0..n { assert(dst[i + 1] == u8(i + 2)) }
     }
     let bytes_dst = bytes("abcdef")
     let sub = view(bytes_dst)[1..5]
@@ -34,30 +34,30 @@ fun main(): void {
     assert(str(view(bytes_dst)) == "abcdefbcdeabcdefbcde")
     extend(bytes_dst, view("!世界?")[1..7])
     assert(str(view(bytes_dst)) == "abcdefbcdeabcdefbcde世界")
-    let xs = [10,20,30]
+    let xs = list[i64] { 10, 20, 30 }
     let v = view(xs)
     let old = ptr(xs.data)
     for ptr(xs.data) == old { push(xs, 9) }
     xs[1] = 77
-    let dst: list[i64] = []
+    let dst: list[i64] = list[i64] {}
     append_all[i64](dst, v[1..3])
     assert(dst.len == 2 && dst[0] == 77 && dst[1] == 30)
     extend(dst, view(dst))
     assert(dst.len == 4 && dst[2] == 77 && dst[3] == 30)
-    let calls = [0,0]
-    extend(target(calls,dst), source(calls,dst))
+    let calls = list[i64] { 0, 0 }
+    extend(target(calls, dst), source(calls, dst))
     assert(calls[0] == 1 && calls[1] == 1)
     assert(dst.len == 7 && dst[4] == 30 && dst[5] == 77 && dst[6] == 30)
-    let bools = [true,false]
+    let bools = list[bool] { true, false }
     extend(bools, view(bools))
     assert(bools.len == 4 && bools[2] && !bools[3])
-    let floats: list[f64] = [1.25,2.5]
+    let floats: list[f64] = list[f64] { 1.25, 2.5 }
     extend(floats, floats[1..2])
     assert(floats.len == 3 && floats[2] == 2.5)
     let saved = refs()
     let churn = 0
     for i in 0..18000 {
-        let junk = list_fill(128,i)
+        let junk = list_fill(128, i)
         churn += junk[127]
     }
     assert(churn > 0 && saved[0].text == "x123" && saved[1].text == "y456")

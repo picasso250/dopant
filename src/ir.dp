@@ -5,6 +5,7 @@ enum IrExprKind {
     Call
     Closure
     Coalesce
+    ConstView
     Embed
     Empty
     EmptyList
@@ -154,16 +155,17 @@ type IrProgram {
     enums: AstEnumDef[]
     externs: AstExternDef[]
     closures: IrClosure[]
+    const_views: AstConstView[]
     tests: IrTest[]
 }
 fun ir_empty(): IrExpr {
     ret IrExpr {
         kind: IrExprKind.Empty, name: "", type_name: "", op: "", value: "",
-        args: [], field_inits: [], arms: [], kids: [], binding_id: 0, resolved_type: "void",
+        args: list[IrExpr] {}, field_inits: list[IrField] {}, arms: list[IrArm] {}, kids: list[IrExpr] {}, binding_id: 0, resolved_type: "void",
         file: "", line: 0, col: 0, end_col: 0,
     }
 }
-fun ir_block_empty(): IrBlock { ret IrBlock { present: 0, stmts: [] } }
+fun ir_block_empty(): IrBlock { ret IrBlock { present: 0, stmts: list[IrStmt] {} } }
 fun ir_kid(e: IrExpr, slot: i64): IrExpr {
     if slot >= e.kids.len { panic("IR missing operand: " + e.file + ":" + str(e.line)) }
     ret e.kids.data[slot]
@@ -184,6 +186,7 @@ fun ir_expr_kind(kind: ExprKind): IrExprKind {
         ExprKind.Call => IrExprKind.Call
         ExprKind.Closure => IrExprKind.Closure
         ExprKind.Coalesce => IrExprKind.Coalesce
+        ExprKind.ConstView => IrExprKind.ConstView
         ExprKind.Embed => IrExprKind.Embed
         ExprKind.Empty => IrExprKind.Empty
         ExprKind.EmptyList => IrExprKind.EmptyList
@@ -253,7 +256,7 @@ fun lower_required(ctx: IrLower, x: AstExpr): IrExpr {
 }
 fun lower_args(ctx: IrLower, xs: AstExpr[]): IrExpr[] {
     if xs.len == 0 { ret ctx.empty_exprs }
-    let out: list[IrExpr] = []
+    let out: list[IrExpr] = list[IrExpr] {}
     for x in xs { push(out, lower_required(ctx, x)) }
     ret out
 }
@@ -271,7 +274,7 @@ fun lower_arm(ctx: IrLower, a: AstMatchArm): IrArm {
 }
 fun lower_arms(ctx: IrLower, xs: AstMatchArm[]): IrArm[] {
     if xs.len == 0 { ret ctx.empty_arms }
-    let out: list[IrArm] = []
+    let out: list[IrArm] = list[IrArm] {}
     for a in xs { push(out, lower_arm(ctx, a)) }
     ret out
 }
@@ -288,17 +291,17 @@ fun lower_expr(ctx: IrLower, x: AstExpr): IrExpr {
     }
     match x.kind {
         ExprKind.Unary | ExprKind.OptSome | ExprKind.EnumTuple | ExprKind.RawPtrAddr => {
-            n.kids = [lower_required(ctx, expr_right(x))]
+            n.kids = list[IrExpr] { lower_required(ctx, expr_right(x)) }
         }
         ExprKind.Try => {
-            n.kids = [lower_required(ctx, expr_right(x))]
+            n.kids = list[IrExpr] { lower_required(ctx, expr_right(x)) }
             n.arms = lower_arms(ctx, x.arms)
         }
         ExprKind.Binary => {
-            n.kids = [lower_required(ctx, expr_left(x)), lower_required(ctx, expr_right(x))]
+            n.kids = list[IrExpr] { lower_required(ctx, expr_left(x)), lower_required(ctx, expr_right(x)) }
         }
         ExprKind.Coalesce => {
-            n.kids = [lower_required(ctx, expr_left(x))]
+            n.kids = list[IrExpr] { lower_required(ctx, expr_left(x)) }
             if x.arms.len == 1 { n.arms = lower_arms(ctx, x.arms) }
             else { push(n.kids, lower_required(ctx, expr_right(x))) }
         }
@@ -306,38 +309,38 @@ fun lower_expr(ctx: IrLower, x: AstExpr): IrExpr {
             if x.name.len == 0 { panic("IR unresolved call target") }
             n.args = lower_args(ctx, x.args)
         }
-        ExprKind.ErrorMethod => { n.kids = [lower_required(ctx, expr_object(x))] }
+        ExprKind.ErrorMethod => { n.kids = list[IrExpr] { lower_required(ctx, expr_object(x)) } }
         ExprKind.MethodCall => {
             n.name = x.type_name
             n.type_name = ""
-            n.args = [lower_required(ctx, expr_object(x))]
+            n.args = list[IrExpr] { lower_required(ctx, expr_object(x)) }
             for arg in x.args { push(n.args, lower_required(ctx, arg)) }
         }
         ExprKind.IndirectCall | ExprKind.MapMethod => {
-            n.kids = [lower_required(ctx, expr_object(x))]
+            n.kids = list[IrExpr] { lower_required(ctx, expr_object(x)) }
             n.args = lower_args(ctx, x.args)
         }
         ExprKind.ListLit | ExprKind.MapLit | ExprKind.FString => { n.args = lower_args(ctx, x.args) }
         ExprKind.StructLit | ExprKind.EnumStructLit => {
-            if x.field_inits.len > 0 { n.field_inits = [] }
+            if x.field_inits.len > 0 { n.field_inits = list[IrField] {} }
             for field in x.field_inits {
                 push(n.field_inits, IrField { name: field.name, value: lower_required(ctx, field.value),
                     file: field.file, line: field.line, col: field.col, end_col: field.end_col })
             }
         }
-        ExprKind.FieldAccess => { n.kids = [lower_required(ctx, expr_object(x))] }
+        ExprKind.FieldAccess => { n.kids = list[IrExpr] { lower_required(ctx, expr_object(x)) } }
         ExprKind.Subscript => {
-            n.kids = [lower_required(ctx, expr_base(x)), lower_required(ctx, expr_index(x))]
+            n.kids = list[IrExpr] { lower_required(ctx, expr_base(x)), lower_required(ctx, expr_index(x)) }
         }
         ExprKind.Slice => {
-            n.kids = [lower_required(ctx, expr_base(x)), lower_expr(ctx, expr_index(x)), lower_expr(ctx, expr_right(x))]
+            n.kids = list[IrExpr] { lower_required(ctx, expr_base(x)), lower_expr(ctx, expr_index(x)), lower_expr(ctx, expr_right(x)) }
         }
         ExprKind.Match | ExprKind.IfExpr => {
-            n.kids = [lower_required(ctx, expr_left(x))]
+            n.kids = list[IrExpr] { lower_required(ctx, expr_left(x)) }
             n.arms = lower_arms(ctx, x.arms)
         }
         ExprKind.LayoutQuery => { panic("unlowered layout query") }
-        ExprKind.Empty | ExprKind.Closure | ExprKind.Bool | ExprKind.Embed | ExprKind.EmptyList | ExprKind.EmptyMap | ExprKind.EnumUnit | ExprKind.Float | ExprKind.FnAddr | ExprKind.Literal | ExprKind.OptNone | ExprKind.String | ExprKind.Var => {}
+        ExprKind.Empty | ExprKind.Closure | ExprKind.Bool | ExprKind.ConstView | ExprKind.Embed | ExprKind.EmptyList | ExprKind.EmptyMap | ExprKind.EnumUnit | ExprKind.Float | ExprKind.FnAddr | ExprKind.Literal | ExprKind.OptNone | ExprKind.String | ExprKind.Var => {}
     }
     ret n
 }
@@ -386,7 +389,7 @@ fun lower_stmt(ctx: IrLower, x: AstStmt): IrStmt {
 }
 fun lower_block(ctx: IrLower, x: AstBlock): IrBlock {
     if x.present == 0 { ret ctx.empty_block }
-    let n = IrBlock { present: x.present, stmts: [] }
+    let n = IrBlock { present: x.present, stmts: list[IrStmt] {} }
     for s in x.stmts { push(n.stmts, lower_stmt(ctx, s)) }
     ret n
 }
@@ -396,7 +399,7 @@ fun ir_lower_new(): IrLower {
         empty_fields: empty.field_inits, empty_arms: empty.arms }
 }
 fun ir_program_new(): IrProgram {
-    ret IrProgram { funcs: [], structs: [], enums: [], externs: [], closures: [], tests: [] }
+    ret IrProgram { funcs: list[IrFunction] {}, structs: list[AstStructDef] {}, enums: list[AstEnumDef] {}, externs: list[AstExternDef] {}, closures: list[IrClosure] {}, const_views: list[AstConstView] {}, tests: list[IrTest] {} }
 }
 fun lower_function(ctx: IrLower, f: AstFunDef): IrFunction {
     ret IrFunction {

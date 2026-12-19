@@ -96,7 +96,7 @@ pub fun capture(exe: str, script: str): !str {
     let process_handle = get64(pi, 0)
     let thread_handle = get64(pi, 8)
     CloseHandle(thread_handle)
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let buffer = list_fill(4096, u8(0))
     let count_cell = list_fill(8, u8(0))
     let read_error = 0

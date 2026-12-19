@@ -15,7 +15,7 @@ fun encode(v: json.Value): str {
 }
 
 fun response(id: json.Value, result: json.Value): http.Response {
-    let object: map[str, json.Value] = {}
+    let object: map[str, json.Value] = map[str, json.Value] {}
     object["jsonrpc"] = json.Value.String("2.0")
     object["id"] = id
     object["result"] = result
@@ -23,10 +23,10 @@ fun response(id: json.Value, result: json.Value): http.Response {
 }
 
 fun rpc_error(id: json.Value, code: i64, message: str, status: i64): http.Response {
-    let error_obj: map[str, json.Value] = {}
+    let error_obj: map[str, json.Value] = map[str, json.Value] {}
     error_obj["code"] = json.int(code)
     error_obj["message"] = json.Value.String(message)
-    let object: map[str, json.Value] = {}
+    let object: map[str, json.Value] = map[str, json.Value] {}
     object["jsonrpc"] = json.Value.String("2.0")
     object["id"] = id
     object["error"] = json.Value.Object(error_obj)
@@ -34,14 +34,14 @@ fun rpc_error(id: json.Value, code: i64, message: str, status: i64): http.Respon
 }
 
 fun protocol_error(id: json.Value, requested: str): http.Response {
-    let data: map[str, json.Value] = {}
+    let data: map[str, json.Value] = map[str, json.Value] {}
     data["requested"] = json.Value.String(requested)
-    data["supported"] = json.Value.Array([json.Value.String("2026-07-28"), json.Value.String("2025-11-25")])
-    let error_obj: map[str, json.Value] = {}
+    data["supported"] = json.Value.Array(list[json.Value] { json.Value.String("2026-07-28"), json.Value.String("2025-11-25") })
+    let error_obj: map[str, json.Value] = map[str, json.Value] {}
     error_obj["code"] = json.int(-32022)
     error_obj["message"] = json.Value.String("Unsupported protocol version")
     error_obj["data"] = json.Value.Object(data)
-    let object: map[str, json.Value] = {}
+    let object: map[str, json.Value] = map[str, json.Value] {}
     object["jsonrpc"] = json.Value.String("2.0")
     object["id"] = id
     object["error"] = json.Value.Object(error_obj)
@@ -49,27 +49,27 @@ fun protocol_error(id: json.Value, requested: str): http.Response {
 }
 
 fun server_identity(): json.Value {
-    let fields: map[str, json.Value] = {}
+    let fields: map[str, json.Value] = map[str, json.Value] {}
     fields["name"] = json.Value.String("qi-mcp-probe")
     fields["version"] = json.Value.String("0.1.0")
     ret json.Value.Object(fields)
 }
 
 fun capabilities(): json.Value {
-    let fields: map[str, json.Value] = {}
-    fields["tools"] = json.Value.Object({})
+    let fields: map[str, json.Value] = map[str, json.Value] {}
+    fields["tools"] = json.Value.Object(map[str, json.Value] {})
     ret json.Value.Object(fields)
 }
 
 fun with_identity(result: map[str, json.Value]): json.Value {
-    let meta: map[str, json.Value] = {}
+    let meta: map[str, json.Value] = map[str, json.Value] {}
     meta["io.modelcontextprotocol/serverInfo"] = server_identity()
     result["_meta"] = json.Value.Object(meta)
     ret json.Value.Object(result)
 }
 
 fun initialize(id: json.Value): http.Response {
-    let fields: map[str, json.Value] = {}
+    let fields: map[str, json.Value] = map[str, json.Value] {}
     fields["protocolVersion"] = json.Value.String("2025-11-25")
     fields["capabilities"] = capabilities()
     fields["serverInfo"] = server_identity()
@@ -77,15 +77,15 @@ fun initialize(id: json.Value): http.Response {
 }
 
 fun discover(id: json.Value): http.Response {
-    let fields: map[str, json.Value] = {}
-    fields["supportedVersions"] = json.Value.Array([json.Value.String("2026-07-28"), json.Value.String("2025-11-25")])
+    let fields: map[str, json.Value] = map[str, json.Value] {}
+    fields["supportedVersions"] = json.Value.Array(list[json.Value] { json.Value.String("2026-07-28"), json.Value.String("2025-11-25") })
     fields["capabilities"] = capabilities()
     ret response(id, with_identity(fields))
 }
 
 fun tools_list(id: json.Value, modern: bool): http.Response {
-    let fields: map[str, json.Value] = {}
-    fields["tools"] = json.Value.Array([])
+    let fields: map[str, json.Value] = map[str, json.Value] {}
+    fields["tools"] = json.Value.Array(list[json.Value] {})
     if modern { ret response(id, with_identity(fields)) }
     ret response(id, json.Value.Object(fields))
 }

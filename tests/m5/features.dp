@@ -100,7 +100,7 @@ fun run_features(): void {
     }
 
     let b = Box { n: 0, text: "a" }
-    let xs = [12, 13]
+    let xs = list[i64] { 12, 13 }
     xs[next(b)] -= u8(5)
     b.n += xs[0]
     b.n -= 1
@@ -110,45 +110,36 @@ fun run_features(): void {
     assert(xs[0] == 7 && b.n == 7 && b.text == "aab")
     object_once(b).text += "!"
     assert(b.n == 8 && b.text == "aab!")
-    let words = ["a", "b", "c", "d"]
+    let words = list[str] { "a", "b", "c", "d" }
     words[next(b)] += grow(words)
     assert(b.n == 9 && words[0] == "a!" && words[4] == "grow")
-    let bs: list[u8] = [
-        0, 255,
-        if true { 128 } else { 1 },
-    ]
+    let bs: list[u8] = list[u8] { 0, 255, if true { 128 } else { 1 } }
     assert(bs[0] == 0 && bs[1] == 255 && bs[2] == 128)
-    let opts: list[option[i64]] = [none, some(42)]
+    let opts: list[option[i64]] = list[option[i64]] { none, some(42) }
     assert(opts[1] == some(42) && opts[0] == none)
-    let rs: list[Outcome] = [Outcome.Good(1), Outcome.Bad("e")]
+    let rs: list[Outcome] = list[Outcome] { Outcome.Good(1), Outcome.Bad("e") }
     assert(rs[0] == Outcome.Good(1) && rs[1] == Outcome.Bad("e"))
-    let dict: map[str, list[i64]] = {
-        "a": [],
-        "b": [1, 2, 3],
-        "a": [4],
-    }
+    let dict: map[str, list[i64]] = map[str, list[i64]] { "a": list[i64] {}, "b": list[i64] { 1, 2, 3 }, "a": list[i64] { 4 } }
     let a = match dict["a"] { some(v) => v, none => { exit(1) } }
     assert(dict.len == 2 && a[0] == 4)
     let flags = match true {
-        true => {
-            true: "yes", false: "no",
-        }
-        false => { false: "other" }
+        true => map[bool, str] { true: "yes", false: "no" }
+        false => map[bool, str] { false: "other" }
     }
     assert(flags[true] == some("yes"))
     let computed = match true {
-        true => { [5, 6][1]: 8, (1 + 2): 9 }
-        false => { 7: 0 }
+        true => map[i64, i64] { list[i64] { 5, 6 }[1]: 8, (1 + 2): 9 }
+        false => map[i64, i64] { 7: 0 }
     }
     assert(computed[6] == some(8) && computed[3] == some(9))
-    let m: map[u8, u8] = if false { {} } else { { 255: 254 } }
+    let m: map[u8, u8] = if false { map[u8, u8] {} } else { map[u8, u8] { 255: 254 } }
     assert(m[255] == some(u8(254)))
     let maybe: option[i64] = if true { none } else { some(42) }
-    let empty: list[str] = if true { [] } else { ["x"] }
+    let empty: list[str] = if true { list[str] {} } else { list[str] { "x" } }
     assert(maybe == none && empty.len == 0)
 
-    let fs = [fun(): str { ret "list" }]
-    let fm = { 1: fun(): str { ret "map" } }
+    let fs = list[fun(): str] { fun(): str { ret "list" } }
+    let fm = map[i64, fun(): str] { 1: fun(): str { ret "map" } }
     let fn = if true { fun(): str { ret "if" } } else { fs[0] }
     let from_map = match fm[1] { some(f) => f, none => { exit(1) } }
     assert(fs[0]() + from_map() + fn() == "listmapif")
@@ -162,17 +153,17 @@ fun run_features(): void {
     }
     assert(iife_ran == 1)
 
-    let live = [str(42), churn("list")]
-    let u8s: list[u8] = [if false { ret } else { 255 }, 0]
+    let live = list[str] { str(42), churn("list") }
+    let u8s: list[u8] = list[u8] { if false { ret } else { 255 }, 0 }
     assert(u8s[0] == 255 && u8s[1] == 0)
-    let roots = { str(41): live, str(42): [churn("map")] }
+    let roots = map[str, list[str]] { str(41): live, str(42): list[str] { churn("map") } }
     let saved = match roots["41"] { some(v) => v, none => { exit(1) } }
     assert(saved[0] == "42" && saved[1] == "list!")
     assert(parse_i64("0") == some(0) && parse_i64("-0000") == some(0))
     assert(parse_i64("42") == some(42) && parse_i64("-42") == some(-42))
     assert(parse_i64("9223372036854775807") == some(9223372036854775807))
     assert(parse_i64("-9223372036854775808") == some(-9223372036854775807 - 1))
-    let invalid = ["9223372036854775808", "-9223372036854775809", "99999999999999999999999", "", "-", " 1", "12a", "+1", "1 "]
+    let invalid = list[str] { "9223372036854775808", "-9223372036854775809", "99999999999999999999999", "", "-", " 1", "12a", "+1", "1 " }
     i = 0
     for i < invalid.len {
         assert(parse_i64(invalid[i]) == none)

@@ -91,7 +91,7 @@ pub fun capture_command_line(executable: str, command_line: str, max_bytes: i64,
     let process = capture_get_u64(info, 0)
     let thread = capture_get_u64(info, 8)
     CloseHandle(thread)
-    let stdout: list[u8] = []
+    let stdout: list[u8] = list[u8] {}
     let buffer = list_fill(4096, u8(0))
     let count_buf = list_fill(8, u8(0))
     let start = GetTickCount64()

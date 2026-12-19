@@ -85,8 +85,8 @@ fun header_name(h: view[u8], gnu: bool): !str {
 pub fun unpack(data: view[u8], max_output: i64, max_entries: i64): !list[Entry] {
     if max_output < 0 || max_entries < 0 { err Error.InvalidLimit }
     if data.len < 1024 || data.len % 512 != 0 { err Error.InvalidArchive }
-    let entries: list[Entry] = []
-    let seen: map[str, bool] = {}
+    let entries: list[Entry] = list[Entry] {}
+    let seen: map[str, bool] = map[str, bool] {}
     let pos = 0
     let total = 0
     for data.len - pos >= 512 {
@@ -117,7 +117,7 @@ pub fun unpack(data: view[u8], max_output: i64, max_entries: i64): !list[Entry] 
         let span = padded(n)
         if span > data.len - pos { err Error.InvalidArchive }
         if !zeros(data[pos + n..pos + span]) { err Error.InvalidArchive }
-        let payload: list[u8] = []
+        let payload: list[u8] = list[u8] {}
         extend(payload, data[pos..pos + n])
         push(entries, Entry { name: name, data: payload })
         seen[name] = true
@@ -178,8 +178,8 @@ fun header(e: Entry, parts: NameParts): list[u8] {
 }
 # Deterministic POSIX ustar, ordinary files and directories, input order.
 pub fun pack(entries: view[Entry]): !list[u8] {
-    let seen: map[str, bool] = {}
-    let out: list[u8] = []
+    let seen: map[str, bool] = map[str, bool] {}
+    let out: list[u8] = list[u8] {}
     for e in entries {
         if !names.valid_name(e.name) { err Error.InvalidName }
         if seen.has(e.name) { err Error.DuplicateName }

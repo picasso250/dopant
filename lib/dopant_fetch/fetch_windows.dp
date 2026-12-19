@@ -35,11 +35,11 @@ fun git_quote_windows(arg: str): str {
     ret result + "\""
 }
 fun git_to_utf16(s: str): list[u8] {
-    if s.len == 0 { ret [] }
+    if s.len == 0 { ret list[u8] {} }
     let needed = MultiByteToWideChar(65001, 8, s.data, s.len, 0, 0)
-    if needed <= 0 { ret [] }
+    if needed <= 0 { ret list[u8] {} }
     let wide = list_fill((needed + 1) * 2, u8(0))
-    if MultiByteToWideChar(65001, 8, s.data, s.len, wide.data, needed) != needed { ret [] }
+    if MultiByteToWideChar(65001, 8, s.data, s.len, wide.data, needed) != needed { ret list[u8] {} }
     ret wide
 }
 fun git_handle_value(data: list[u8], offset: i64): i64 {
@@ -50,12 +50,12 @@ fun git_handle_value(data: list[u8], offset: i64): i64 {
 fun git_env_save(name: list[u8]): list[u8] {
     let needed = GetEnvironmentVariableW(name.data, 0, 0)
     if needed == 0 {
-        if GetLastError() == 203 { ret [] } # ERROR_ENVVAR_NOT_FOUND
-        ret [u8(0), u8(0)]
+        if GetLastError() == 203 { ret list[u8] {} } # ERROR_ENVVAR_NOT_FOUND
+        ret list[u8] { u8(0), u8(0) }
     }
     let buf = list_fill(needed * 2, u8(0))
     let got = GetEnvironmentVariableW(name.data, buf.data, needed)
-    if got == 0 { ret [u8(0), u8(0)] }
+    if got == 0 { ret list[u8] { u8(0), u8(0) } }
     ret buf
 }
 fun git_env_restore(name: list[u8], saved: list[u8]): void {
@@ -78,7 +78,7 @@ fun git_native(arguments: list[str], offline: i64): i64 {
         let k_lazy = git_to_utf16("GIT_NO_LAZY_FETCH")
         let v_one = git_to_utf16("1")
         let k_proto = git_to_utf16("GIT_ALLOW_PROTOCOL")
-        let v_empty: list[u8] = [u8(0), u8(0)]
+        let v_empty: list[u8] = list[u8] { u8(0), u8(0) }
         let saved_lazy = git_env_save(k_lazy)
         let saved_proto = git_env_save(k_proto)
         let ok1 = SetEnvironmentVariableW(k_lazy.data, v_one.data)
@@ -117,9 +117,9 @@ fun git_read_u32(data: list[u8], offset: i64): i64 {
 }
 
 fun git_path_utf16(path: str): list[u8] {
-    if path.len == 0 { ret [] }
+    if path.len == 0 { ret list[u8] {} }
     for i in 0..path.len {
-        if path.data[i] == u8(0) { ret [] }
+        if path.data[i] == u8(0) { ret list[u8] {} }
     }
     ret git_to_utf16(path)
 }

@@ -11,9 +11,9 @@ SOURCE = """
 type Box {
     data: i64
 }
-fun boxes(): Box[] { ret [Box { data: 42 }] }
+fun boxes(): Box[] { ret list[Box]{ Box { data: 42 } } }
 fun literal_index(): i64 {
-    let x = [Box { data: 42 }][0]
+    let x = list[Box]{ Box { data: 42 } }[0]
     ret x.data
 }
 fun call_index(): i64 {
@@ -49,7 +49,7 @@ fun length_with_effect(xs: u8[]): i64 {
     ret 2
 }
 fun slice_with_effect(): str {
-    let xs: u8[] = [65, 66, 67]
+    let xs: u8[] = list[u8]{ 65, 66, 67 }
     ret __str_new(xs.data + 0, length_with_effect(xs))
 }
 fun exact_literal(): i64 {

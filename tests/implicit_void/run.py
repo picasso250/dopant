@@ -39,7 +39,7 @@ fun main() {
     let b = Box { n: 0 }
     tick(b)
     b.bump()
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64]{}
     append[i64](xs, 3)
     let f: fun(i64): void = fun(x: i64) { assert(x == 3) }
     f(b.n)

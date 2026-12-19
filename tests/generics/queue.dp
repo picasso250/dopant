@@ -3,7 +3,7 @@ type Queue[T] {
     head: i64
 }
 fun make_queue[T](): Queue[T] {
-    ret Queue[T] { items: [], head: 0 }
+    ret Queue[T] { items: list[T] {}, head: 0 }
 }
 fun enqueue[T](q: Queue[T], value: T): void {
     push(q.items, value)

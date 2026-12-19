@@ -71,7 +71,7 @@ fun asm_find(s: str, ch: i64): i64 {
     ret 0 - 1
 }
 fun asm_remove_spaces(s: str): str {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let i = 0
     for i < s.len {
         if s.data[i] != 32 && s.data[i] != 9 {
@@ -331,9 +331,9 @@ fun asm_image_new(source_size: i64): ExeImage {
     ret ExeImage {
         text: text_buffer,
         data: data_buffer,
-        symbols: [],
+        symbols: list[AsmSymbol] {},
         symbol_buckets: list_fill(16384, 0),
-        relocs: [],
+        relocs: list[AsmReloc] {},
         entry_offset: 0,
         section: 0,
         scope: "",
@@ -1337,6 +1337,9 @@ fun asm_emit_data_value(image: ExeImage, width: i64, raw: str): i64 {
         if width == 1 {
             asm_byte(image, value)
         }
+        else if width == 2 {
+            asm_u16(image, value)
+        }
         else if width == 4 {
             asm_u32(image, value)
         }
@@ -1386,7 +1389,10 @@ fun asm_parse_data(image: ExeImage, line: str): i64 {
         let directive = asm_slice(rest, 0, q)
         let value = asm_trim(asm_slice(rest, q + 1, rest.len))
         let width = 1
-        if directive == "dd" {
+        if directive == "dw" {
+            width = 2
+        }
+        else if directive == "dd" {
             width = 4
         }
         else if directive == "dq" {
@@ -1405,6 +1411,9 @@ fun asm_parse_data(image: ExeImage, line: str): i64 {
     let width = 0
     if name == "db" {
         width = 1
+    }
+    else if name == "dw" {
+        width = 2
     }
     else if name == "dd" {
         width = 4
@@ -1515,7 +1524,7 @@ type AsmProgram {
     parse_state: ExeImage
 }
 fun asm_program_new(): AsmProgram {
-    ret AsmProgram { items: [], parse_state: asm_image_new(0) }
+    ret AsmProgram { items: list[AsmItem] {}, parse_state: asm_image_new(0) }
 }
 fun asm_program_line(program: AsmProgram, raw: str): i64 {
     let semi = asm_find(raw, 59)

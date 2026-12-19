@@ -27,7 +27,7 @@ fun main(): void {
             data[j] = u8((i * 29 + j) % 251)
         }
         # Deliberately exercise a nonzero slice offset on both OS targets.
-        let prefixed: list[u8] = [u8(7), u8(8), u8(9)]
+        let prefixed: list[u8] = list[u8] { u8(7), u8(8), u8(9) }
         extend(prefixed, data)
         match socket.write_all(prefixed[3..]) {
             ok(_) => {}

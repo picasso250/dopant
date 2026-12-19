@@ -21,11 +21,11 @@ fun main(): void {
     let by = Box[str] { value: "Qi" }
     assert(bx.value == 13, "box i64")
     assert(by.value == "Qi", "box str")
-    let values: list[i64] = [3, 4]
+    let values: list[i64] = list[i64] { 3, 4 }
     assert(first[i64](values) == 3, "list T")
     swap[i64](values, 0, 1)
     assert(values[0] == 4 && values[1] == 3, "swap list i64")
-    let words: list[str] = ["a", "b"]
+    let words: list[str] = list[str] { "a", "b" }
     swap[str](words, 0, 1)
     assert(words[0] == "b" && words[1] == "a", "swap list str")
     println("QI_GENERIC_SIMPLE_OK")

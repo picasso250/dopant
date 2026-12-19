@@ -9,13 +9,13 @@ fun main(): void {
     let data = fs.read_all(args[1]) ?? panic("read failed")
     let n = parse_i64(args[2]) ?? panic("count not integer")
     let start = time.now_ms() ?? panic("clock failed")
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     for i in 0..n {
         out = sha256.digest(view(data))
     }
     let elapsed = (time.now_ms() ?? panic("clock failed")) - start
     let digits = "0123456789abcdef"
-    let s: list[u8] = []
+    let s: list[u8] = list[u8] {}
     for b in out {
         push(s, digits[i64(b) >> 4])
         push(s, digits[i64(b) & 15])

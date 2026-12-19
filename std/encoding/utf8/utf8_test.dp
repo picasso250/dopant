@@ -43,22 +43,22 @@ fun encode_failure(value: i64): Error {
 
 test "encode matches Python at every width boundary" {
     # value, Python UTF-8 bytes
-    assert((encode(0) ?? panic("U+0000")) == raw([u8(0)]))
-    assert((encode(127) ?? panic("U+007F")) == raw([u8(127)]))
-    assert((encode(128) ?? panic("U+0080")) == raw([u8(194), u8(128)]))
-    assert((encode(2047) ?? panic("U+07FF")) == raw([u8(223), u8(191)]))
-    assert((encode(2048) ?? panic("U+0800")) == raw([u8(224), u8(160), u8(128)]))
-    assert((encode(55295) ?? panic("U+D7FF")) == raw([u8(237), u8(159), u8(191)]))
-    assert((encode(57344) ?? panic("U+E000")) == raw([u8(238), u8(128), u8(128)]))
-    assert((encode(65279) ?? panic("U+FEFF")) == raw([u8(239), u8(187), u8(191)]))
-    assert((encode(65533) ?? panic("U+FFFD")) == raw([u8(239), u8(191), u8(189)]))
-    assert((encode(65535) ?? panic("U+FFFF")) == raw([u8(239), u8(191), u8(191)]))
-    assert((encode(65536) ?? panic("U+10000")) == raw([u8(240), u8(144), u8(128), u8(128)]))
-    assert((encode(1114111) ?? panic("U+10FFFF")) == raw([u8(244), u8(143), u8(191), u8(191)]))
+    assert((encode(0) ?? panic("U+0000")) == raw(list[u8] { u8(0) }))
+    assert((encode(127) ?? panic("U+007F")) == raw(list[u8] { u8(127) }))
+    assert((encode(128) ?? panic("U+0080")) == raw(list[u8] { u8(194), u8(128) }))
+    assert((encode(2047) ?? panic("U+07FF")) == raw(list[u8] { u8(223), u8(191) }))
+    assert((encode(2048) ?? panic("U+0800")) == raw(list[u8] { u8(224), u8(160), u8(128) }))
+    assert((encode(55295) ?? panic("U+D7FF")) == raw(list[u8] { u8(237), u8(159), u8(191) }))
+    assert((encode(57344) ?? panic("U+E000")) == raw(list[u8] { u8(238), u8(128), u8(128) }))
+    assert((encode(65279) ?? panic("U+FEFF")) == raw(list[u8] { u8(239), u8(187), u8(191) }))
+    assert((encode(65533) ?? panic("U+FFFD")) == raw(list[u8] { u8(239), u8(191), u8(189) }))
+    assert((encode(65535) ?? panic("U+FFFF")) == raw(list[u8] { u8(239), u8(191), u8(191) }))
+    assert((encode(65536) ?? panic("U+10000")) == raw(list[u8] { u8(240), u8(144), u8(128), u8(128) }))
+    assert((encode(1114111) ?? panic("U+10FFFF")) == raw(list[u8] { u8(244), u8(143), u8(191), u8(191) }))
 }
 
 test "encode rejects values outside the Unicode scalar range" {
-    for bad in [-1, 55296, 56319, 1114112, 99999999] {
+    for bad in list[i64] { -1, 55296, 56319, 1114112, 99999999 } {
         let e = encode_failure(bad)
         match e {
             Error.InvalidValue { value } => assert(value == bad)
@@ -70,7 +70,7 @@ test "encode rejects values outside the Unicode scalar range" {
 
 test "decode reads exactly one rune at the requested byte offset" {
     # "a" + U+00E9 + "b" + U+1F600 + "c" = 1 + 2 + 1 + 4 + 1 bytes.
-    let text = raw([u8(97), u8(195), u8(169), u8(98), u8(240), u8(159), u8(152), u8(128), u8(99)])
+    let text = raw(list[u8] { u8(97), u8(195), u8(169), u8(98), u8(240), u8(159), u8(152), u8(128), u8(99) })
     assert(text.len == 9)
     let r0 = rune(text, 0)
     assert(r0.value == 97 && r0.width == 1)
@@ -88,14 +88,14 @@ test "decode reads exactly one rune at the requested byte offset" {
     for i in 0..1000 {
         long += "a"
     }
-    long += raw([u8(240), u8(159), u8(152), u8(128)])
+    long += raw(list[u8] { u8(240), u8(159), u8(152), u8(128) })
     assert(long.len == 1004)
     let last = rune(long, 1000)
     assert(last.value == 128512 && last.width == 4)
 }
 
 test "decode round-trips boundary scalars including NUL and BOM" {
-    for value in [0, 127, 128, 2047, 2048, 55295, 57344, 65279, 65533, 65535, 65536, 1114111] {
+    for value in list[i64] { 0, 127, 128, 2047, 2048, 55295, 57344, 65279, 65533, 65535, 65536, 1114111 } {
         let bytes = encode(value) ?? panic("encode")
         let r = rune(bytes, 0)
         assert(r.value == value)
@@ -104,36 +104,29 @@ test "decode round-trips boundary scalars including NUL and BOM" {
         assert((count(bytes) ?? panic("count")) == 1)
     }
     # Decoding a continuation byte in the middle of a valid sequence is an error.
-    assert(failure(raw([u8(195), u8(169)]), 1).offset() == 1)
+    assert(failure(raw(list[u8] { u8(195), u8(169) }), 1).offset() == 1)
 }
 
 test "valid accepts ordinary scalars and rejects malformed bytes" {
     assert(valid(""))
     assert(valid("hello"))
-    assert(valid(raw([u8(0), u8(239), u8(187), u8(191), u8(239), u8(191), u8(189)])))
-    assert(valid(raw([u8(244), u8(143), u8(191), u8(191)])))
+    assert(valid(raw(list[u8] { u8(0), u8(239), u8(187), u8(191), u8(239), u8(191), u8(189) })))
+    assert(valid(raw(list[u8] { u8(244), u8(143), u8(191), u8(191) })))
 
-    for bad in [
-        [u8(128)], [u8(191)], [u8(192), u8(128)], [u8(193), u8(191)],
-        [u8(224), u8(128), u8(128)], [u8(240), u8(128), u8(128), u8(128)],
-        [u8(237), u8(160), u8(128)], [u8(244), u8(144), u8(128), u8(128)],
-        [u8(245), u8(128), u8(128), u8(128)], [u8(255)],
-        [u8(194)], [u8(226), u8(130)], [u8(240), u8(159), u8(146)],
-        [u8(226), u8(40), u8(161)], [u8(97), u8(195), u8(32)]
-    ] {
+    for bad in list[list[u8]] { list[u8] { u8(128) }, list[u8] { u8(191) }, list[u8] { u8(192), u8(128) }, list[u8] { u8(193), u8(191) }, list[u8] { u8(224), u8(128), u8(128) }, list[u8] { u8(240), u8(128), u8(128), u8(128) }, list[u8] { u8(237), u8(160), u8(128) }, list[u8] { u8(244), u8(144), u8(128), u8(128) }, list[u8] { u8(245), u8(128), u8(128), u8(128) }, list[u8] { u8(255) }, list[u8] { u8(194) }, list[u8] { u8(226), u8(130) }, list[u8] { u8(240), u8(159), u8(146) }, list[u8] { u8(226), u8(40), u8(161) }, list[u8] { u8(97), u8(195), u8(32) } } {
         assert(!valid(raw(bad)))
     }
 }
 
 test "decode reports the right error variant and byte offset" {
-    assert(failure(raw([u8(97)]), -1).offset() == -1)
-    assert(failure(raw([u8(97)]), 1).offset() == 1)
-    match failure(raw([u8(97)]), 1) {
+    assert(failure(raw(list[u8] { u8(97) }), -1).offset() == -1)
+    assert(failure(raw(list[u8] { u8(97) }), 1).offset() == 1)
+    match failure(raw(list[u8] { u8(97) }), 1) {
         Error.OutOfBounds { offset } => assert(offset == 1)
         _ => panic("wrong variant for out-of-bounds offset")
     }
 
-    for short in [[u8(194)], [u8(226), u8(130)], [u8(240), u8(159), u8(146)]] {
+    for short in list[list[u8]] { list[u8] { u8(194) }, list[u8] { u8(226), u8(130) }, list[u8] { u8(240), u8(159), u8(146) } } {
         let e = failure(raw(short), 0)
         match e {
             Error.Truncated { offset } => assert(offset == 0)
@@ -142,23 +135,20 @@ test "decode reports the right error variant and byte offset" {
         assert(e.offset() == 0)
     }
 
-    match failure(raw([u8(226), u8(40), u8(161)]), 0) {
+    match failure(raw(list[u8] { u8(226), u8(40), u8(161) }), 0) {
         Error.InvalidContinuation { offset } => assert(offset == 1)
         _ => panic("wrong variant for continuation")
     }
-    match failure(raw([u8(240), u8(159), u8(65), u8(128)]), 0) {
+    match failure(raw(list[u8] { u8(240), u8(159), u8(65), u8(128) }), 0) {
         Error.InvalidContinuation { offset } => assert(offset == 2)
         _ => panic("wrong variant for third continuation")
     }
-    match failure(raw([u8(128)]), 0) {
+    match failure(raw(list[u8] { u8(128) }), 0) {
         Error.InvalidContinuation { offset } => assert(offset == 0)
         _ => panic("wrong variant for stray continuation")
     }
 
-    for overlong in [
-        [u8(192), u8(128)], [u8(193), u8(191)],
-        [u8(224), u8(128), u8(128)], [u8(240), u8(128), u8(128), u8(128)]
-    ] {
+    for overlong in list[list[u8]] { list[u8] { u8(192), u8(128) }, list[u8] { u8(193), u8(191) }, list[u8] { u8(224), u8(128), u8(128) }, list[u8] { u8(240), u8(128), u8(128), u8(128) } } {
         let e = failure(raw(overlong), 0)
         match e {
             Error.Overlong { offset } => assert(offset == 0)
@@ -166,7 +156,7 @@ test "decode reports the right error variant and byte offset" {
         }
     }
 
-    for surrogate in [[u8(237), u8(160), u8(128)], [u8(237), u8(191), u8(191)]] {
+    for surrogate in list[list[u8]] { list[u8] { u8(237), u8(160), u8(128) }, list[u8] { u8(237), u8(191), u8(191) } } {
         let e = failure(raw(surrogate), 0)
         match e {
             Error.Surrogate { offset } => assert(offset == 0)
@@ -174,7 +164,7 @@ test "decode reports the right error variant and byte offset" {
         }
     }
 
-    for beyond in [[u8(244), u8(144), u8(128), u8(128)], [u8(245), u8(128), u8(128), u8(128)], [u8(255)]] {
+    for beyond in list[list[u8]] { list[u8] { u8(244), u8(144), u8(128), u8(128) }, list[u8] { u8(245), u8(128), u8(128), u8(128) }, list[u8] { u8(255) } } {
         let e = failure(raw(beyond), 0)
         match e {
             Error.OutOfRange { offset } => assert(offset == 0)
@@ -187,15 +177,12 @@ test "count is a scalar count and stops at the first bad byte" {
     assert((count("") ?? panic("empty")) == 0)
     assert((count("hello") ?? panic("ascii")) == 5)
     # U+0065 U+0301 is one grapheme but two scalars.
-    assert((count(raw([u8(101), u8(204), u8(129)])) ?? panic("combining")) == 2)
+    assert((count(raw(list[u8] { u8(101), u8(204), u8(129) })) ?? panic("combining")) == 2)
     # 1 + 2 + 3 + 4 + 1 bytes, five scalars including NUL.
-    let mixed = raw([
-        u8(97), u8(194), u8(128), u8(224), u8(160), u8(128),
-        u8(240), u8(144), u8(128), u8(128), u8(0)
-    ])
+    let mixed = raw(list[u8] { u8(97), u8(194), u8(128), u8(224), u8(160), u8(128), u8(240), u8(144), u8(128), u8(128), u8(0) })
     assert((count(mixed) ?? panic("mixed")) == 5)
 
-    let bad = count_failure(raw([u8(97), u8(98), u8(226), u8(40), u8(161)]))
+    let bad = count_failure(raw(list[u8] { u8(97), u8(98), u8(226), u8(40), u8(161) }))
     match bad {
         Error.InvalidContinuation { offset } => assert(offset == 3)
         _ => panic("wrong variant for count")
@@ -204,17 +191,17 @@ test "count is a scalar count and stops at the first bad byte" {
 }
 
 test "error text is stable and carries the byte offset" {
-    assert(str(failure(raw([u8(97)]), 2)) == "UTF-8 offset out of bounds: 2")
-    assert(str(failure(raw([u8(194)]), 0)) == "truncated UTF-8 sequence at byte 0")
-    assert(str(failure(raw([u8(226), u8(40), u8(161)]), 0)) == "invalid UTF-8 continuation byte at byte 1")
-    assert(str(failure(raw([u8(192), u8(128)]), 0)) == "overlong UTF-8 encoding at byte 0")
-    assert(str(failure(raw([u8(237), u8(160), u8(128)]), 0)) == "UTF-8 surrogate code point at byte 0")
-    assert(str(failure(raw([u8(244), u8(144), u8(128), u8(128)]), 0)) == "UTF-8 value beyond U+10FFFF at byte 0")
+    assert(str(failure(raw(list[u8] { u8(97) }), 2)) == "UTF-8 offset out of bounds: 2")
+    assert(str(failure(raw(list[u8] { u8(194) }), 0)) == "truncated UTF-8 sequence at byte 0")
+    assert(str(failure(raw(list[u8] { u8(226), u8(40), u8(161) }), 0)) == "invalid UTF-8 continuation byte at byte 1")
+    assert(str(failure(raw(list[u8] { u8(192), u8(128) }), 0)) == "overlong UTF-8 encoding at byte 0")
+    assert(str(failure(raw(list[u8] { u8(237), u8(160), u8(128) }), 0)) == "UTF-8 surrogate code point at byte 0")
+    assert(str(failure(raw(list[u8] { u8(244), u8(144), u8(128), u8(128) }), 0)) == "UTF-8 value beyond U+10FFFF at byte 0")
     assert(str(encode_failure(55296)) == "invalid Unicode scalar value: 55296")
 }
 
 test "invalid offsets preserve full i64 values and width is zero" {
-    for offset in [-9223372036854775808, -1, 1, 9223372036854775807] {
+    for offset in list[i64] { -9223372036854775808, -1, 1, 9223372036854775807 } {
         match failure("A", offset) {
             Error.OutOfBounds { offset: actual } => assert(actual == offset)
             _ => panic("wrong error")
@@ -224,7 +211,7 @@ test "invalid offsets preserve full i64 values and width is zero" {
 }
 
 test "continuation errors preserve absolute byte offsets" {
-    let text = raw([u8(65), u8(66), u8(240), u8(159), u8(128), u8(65)])
+    let text = raw(list[u8] { u8(65), u8(66), u8(240), u8(159), u8(128), u8(65) })
     match failure(text, 2) {
         Error.InvalidContinuation { offset } => assert(offset == 5)
         _ => panic("wrong error")
@@ -232,7 +219,7 @@ test "continuation errors preserve absolute byte offsets" {
     assert(count_failure(text).offset() == 5)
     assert(sequence_width(text, 2) == 0)
     # Existing error precedence: insufficient bytes win over bad continuation.
-    let short = raw([u8(65), u8(240), u8(65)])
+    let short = raw(list[u8] { u8(65), u8(240), u8(65) })
     match failure(short, 1) {
         Error.Truncated { offset } => assert(offset == 1)
         _ => panic("wrong error")

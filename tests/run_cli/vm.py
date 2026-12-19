@@ -46,7 +46,7 @@ fun main(): void {
     assert(syscall(3, w) == 0)
     assert(syscall(33, r, 0) == 0)
     syscall(3, r)
-    let rc = process.run("/dopant", ["run", "/main.dp", "--", "hello world", "", "a\"b", "trail\\", "中文", "--", "-o"]) ?? panic("run launch")
+    let rc = process.run("/dopant", list[str]{ "run", "/main.dp", "--", "hello world", "", "a\"b", "trail\\", "中文", "--", "-o" }) ?? panic("run launch")
     assert(rc == 37, "child exit")
     for name in fs.list_names("/") ?? panic("list root") {
         assert(!strings.starts_with(name, ".dopant_run_"), "temporary executable left")

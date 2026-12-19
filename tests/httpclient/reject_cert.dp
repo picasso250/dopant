@@ -3,7 +3,7 @@ import "../../lib/httpclient"
 import "std/os"
 fun main() {
     let args = os.args()
-    match httpclient.request("GET", args[1], {}, [], 1024, 3000) {
+    match httpclient.request("GET", args[1], map[str, str] {}, list[u8] {}, 1024, 3000) {
         ok(_) => panic("untrusted TLS accepted")
         err(e) => {
             assert(strings.contains(str(e), "12175") || strings.contains(str(e), "12045"), str(e))

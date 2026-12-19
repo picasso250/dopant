@@ -31,7 +31,7 @@ fun slashes(raw: str): !str {
 # Parse root separately from components; never walk above a drive/share root.
 fun parse(raw: str): !Parts {
     let s = slashes(raw)?
-    let p = Parts { volume: "", rooted: false, parts: [] }
+    let p = Parts { volume: "", rooted: false, parts: list[str] {} }
     let i = 0
     if windows() {
         if strings.starts_with(s, "//?/") || strings.starts_with(s, "//./") || strings.starts_with(s, "/??/") {
@@ -78,12 +78,12 @@ fun add(p: Parts, part: str): void {
     } else { push(p.parts, part) }
 }
 fun normalized(p: Parts): Parts {
-    let out = Parts { volume: p.volume, rooted: p.rooted, parts: [] }
+    let out = Parts { volume: p.volume, rooted: p.rooted, parts: list[str] {} }
     for part in p.parts { add(out, part) }
     ret out
 }
 fun render(p: Parts): str {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     extend(buf, p.volume)
     if p.rooted { push(buf, u8(47)) }
     for i in 0..p.parts.len {

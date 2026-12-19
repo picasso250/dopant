@@ -20,7 +20,7 @@ fun main(): void {
     assert(base64.encode(view("foo")) == "Zm9v", "three bytes")
     assert(base64.encode(view("foobar")) == "Zm9vYmFy", "six bytes")
 
-    let all: list[u8] = []
+    let all: list[u8] = list[u8] {}
     for v in 0..256 {
         push(all, u8(v))
     }
@@ -28,7 +28,7 @@ fun main(): void {
     assert(text.len == 344, "256 bytes pad to 344 characters: " + str(text.len))
     assert(eq_bytes(base64.decode(text) ?? panic("decode failed"), all), "all byte values")
 
-    let binary: list[u8] = [u8(0), u8(255), u8(251), u8(254)]
+    let binary: list[u8] = list[u8] { u8(0), u8(255), u8(251), u8(254) }
     let coded = base64.encode(view(binary))
     assert(coded == "AP/7/g==", coded)
     assert(eq_bytes(base64.decode(coded) ?? panic("binary decode failed"), binary), "binary bytes")

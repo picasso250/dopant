@@ -326,7 +326,7 @@ fun describe_byte(b: i64): str {
 }
 
 fun hex2(b: i64): str {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     push(out, hex_digit((b >> 4) & 15))
     push(out, hex_digit(b & 15))
     ret str(view(out))
@@ -341,7 +341,7 @@ fun hex_digit(v: i64): u8 {
 
 # One-character string from a byte; only used for printable ASCII diagnostics.
 fun str_char(b: u8): str {
-    let tmp: list[u8] = []
+    let tmp: list[u8] = list[u8] {}
     push(tmp, b)
     ret str(view(tmp))
 }
@@ -632,7 +632,7 @@ fun raise_void(e: Error): !void {
 # decoded value, not a re-serialisation.
 fun (c: Cursor) string(): !str {
     c.pos += 1
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     for true {
         if c.pos >= c.text.len {
             ret raise_text(err_end(c))
@@ -749,7 +749,7 @@ fun (c: Cursor) array(): !Value {
     }
     c.depth += 1
     c.pos += 1
-    let items: list[Value] = []
+    let items: list[Value] = list[Value] {}
     c.skip_ws()
     if c.pos < c.text.len && c.text[c.pos] == 93 {
         c.pos += 1
@@ -787,7 +787,7 @@ fun (c: Cursor) object(): !Value {
     }
     c.depth += 1
     c.pos += 1
-    let fields: map[str, Value] = {}
+    let fields: map[str, Value] = map[str, Value] {}
     c.skip_ws()
     if c.pos < c.text.len && c.text[c.pos] == 125 {
         c.pos += 1
@@ -1076,7 +1076,7 @@ pub fun stringify_indented(value: Value, indent: i64): !str {
     if indent < 0 || indent > 8 {
         panic("json.stringify_indented: indent must be 0..8, got " + str(indent))
     }
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     emit(value, out, indent, 0)?
     ret text_of(out)
 }

@@ -39,7 +39,7 @@ fun num_field(value: json.Value, name: str): i64 {
 }
 
 fun weekly_percent(service: json.Value): i64 {
-    let windows = json_field(service, "windows").as_array() ?? []
+    let windows = json_field(service, "windows").as_array() ?? list[json.Value] {}
     for w in windows {
         if text_field(w, "window") == "weekly" {
             ret num_field(w, "remaining_percent")
@@ -49,10 +49,10 @@ fun weekly_percent(service: json.Value): i64 {
 }
 
 fun minimum_agy_weekly(service: json.Value): i64 {
-    let groups = json_field(service, "groups").as_array() ?? []
+    let groups = json_field(service, "groups").as_array() ?? list[json.Value] {}
     let lowest = -1
     for group in groups {
-        let windows = json_field(group, "windows").as_array() ?? []
+        let windows = json_field(group, "windows").as_array() ?? list[json.Value] {}
         for w in windows {
             if text_field(w, "window") == "weekly" {
                 let pct = num_field(w, "remaining_percent")

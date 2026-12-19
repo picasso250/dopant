@@ -25,7 +25,7 @@ GC_STRESS_SRC = """type Cycle {
 }
 
 fun make_garbage(round: i64): i64 {
-    let buf: list[i64] = []
+    let buf: list[i64] = list[i64]{}
     let i = 0
     for i < 2000 {
         push(buf, round + i)
@@ -34,7 +34,7 @@ fun make_garbage(round: i64): i64 {
     let a = Cycle { id: round, peer: none, tag: "tmp-" + str(round) }
     let b = Cycle { id: round + 1, peer: some(a), tag: "tmp2" }
     a.peer = some(b)
-    let m: map[str, i64] = {}
+    let m: map[str, i64] = map[str, i64]{}
     m["k"] = round
     ret buf[1999]
 }
@@ -43,7 +43,7 @@ fun main(): void {
     let keep = Cycle { id: 777, peer: none, tag: "alive-root" }
     keep.peer = some(keep)
     let slice_keep = "prefix-HELLO-suffix"[7..12]
-    let keep_map: map[str, i64] = {}
+    let keep_map: map[str, i64] = map[str, i64]{}
     keep_map["answer"] = 42
     let acc = 0
     let r = 0
@@ -71,7 +71,7 @@ MAP_TESTS_SRC = """enum ExprKey {
 }
 
 test "map[str, i64] set/get/has/del/len and overwrite" {
-    let m: map[str, i64] = {}
+    let m: map[str, i64] = map[str, i64]{}
     assert(m.len == 0, "empty len")
     assert(!m.has("a"), "not has a")
     assert(m["a"] == none, "missing is none")
@@ -90,7 +90,7 @@ test "map[str, i64] set/get/has/del/len and overwrite" {
 }
 
 test "map[i64, i64] rehash, tombstone purge, and keys()" {
-    let big: map[i64, i64] = {}
+    let big: map[i64, i64] = map[i64, i64]{}
     let i = 0
     for i < 200 {
         big[i * 7] = i * 100
@@ -119,14 +119,14 @@ test "map[i64, i64] rehash, tombstone purge, and keys()" {
 }
 
 test "map[u8, i64] keys() returns list[u8] and recursive enum keys work" {
-    let bm: map[u8, i64] = {}
+    let bm: map[u8, i64] = map[u8, i64]{}
     bm[65] = 10
     bm[66] = 20
     let bks: list[u8] = bm.keys()
     assert(bks.len == 2, "u8 keys len 2")
     assert(bks[0] + bks[1] == 131, "65 + 66 == 131")
 
-    let em: map[ExprKey, str] = {}
+    let em: map[ExprKey, str] = map[ExprKey, str]{}
     let k1 = ExprKey.Add { lhs: ExprKey.Int(1), rhs: ExprKey.Zero }
     let k2 = ExprKey.Add { lhs: ExprKey.Int(1), rhs: ExprKey.Zero }
     let k3 = ExprKey.Add { lhs: ExprKey.Int(2), rhs: ExprKey.Zero }
@@ -143,11 +143,11 @@ MAP_ERRORS_SRC = """type MutBox {
 }
 
 fun bad_maps(): void {
-    let m1: map[MutBox, i64] = {}
-    let m2: map[list[i64], str] = {}
+    let m1: map[MutBox, i64] = map[MutBox, i64]{}
+    let m2: map[list[i64], str] = map[list[i64], str]{}
     let m3 = {}
-    let ok1: map[str, i64] = {}
-    let ok2: map[str, i64] = {}
+    let ok1: map[str, i64] = map[str, i64]{}
+    let ok2: map[str, i64] = map[str, i64]{}
     let eq = ok1 == ok2
     let nope = ok1.unknown(1)
 }
@@ -253,7 +253,7 @@ test "cross-package types, methods, enums, match, maps, and zero collisions" {
     }
     assert(label == "r:4x5", "exhaustive match on imported enum")
 
-    let sm: map[g.Shape, str] = {}
+    let sm: map[g.Shape, str] = map[g.Shape, str]{}
     sm[s3] = label
     assert(sm[g.Shape.Rect { w: 4, h: 5 }] == some("r:4x5"), "imported enum as map key")
     assert(local_offset() == 2, "same-package sibling file helper")
@@ -292,8 +292,8 @@ fun pick(b: bool): i64 {
 
 fun empty_map(b: bool): map[i64, i64] {
     ret match b {
-        true => {}
-        false => {}
+        true => map[i64, i64]{}
+        false => map[i64, i64]{}
     }
 }
 
@@ -316,7 +316,7 @@ fun g_err(): !i64 {
 }
 
 test "match binding assigned to map does not clobber an outer local" {
-    let m: map[i64, i64] = {}
+    let m: map[i64, i64] = map[i64, i64]{}
     let x: option[i64] = some(7)
     m[1] = match x {
         some(v) => v
@@ -338,7 +338,7 @@ test "struct option fields compare equal to none" {
 }
 
 test "explicitly narrow map keys and result errors" {
-    let m: map[u8, i64] = {}
+    let m: map[u8, i64] = map[u8, i64]{}
     m[u8(257)] = 9
     assert(m.has(m.keys()[0]), "stored key matches keys()[0]")
     assert(m[1] == some(9), "257 truncates to 1")
@@ -350,7 +350,7 @@ test "exhaustive match of returns is a valid i64 function" {
     assert(pick(false) == 2, "false arm")
 }
 
-test "empty match arm {} is an empty map when that type is expected" {
+test "empty match arm map[i64, i64]{} is an empty map" {
     assert(empty_map(true).len == 0, "true map")
     assert(empty_map(false).len == 0, "false map")
     void_match(true)
@@ -369,8 +369,8 @@ test "str.data stays readable and usable as a pointer" {
 """
 
 REGRESS_CMP_SRC = """fun bad(): void {
-    let a: option[list[i64]] = some([])
-    let b: option[list[i64]] = some([])
+    let a: option[list[i64]] = some(list[i64]{})
+    let b: option[list[i64]] = some(list[i64]{})
     let c = a == b
 }
 """
@@ -408,7 +408,7 @@ pub fun make(): Secret {
 REGRESS_PRIV_MAIN = """import "lib"
 
 fun bad(): void {
-    let xs: list[lib.Hidden] = []
+    let xs: list[lib.Hidden] = list[lib.Hidden]{}
     let v = match lib.make() {
         lib.Secret.N(n) => n
         _ => 0
@@ -477,8 +477,8 @@ def regress_hash_src() -> str:
         "    x: i64\n"
         "}\n\n"
         "fun bad(): void {\n"
-        f"    let m: map[{inner}, i64] = {{}}\n"
-        "    let xs: list[map[Box, i64]] = []\n"
+        f"    let m: map[{inner}, i64] = map[str, i64]{{}}\n"
+        "    let xs: list[map[Box, i64]] = list[map[Box, i64]]{}\n"
         "}\n"
     )
 
@@ -591,7 +591,7 @@ def main() -> int:
             return 1
         print("  PASS  map[K, V] verified str/i64/u8/recursive-enum keys, rehash, tombstone purge, and keys()")
 
-        # 3. Map compile-time diagnostics: mutable struct/list key E0316, untyped {} E0403, map==map E0313, unknown method E0311
+        # 3. Map compile-time diagnostics: mutable struct/list key E0316, bare {} E0118, map==map E0313, unknown method E0311
         (work / "map_err.dp").write_text(MAP_ERRORS_SRC, encoding="utf-8", newline="\n")
         res = run_qi(compiler, work, "check", "--error-format=json", "map_err.dp")
         if res.returncode == 0:
@@ -599,11 +599,11 @@ def main() -> int:
             return 1
         diags = json.loads(res.stdout)
         codes = [d["code"] for d in diags]
-        expected_map_codes = ["E0316", "E0316", "E0403", "E0313", "E0311"]
+        expected_map_codes = ["E0118", "E0316", "E0316", "E0316", "E0316", "E0313", "E0311"]
         if codes != expected_map_codes:
             print(f"  FAIL  map_err expected {expected_map_codes}, got {codes}\n{res.stdout}")
             return 1
-        print("  PASS  map[K, V] rejected mutable keys (E0316), untyped {} (E0403), map==map (E0313), bad method (E0311)")
+        print("  PASS  map[K, V] rejected mutable keys (E0316), bare {} (E0118), map==map (E0313), bad method (E0311)")
 
         # 4. Folder-as-Package: multi-file packages, `import` / `as` / `pub`, directory build/check/test
         app_dir = work / "app"

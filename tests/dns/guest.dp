@@ -33,10 +33,10 @@ fun main(): void {
         let length = list_fill(4, u8(0))
         length[0] = 16
         let n = syscall(45, server, q.data, q.len, 0, source.data, length.data)
-        let expected: list[u8] = [1,0,0,1,0,0,0,0,0,0,1,97,4,116,101,115,116,0,0,1,0,1]
+        let expected: list[u8] = list[u8] { 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 97, 4, 116, 101, 115, 116, 0, 0, 1, 0, 1 }
         assert(n == expected.len + 2, "query length")
-        for i in 0..expected.len { assert(q[i+2] == expected[i], "query byte") }
-        let response: list[u8] = [q[0],q[1],129,128,0,1,0,1,0,0,0,0,1,97,4,116,101,115,116,0,0,1,0,1,192,12,0,1,0,1,0,0,0,60,0,4,192,0,2,42]
+        for i in 0..expected.len { assert(q[i + 2] == expected[i], "query byte") }
+        let response: list[u8] = list[u8] { q[0], q[1], 129, 128, 0, 1, 0, 1, 0, 0, 0, 0, 1, 97, 4, 116, 101, 115, 116, 0, 0, 1, 0, 1, 192, 12, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 42 }
         assert(syscall(44, server, response.data, response.len, 0, source.data, 16) == response.len)
         # Hold socket open and discard a second query to exercise timeout.
         let second = syscall(45, server, q.data, q.len, 0, source.data, length.data)
@@ -53,7 +53,7 @@ fun main(): void {
     assert(result.len == 1 && result[0] == "192.0.2.42")
     match net.resolve_ipv4("timeout.test") {
         ok(_) => panic("unexpected timeout success")
-        err(e) => assert(e.as(net.ResolveError) == some(net.ResolveError.Timeout))
+        err(e) => assert(e.as (net.ResolveError) == some(net.ResolveError.Timeout))
     }
     let status = list_fill(4, u8(0))
     assert(syscall(61, pid, status.data, 0, 0) == pid)

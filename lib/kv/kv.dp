@@ -172,7 +172,7 @@ fun recover(name: str, handle: fs.File): !DB {
         let head = exact(handle, 0, 8)?
         if str(view(head)) != "QIKV0001" { err Error.InvalidFile }
     }
-    let db = DB { file: name, handle: handle, end: 8, index: {}, ready: true }
+    let db = DB { file: name, handle: handle, end: 8, index: map[str, Entry] {}, ready: true }
     for db.end < size {
         let record = read_record(handle, db.end, size - db.end)?
         match record {
@@ -216,7 +216,7 @@ pub fun get(db: DB, key: str): !option[list[u8]] {
     check(db)?
     let entry = db.index[key] ?? ret none
     let rec = lookup(db, key, entry)?
-    let value: list[u8] = []
+    let value: list[u8] = list[u8] {}
     extend(value, rec.body[rec.key.len..])
     ret some(value)
 }
@@ -260,7 +260,7 @@ pub fun compact(db: DB): !void {
     let temp = db.file + ".dopant-kv-compact"
     let handle = fs.open(temp, fs.Mode.CreateNew)?
     defer { ignore_close(handle) }
-    let next: map[str, Entry] = {}
+    let next: map[str, Entry] = map[str, Entry] {}
     let end = 8
     handle.write(view("QIKV0001"))?
     for key, entry in db.index {

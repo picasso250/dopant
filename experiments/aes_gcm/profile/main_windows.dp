@@ -13,14 +13,14 @@ fun main(): void {
     let data = fs.read_all(args[2]) ?? panic("cannot open input")
     let n = parse_i64(args[3]) ?? panic("invalid iteration count")
     assert(n > 0)
-    let key: list[u8] = []
-    let nonce: list[u8] = []
+    let key: list[u8] = list[u8] {}
+    let nonce: list[u8] = list[u8] {}
     for i in 0..16 { push(key, u8(i * 11 + 7)) }
     for i in 0..12 { push(nonce, u8(i * 13 + 9)) }
     let aad = bytes("qi-independent-aes-gcm")
     let g = core.new_gcm(key, true)
     let suffix = list_fill(16, u8(0))
-    let result: list[u8] = []
+    let result: list[u8] = list[u8] {}
     let started = list_fill(1, 0)
     let stopped = list_fill(1, 0)
     let freq = list_fill(1, 0)

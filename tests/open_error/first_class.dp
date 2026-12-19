@@ -18,13 +18,13 @@ fun collect(n: i64): error {
     }
 }
 fun main(): void {
-    let xs: list[error] = []
+    let xs: list[error] = list[error] {}
     push(xs, collect(-8))
     let h = Holder { current: collect(-42), maybe: some(collect(-4)), items: xs }
     let original = accept(h.items[0])
     match forward(original) {
         ok(_) => panic("wrong")
-        err(e) => match e.as(Failure) {
+        err(e) => match e.as (Failure) {
             some(v) => match v {
                 Failure.Bad(n) => assert(n == -8)
             }

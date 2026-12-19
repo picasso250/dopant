@@ -53,7 +53,7 @@ fun append_ip(out: list[str], ip: str): void {
 # or application-level address selection. IDNs must be supplied as A-labels.
 pub fun resolve_ipv4(name: str): !list[str] {
     match parse_ipv4(name) {
-        ok(a) => ret [ipv4_text(a)]
+        ok(a) => ret list[str] { ipv4_text(a) }
         err(_) => {}
     }
     let host = dns_normalize(name)?

@@ -26,7 +26,7 @@ fun append_unit(out: list[u8], cp: i64, big: bool): void {
 }
 
 fun encode(text: str, big: bool): !list[u8] {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let i = 0
     for i < text.len {
         let b = i64(text[i])
@@ -63,7 +63,7 @@ fun unit(data: view[u8], i: i64, big: bool): i64 {
 
 fun decode(data: view[u8], big: bool): !str {
     if data.len % 2 != 0 { err Error.InvalidUtf16(data.len - 1) }
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let i = 0
     for i < data.len {
         let cp = unit(data, i, big)

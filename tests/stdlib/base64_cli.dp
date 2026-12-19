@@ -12,7 +12,7 @@ import "std/fs"
 
 fun hex(data: list[u8]): str {
     let digits = "0123456789abcdef"
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     for b in data {
         let v = i64(b)
         push(out, digits[(v >> 4) & 15])
@@ -56,7 +56,7 @@ fun run_case(args: list[str], text: str): str {
     if mode == "encode" { ret base64.encode(view(text)) + "\n" }
     if mode == "decode" { ret decode_mode(text) }
     if mode == "rt" {
-        let raw: list[u8] = []
+        let raw: list[u8] = list[u8] {}
         extend(raw, text)
         ret rt_mode(raw)
     }

@@ -66,7 +66,7 @@ def guest_program():
               '        ok(_) => panic("entry limit")',
               '        err(e) => assert(e.as(tar.Error) == some(tar.Error.LimitExceeded))',
               '    }',
-              '    let empty = tar.pack(view([])) ?? panic("empty")',
+              '    let empty = tar.pack(view(list[tar.Entry]{})) ?? panic("empty")',
               '    assert(empty.len == 1024)',
               '    assert((tar.unpack(view(empty),0,0) ?? panic("empty")).len == 0)',
               '    println("QI_TAR_VM_OK")','}']

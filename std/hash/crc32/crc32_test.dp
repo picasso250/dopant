@@ -5,13 +5,13 @@
 # consumer never sees it.
 
 test "empty input is zero" {
-    let empty: list[u8] = []
+    let empty: list[u8] = list[u8] {}
     assert(checksum(view(empty)) == 0)
     assert(checksum(view("")) == 0)
 }
 
 test "single byte matches the IEEE vector" {
-    let one: list[u8] = [u8(97)]
+    let one: list[u8] = list[u8] { u8(97) }
     assert(checksum(view(one)) == 3904355907)
     assert(checksum(view("a")) == 3904355907)
 }
@@ -55,7 +55,7 @@ test "text hashes its utf-8 bytes" {
 }
 
 fun reference(crc: i64, data: view[u8]): i64 {
-    let c = crc ^ 4294967295
+    let c = (crc & 4294967295) ^ 4294967295
     for b in data {
         c ^= i64(b)
         for k in 0..8 {
@@ -67,19 +67,57 @@ fun reference(crc: i64, data: view[u8]): i64 {
 }
 
 test "every table entry and incremental seeds" {
-    let t = table()
+    let t = crc_table
     assert(t.len == 256)
-    let data: list[u8] = []
+    let data: list[u8] = list[u8] {}
     for i in 0..256 {
-        let one: list[u8] = [u8(i)]
+        let one: list[u8] = list[u8] { u8(i) }
         assert(t[i] == (reference(4294967295, view(one)) ^ 4294967295))
         push(data, u8(i))
     }
-    let seeds = [0, 1, 4294967295, 305419896]
+    let seeds = list[i64] { 0, 1, 4294967295, 305419896 }
     for seed in seeds {
         assert(update(seed, view(data)) == reference(seed, view(data)))
+        assert(update_table(seed, view(data)) == reference(seed, view(data)))
         for k in 0..257 {
             assert(update(update(seed, data[..k]), data[k..]) == reference(seed, view(data)))
         }
+    }
+}
+
+test "folding boundaries, unaligned offsets, and dirty seed bits" {
+    let buf: list[u8] = list[u8] {}
+    let x = 123456789
+    for i in 0..4200 {
+        x = (x * 1103515245 + 12345) & 2147483647
+        push(buf, u8((x >> 16) & 255))
+    }
+    let v = view(buf)
+    for n in 0..301 {
+        let off = n % 16
+        let sl = v[off..off + n]
+        let seed = ((n * 2654435761) ^ 305419896) & 4294967295
+        let want = update_table(seed, sl)
+        assert(update(seed, sl) == want)
+        if n > 0 {
+            let mid = (n * 37) % n
+            assert(update(update(seed, sl[..mid]), sl[mid..]) == want)
+        }
+    }
+    let big_lens = list[i64] { 1023, 1024, 1025, 4096 }
+    for n in big_lens {
+        let sl = v[3..3 + n]
+        let want = update_table(305419896, sl)
+        assert(update(305419896, sl) == want)
+        assert(update(update(305419896, sl[..127]), sl[127..]) == want)
+        assert(update(update(305419896, sl[..64]), sl[64..]) == want)
+    }
+    let dirty_seeds = list[i64] { -1, 4294967296, 4294967296 | 305419896 }
+    let sample = v[5..149]
+    for s in dirty_seeds {
+        let want = reference(s, sample)
+        assert(update(s, sample) == want)
+        assert(update_table(s, sample) == want)
+        assert(update(s, sample[..7]) == reference(s, sample[..7]))
     }
 }

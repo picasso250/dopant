@@ -5,7 +5,7 @@ type VectorPoint {
     y: i64
 }
 fun main(): void {
-    let points: list[VectorPoint] = []
+    let points: list[VectorPoint] = list[VectorPoint] {}
     let p = VectorPoint { x: 42, y: 99 }
     push(points, p)
     let p2 = points.data[0]

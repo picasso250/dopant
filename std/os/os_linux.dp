@@ -29,7 +29,7 @@ pub fun capture_argv(executable: str, arguments: list[str], max_bytes: i64, time
     # Caller supplies the COMPLETE execve argv vector, including argv[0].
     # There is no implicit argv insertion, quoting, or shell expansion.
     # Hold the independently allocated C-string buffers across fork/execve.
-    let keep: list[list[u8]] = []
+    let keep: list[list[u8]] = list[list[u8]] {}
     let exe = capture_cstr_linux(executable)?
     push(keep, exe)
     let pointers = list_fill((arguments.len + 1) * 8, u8(0))
@@ -94,7 +94,7 @@ pub fun capture_argv(executable: str, arguments: list[str], max_bytes: i64, time
         syscall(3, error_reader)
         err Error.Os(nonblock)
     }
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let buffer = list_fill(4096, u8(0))
     let status = list_fill(8, u8(0))
     let finished = false

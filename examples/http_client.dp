@@ -7,7 +7,7 @@ fun main() {
         eprintln("usage: http_client URL")
         exit(2)
     }
-    let r = httpclient.request("GET", args[1], {}, [], 1048576, 10000) ?? panic("HTTP request failed")
+    let r = httpclient.request("GET", args[1], map[str, str] {}, list[u8] {}, 1048576, 10000) ?? panic("HTTP request failed")
     eprintln(str(r.status))
     print(str(view(r.body)))
 }

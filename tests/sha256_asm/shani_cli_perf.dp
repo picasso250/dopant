@@ -15,14 +15,14 @@ fun main(): void {
     let tick_end = list_fill(1, 0)
     assert(QueryPerformanceFrequency(frequency.data) != 0, "freq")
     assert(QueryPerformanceCounter(tick_start.data) != 0, "t0")
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     for i in 0..n {
         out = sha256.digest(view(data))
     }
     assert(QueryPerformanceCounter(tick_end.data) != 0, "t1")
     let elapsed_ns = (tick_end[0] - tick_start[0]) * 1000000000 / frequency[0]
     let digits = "0123456789abcdef"
-    let s: list[u8] = []
+    let s: list[u8] = list[u8] {}
     for b in out {
         push(s, digits[i64(b) >> 4])
         push(s, digits[i64(b) & 15])

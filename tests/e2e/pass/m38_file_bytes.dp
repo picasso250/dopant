@@ -3,7 +3,7 @@
 import "std/fs"
 extern "kernel32.dll" fun ExitProcess(code: i64): void
 fun main(): void {
-    let data: list[u8] = []
+    let data: list[u8] = list[u8] {}
     push(data, 'A')
     push(data, 0)
     push(data, 'B')
@@ -16,7 +16,7 @@ fun main(): void {
         ExitProcess(2)
     }
 
-    let empty: list[u8] = []
+    let empty: list[u8] = list[u8] {}
     let n0 = fs.write_all("test_file_bytes.bin", view(empty)) ?? panic("write empty failed")
     if n0 != 0 {
         ExitProcess(3)

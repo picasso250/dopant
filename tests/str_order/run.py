@@ -23,7 +23,9 @@ def guest_program():
         pairs.append((b,a))
         if _ % 16 == 0: pairs.append((a,a))
     def literal(b):
-        return "str(view(["+",".join(map(str,b))+"]))"
+        if not b:
+            return "str(view(list[u8]{}))"
+        return "str(view(list[u8]{ "+", ".join(map(str,b))+" }))"
     lines=['import "std/strings"',
            'fun check(a: str,b: str,want: i64): void {',
            '    let lt = a < b',
@@ -43,7 +45,7 @@ def guest_program():
            '    ret s',
            '}',
            'fun main(): void {',
-           '    let counts = [0,0]',
+           '    let counts = list[i64]{ 0, 0 }',
            '    let yes = once("a",counts,0) < once("b",counts,1)',
            '    assert(yes && counts[0] == 1 && counts[1] == 1)',
            '    if once("a",counts,0) <= once("a",counts,1) { assert(counts[0] == 2 && counts[1] == 2) } else { panic("branch") }',
@@ -71,7 +73,7 @@ def main():
             if target==host:
                 r=subprocess.run([str(exe)],capture_output=True,timeout=30)
                 assert r.returncode==0 and r.stdout.strip()==b"QI_STR_ORDER_OK",(r.returncode,r.stdout,r.stderr)
-        for expr in ('"a" < 1','1 >= "a"','true < false','[1] > [2]','"a" <= true','"a" > 1.5'):
+        for expr in ('"a" < 1','1 >= "a"','true < false','list[i64]{ 1 } > list[i64]{ 2 }','"a" <= true','"a" > 1.5'):
             src.write_text('fun main(): void { let x = '+expr+' }',encoding="utf8")
             r=subprocess.run([str(compiler),"check",str(src)],cwd=ROOT,capture_output=True,timeout=30)
             assert r.returncode!=0 and b"E0313" in r.stdout+r.stderr,(expr,r.stdout,r.stderr)

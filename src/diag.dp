@@ -35,7 +35,7 @@ type DiagBag {
     error_count: i64
 }
 fun diag_bag(): DiagBag {
-    ret DiagBag { items: [], sources: [], error_count: 0 }
+    ret DiagBag { items: list[Diagnostic] {}, sources: list[DiagSource] {}, error_count: 0 }
 }
 fun diag_register_source(bag: DiagBag, path: str, text: str): i64 {
     let i = 0
@@ -268,7 +268,7 @@ fun diag_format_json(bag: DiagBag): str {
     if bag.items.len == 0 {
         ret "[]\n"
     }
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     extend(buf, "[\n")
     let i = 0
     for i < bag.items.len {
@@ -346,7 +346,7 @@ fun diag_extract_at(src_line: str, col: i64, end_col: i64): str {
     ret snip
 }
 fun diag_format_text(bag: DiagBag): str {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     let max_show = 15
     let limit = bag.items.len
     if limit > max_show {

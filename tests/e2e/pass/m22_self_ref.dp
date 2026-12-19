@@ -5,8 +5,8 @@ type SelfRefNode {
     next: list[SelfRefNode]
 }
 fun main(): void {
-    let b = SelfRefNode { val: 20, next: [] }
-    let a = SelfRefNode { val: 10, next: [] }
+    let b = SelfRefNode { val: 20, next: list[SelfRefNode] {} }
+    let a = SelfRefNode { val: 10, next: list[SelfRefNode] {} }
     push(a.next, b)
     # a.next.data[0].val should be 20
     ExitProcess(a.next.data[0].val)

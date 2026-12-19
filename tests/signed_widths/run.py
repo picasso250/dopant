@@ -59,8 +59,8 @@ def main():
             "let x: i32 = -1\n    let y: u16 = x",
             "let x = i32(1.0)",
             "let x: i32 = 1\n    x += 1.0",
-            "let x: list[i32] = [-2147483649]",
-            "let x: list[i32] = [1]\n    let y: list[u32] = x",
+            "let x: list[i32] = list[i32]{ -2147483649 }",
+            "let x: list[i32] = list[i32]{ 1 }\n    let y: list[u32] = x",
         ):
             bad.write_text("fun main(): void {\n    "+body+"\n}\n",encoding="utf8")
             p=run("check",bad)

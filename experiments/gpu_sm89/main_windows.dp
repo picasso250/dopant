@@ -28,9 +28,9 @@ fun execute(image: list[u8], a: i64, b: i64): i64 {
     ck(cuModuleGetFunction(ptr(f.data), mod, ptr(name.data)), "function")
     let d = list_fill(8, u8(0))
     ck(cuMemAlloc_v2(ptr(d.data), 4), "alloc")
-    let x = packed([a], 4)
-    let y = packed([b], 4)
-    let args = packed([ptr(d.data), ptr(x.data), ptr(y.data)], 8)
+    let x = packed(list[i64] { a }, 4)
+    let y = packed(list[i64] { b }, 4)
+    let args = packed(list[i64] { ptr(d.data), ptr(x.data), ptr(y.data) }, 8)
     ck(cuLaunchKernel(read_word(f, 8), 1, 1, 1, 1, 1, 1, 0, 0, ptr(args.data), 0), "launch")
     ck(cuCtxSynchronize(), "sync")
     let out = list_fill(4, u8(0))
@@ -53,9 +53,9 @@ fun main(): void {
     let ctx = list_fill(8, u8(0))
     ck(cuDevicePrimaryCtxRetain(ptr(ctx.data), dev), "context")
     ck(cuCtxSetCurrent(read_word(ctx, 8)), "current")
-    for r in [5, 7] {
+    for r in list[i64] { 5, 7 } {
         let image = cubin(kernel(r), false)
-        for a in [0, 1, 42, 123456789, 4294967295] {
+        for a in list[i64] { 0, 1, 42, 123456789, 4294967295 } {
             let b = 17
             let got = execute(image, a, b)
             assert(got == ((a + b) & 0xffffffff), "GPU addition mismatch")

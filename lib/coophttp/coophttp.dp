@@ -100,13 +100,11 @@ pub type Stats {
 pub fun run(listener: net.TcpListener, expected: i64, route: fun(str): list[u8]): !Stats {
     netpoll.set_nonblocking(listener.fd)?
     if expected < 0 { panic("negative expected count") }
-    let clients: list[Client] = []
+    let clients: list[Client] = list[Client] {}
     let served = 0
     let peak = 0
     for expected == 0 || served < expected {
-        let watches: list[netpoll.Watch] = [
-            netpoll.Watch { fd: listener.fd, read: clients.len < 180, write: false }
-        ]
+        let watches: list[netpoll.Watch] = list[netpoll.Watch] { netpoll.Watch { fd: listener.fd, read: clients.len < 180, write: false } }
         for c in clients {
             push(watches, netpoll.Watch {
                 fd: c.stream.fd,
@@ -130,7 +128,7 @@ pub fun run(listener: net.TcpListener, expected: i64, route: fun(str): list[u8])
                         push(clients, Client {
                             stream: stream,
                             header: bytes.new_buffer(),
-                            output: [],
+                            output: list[u8] {},
                             sent: 0,
                             writing: false,
                             last_ms: now
@@ -140,7 +138,7 @@ pub fun run(listener: net.TcpListener, expected: i64, route: fun(str): list[u8])
             }
         }
         if clients.len > peak { peak = clients.len }
-        let live: list[Client] = []
+        let live: list[Client] = list[Client] {}
         # Newly accepted clients wait for the next poll tick.
         for i in 0..watches.len - 1 {
             let c = step_client(clients[i], ready[i + 1], now, route)

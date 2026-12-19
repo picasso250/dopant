@@ -19,7 +19,7 @@ fun main(): void {
     let one = csv.parse("\"\"") ?? panic("quoted empty failed")
     assert(one.len == 1 && one[0].len == 1 && one[0][0] == "", "one empty field")
 
-    let want: list[list[str]] = [["名称", "a,b"], [""], [" spaced", "quote\"x"]]
+    let want: list[list[str]] = list[list[str]] { list[str] { "名称", "a,b" }, list[str] { "" }, list[str] { " spaced", "quote\"x" } }
     let text = csv.stringify(want)
     assert(text == "名称,\"a,b\"\n\"\"\n\" spaced\",\"quote\"\"x\"\n", text)
     let back = csv.parse(text) ?? panic("reparse failed")

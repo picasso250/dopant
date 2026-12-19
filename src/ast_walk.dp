@@ -63,7 +63,7 @@ fun walk_expr(base: i64, expr: AstExpr): i64 {
         }
         # Closure definitions live in AstProgram.closures; each caller walks
         # those roots separately. Do not follow IDs or stale lowering fields.
-        ExprKind.Empty | ExprKind.Closure | ExprKind.Bool | ExprKind.Embed | ExprKind.EmptyList | ExprKind.EmptyMap | ExprKind.EnumUnit | ExprKind.Float | ExprKind.FnAddr | ExprKind.LayoutQuery | ExprKind.Literal | ExprKind.OptNone | ExprKind.String | ExprKind.Var => {}
+        ExprKind.Empty | ExprKind.Closure | ExprKind.Bool | ExprKind.ConstView | ExprKind.Embed | ExprKind.EmptyList | ExprKind.EmptyMap | ExprKind.EnumUnit | ExprKind.Float | ExprKind.FnAddr | ExprKind.LayoutQuery | ExprKind.Literal | ExprKind.OptNone | ExprKind.String | ExprKind.Var => {}
     }
     ret 0
 }

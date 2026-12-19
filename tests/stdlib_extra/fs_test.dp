@@ -71,7 +71,7 @@ test "read_to_string preserves exact bytes and reports fs errors" {
 
     # No UTF-8 validation: raw bytes round-trip through str(view[u8]).
     let raw = base + "/raw.bin"
-    setup_write(raw, view([u8(255), u8(0), u8(65)]))
+    setup_write(raw, view(list[u8] { u8(255), u8(0), u8(65) }))
     match fs.read_to_string(raw) {
         ok(got) => {
             assert(got.len == 3)
@@ -100,7 +100,7 @@ test "copy writes a new file and refuses an existing destination" {
 
     let src = base + "/source.bin"
     let dst = base + "/copied.bin"
-    let payload: list[u8] = [u8(97), u8(0), u8(255), u8(10)]
+    let payload: list[u8] = list[u8] { u8(97), u8(0), u8(255), u8(10) }
     setup_write(src, view(payload))
 
     match fs.copy(src, dst) {
@@ -160,7 +160,7 @@ test "invalid paths and lexical normalization" {
         err(e: fs.Error) => assert(e == fs.Error.InvalidPath)
         err(e) => panic("unexpected error")
     }
-    match fs.create_dir_all(str(view([u8(97), u8(0), u8(98)]))) {
+    match fs.create_dir_all(str(view(list[u8] { u8(97), u8(0), u8(98) }))) {
         ok(_) => panic("accepted NUL")
         err(e: fs.Error) => assert(e == fs.Error.InvalidPath)
         err(e) => panic("unexpected error")

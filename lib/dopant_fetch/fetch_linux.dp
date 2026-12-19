@@ -47,10 +47,10 @@ fun git_native(arguments: list[str], offline: i64): i64 {
 }
 
 fun fetch_cstr(path: str): list[u8] {
-    if path.len == 0 { ret [] }
+    if path.len == 0 { ret list[u8] {} }
     let raw = bytes(path)
     for b in raw {
-        if b == u8(0) { ret [] }
+        if b == u8(0) { ret list[u8] {} }
     }
     push(raw, u8(0))
     ret raw

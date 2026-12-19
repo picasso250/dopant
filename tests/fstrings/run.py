@@ -50,7 +50,7 @@ def main() -> None:
 
         broken_cases = [
             ('let s = itoa(42)', 'E0311'),
-            ('let s = str([1])', 'E0304'),
+            ('let s = str(list[i64]{ 1 })', 'E0304'),
             ('let s = str()', 'E0312'),
             ('let s = str(1, 2)', 'E0312'),
             ('let s = f"{}"', 'E0101'),
@@ -58,7 +58,7 @@ def main() -> None:
             ('let s = f"{1"', 'E0001'),
             ('let s = f"' + chr(92) + 'z"', 'E0002'),
             ('let s = f"{1 2}"', 'E0101'),
-            ('let xs = [1]\n    let s = f"{xs}"', 'E0304'),
+            ('let xs = list[i64]{ 1 }\n    let s = f"{xs}"', 'E0304'),
         ]
         for index, (body, expected) in enumerate(broken_cases):
             file = work / f'bad-{index}.dp'

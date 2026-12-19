@@ -77,7 +77,7 @@ pub fun trim(text: str): str {
 # Non-overlapping left-to-right split, including empty fields.
 # An empty separator splits into individual bytes, not Unicode code points.
 pub fun split(text: str, sep: str): list[str] {
-    let out: list[str] = []
+    let out: list[str] = list[str] {}
     if sep.len == 0 {
         for i in 0..text.len {
             push(out, text[i..i + 1])
@@ -96,7 +96,7 @@ pub fun split(text: str, sep: str): list[str] {
 }
 
 pub fun join(parts: view[str], sep: str): str {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let first = true
     for part in parts {
         if !first { extend(out, sep) }
@@ -108,7 +108,7 @@ pub fun join(parts: view[str], sep: str): str {
 
 # Replace non-overlapping matches. Empty old matches every byte boundary.
 pub fun replace_all(text: str, old: str, new: str): str {
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     if old.len == 0 {
         extend(out, new)
         for b in text {
@@ -134,7 +134,7 @@ pub fun repeat(text: str, count: i64): str
 {
     if count == 0 || text.len == 0 { ret "" }
     if count > 9223372036854775807 / text.len { panic("strings.repeat: output length overflow") }
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     for i in 0..count { extend(out, text) }
     ret str(view(out))
 }

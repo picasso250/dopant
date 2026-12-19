@@ -719,7 +719,7 @@ fun sema_check_func_decls_and_bodies(ctx: SemaCtx, lower: option[IrLower], ir: I
                 sema_report_bad_map_key(d, bad_k)
             }
         }
-        ctx.locals = []
+        ctx.locals = list[SemaLocal] {}
         ctx.depth = 0
         ctx.next_binding_id = 0
         ctx.current_fn_name = sema_display_name(fn.name)
@@ -804,8 +804,8 @@ fun sema_check_func_decls_and_bodies(ctx: SemaCtx, lower: option[IrLower], ir: I
                 if diag_has_errors(ctx.bag) == 0 {
                     if fn.is_ignored_main == 0 { push(ir.funcs, lower_function(l, fn)) }
                     fn.body = ast_block_empty()
-                    fn.pre_exprs = []
-                    fn.post_exprs = []
+                    fn.pre_exprs = list[AstExpr] {}
+                    fn.post_exprs = list[AstExpr] {}
                 }
             }
             none => {}
@@ -827,11 +827,11 @@ fun sema_check_tests(ctx: SemaCtx, lower: option[IrLower], ir: IrProgram, test_m
             }
             k = k + 1
         }
-        ctx.locals = []
+        ctx.locals = list[SemaLocal] {}
         ctx.depth = 0
         ctx.next_binding_id = 0
         ctx.current_fn_name = "test \"" + t.name + "\""
-        ctx.current_mono_args = []
+        ctx.current_mono_args = list[str] {}
         ctx.current_ret_type = "void"
         ctx.current_fn_def = ""
         ctx.current_file = t.file
@@ -860,11 +860,11 @@ fun sema_new_context(program: AstProgram, syms: SemaSymbolTable, bag: DiagBag): 
         program: program,
         syms: syms,
         bag: bag,
-        locals: [],
+        locals: list[SemaLocal] {},
         depth: 0,
         next_binding_id: 0,
         current_fn_name: "",
-        current_mono_args: [],
+        current_mono_args: list[str] {},
         current_ret_type: "void",
         current_fn_def: "",
         current_file: "",
@@ -872,7 +872,7 @@ fun sema_new_context(program: AstProgram, syms: SemaSymbolTable, bag: DiagBag): 
         active_def: "",
         in_test: 0,
         loop_depth: 0,
-        cap_frames: [],
+        cap_frames: list[SemaCapFrame] {},
     }
 }
 fun sema_check_program(program: AstProgram, bag: DiagBag, require_main: i64, emit_ir: bool, test_mode: bool, filter: str): IrProgram {
@@ -899,6 +899,7 @@ fun sema_check_program(program: AstProgram, bag: DiagBag, require_main: i64, emi
                 ir.structs = program.structs
                 ir.enums = program.enums
                 ir.externs = program.externs
+                ir.const_views = program.const_views
                 for c in program.closures {
                     push(ir.closures, lower_closure(l, c))
                     c.body = ast_block_empty()

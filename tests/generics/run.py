@@ -25,6 +25,7 @@ PROGRAMS = (
     ('shadowing.dp', b'QI_GENERIC_SHADOW_OK'),
     ('portable/main.dp', b'QI_GENERIC_PACKAGE_OK'),
     ('cross_scope/main.dp', b'QI_CROSS_SCOPE_GENERIC_OK'),
+    ('empty_ctors.dp', b'QI_GENERIC_EMPTY_CTORS_OK'),
 )
 NEGATIVE = (
     ('type_arity', 'type Box[T] { value: T }\nfun main(): void { let x: Box[i64,str] = Box[i64,str] {value: 3} }\n', 'E0203'),

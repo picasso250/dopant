@@ -72,7 +72,7 @@ pub fun read_exact(src: Reader, buf: list[u8]): !void {
 # oversize input. Empty streams are valid even when max_bytes is zero.
 pub fun read_all(src: Reader, max_bytes: i64): !list[u8] {
     if max_bytes < 0 { err Error.InvalidLimit }
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let buf = list_fill(65536, u8(0))
     for true {
         let remaining = max_bytes - out.len
@@ -107,7 +107,7 @@ type Cursor {
 
 # Snapshot input so later mutation by the caller cannot change the stream.
 pub fun memory_reader(data: view[u8]): Reader {
-    let input: list[u8] = []
+    let input: list[u8] = list[u8] {}
     extend(input, data)
     let cursor = Cursor { pos: 0 }
     ret Reader { read: fun(buf: list[u8]): !i64 {

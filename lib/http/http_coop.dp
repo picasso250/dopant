@@ -166,7 +166,7 @@ pub fun serve_cooperative(listener: net.TcpListener, expected: i64, handler: fun
 pub fun serve_cooperative_with_tick(listener: net.TcpListener, expected: i64, handler: fun(Request): Response, tick: fun(): void): !CoopStats {
     if expected < 0 { err Error.BadRequest }
     netpoll.set_nonblocking(listener.fd)?
-    let clients: list[CoopClient] = []
+    let clients: list[CoopClient] = list[CoopClient] {}
     # Clean up all surviving clients, including if poll/clock fails.
     defer { coop_close_all(clients) }
     let served = 0
@@ -174,9 +174,7 @@ pub fun serve_cooperative_with_tick(listener: net.TcpListener, expected: i64, ha
     let handler_pause_total = 0
     for expected == 0 || served < expected {
         tick()
-        let watches: list[netpoll.Watch] = [
-            netpoll.Watch { fd: listener.fd, read: clients.len < 180, write: false }
-        ]
+        let watches: list[netpoll.Watch] = list[netpoll.Watch] { netpoll.Watch { fd: listener.fd, read: clients.len < 180, write: false } }
         for c in clients {
             push(watches, netpoll.Watch {
                 fd: c.stream.fd, read: c.state < 2, write: c.state == 2
@@ -225,7 +223,7 @@ pub fun serve_cooperative_with_tick(listener: net.TcpListener, expected: i64, ha
                                 body: bytes.new_buffer(),
                                 parsed: none,
                                 needed: 0,
-                                output: [],
+                                output: list[u8] {},
                                 sent: 0,
                                 state: 0,
                                 last_ms: now,
@@ -241,7 +239,7 @@ pub fun serve_cooperative_with_tick(listener: net.TcpListener, expected: i64, ha
             }
         }
         if clients.len > peak { peak = clients.len }
-        let live: list[CoopClient] = []
+        let live: list[CoopClient] = list[CoopClient] {}
         for i in 0..watches.len - 1 {
             let c = coop_step(clients[i], ready[i + 1], now, handler)
             handler_pause_total += c.handler_pause_ms

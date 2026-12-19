@@ -36,17 +36,17 @@ fun plain(status: i64, body: str): http.Response {
 }
 
 fun property(type_name: str): json.Value {
-    let obj: map[str, json.Value] = {}
+    let obj: map[str, json.Value] = map[str, json.Value] {}
     obj["type"] = json.Value.String(type_name)
     ret json.Value.Object(obj)
 }
 
 fun tool_definition(name: str, description: str, input: map[str, json.Value], required: list[json.Value]): json.Value {
-    let schema: map[str, json.Value] = {}
+    let schema: map[str, json.Value] = map[str, json.Value] {}
     schema["type"] = json.Value.String("object")
     schema["properties"] = json.Value.Object(input)
     schema["required"] = json.Value.Array(required)
-    let tool: map[str, json.Value] = {}
+    let tool: map[str, json.Value] = map[str, json.Value] {}
     tool["name"] = json.Value.String(name)
     tool["description"] = json.Value.String(description)
     tool["inputSchema"] = json.Value.Object(schema)
@@ -54,21 +54,18 @@ fun tool_definition(name: str, description: str, input: map[str, json.Value], re
 }
 
 fun shell_tools(): list[json.Value] {
-    let shell_props: map[str, json.Value] = {}
+    let shell_props: map[str, json.Value] = map[str, json.Value] {}
     shell_props["command"] = property("string")
     shell_props["timeout_ms"] = property("integer")
-    let query_props: map[str, json.Value] = {}
+    let query_props: map[str, json.Value] = map[str, json.Value] {}
     query_props["job_id"] = property("string")
-    ret [
-        tool_definition("shell", "Start a PowerShell command (local experimental server), returns job_id immediately", shell_props, [json.Value.String("command")]),
-        tool_definition("job_status", "Poll command exit code and bounded stdout/stderr previews", query_props, [json.Value.String("job_id")])
-    ]
+    ret list[json.Value] { tool_definition("shell", "Start a PowerShell command (local experimental server), returns job_id immediately", shell_props, list[json.Value] { json.Value.String("command") }), tool_definition("job_status", "Poll command exit code and bounded stdout/stderr previews", query_props, list[json.Value] { json.Value.String("job_id") }) }
 }
 
 fun ascii_preview(raw: list[u8]): str {
     let start = 0
     if raw.len > 8192 { start = raw.len - 8192 }
-    let result: list[u8] = []
+    let result: list[u8] = list[u8] {}
     for i in start..raw.len {
         let b = raw[i]
         if b == u8(9) || b == u8(10) || b == u8(13) || (b >= u8(32) && b <= u8(126)) {
@@ -81,9 +78,9 @@ fun ascii_preview(raw: list[u8]): str {
 }
 
 fun snapshot(job: Job): json.Value {
-    let out = fs.read_all(job.stdout_file) ?? []
-    let stderr = fs.read_all(job.stderr_file) ?? []
-    let fields: map[str, json.Value] = {}
+    let out = fs.read_all(job.stdout_file) ?? list[u8] {}
+    let stderr = fs.read_all(job.stderr_file) ?? list[u8] {}
+    let fields: map[str, json.Value] = map[str, json.Value] {}
     fields["job_id"] = json.Value.String(job.id)
     fields["running"] = json.Value.Bool(!job.finished)
     fields["timed_out"] = json.Value.Bool(job.interrupted)
@@ -132,17 +129,17 @@ fun refresh(state: State): void {
 
 fun tool_response(id: json.Value, value: json.Value, failure: bool): http.Response {
     let text = encode(value)
-    let content: map[str, json.Value] = {}
+    let content: map[str, json.Value] = map[str, json.Value] {}
     content["type"] = json.Value.String("text")
     content["text"] = json.Value.String(text)
-    let obj: map[str, json.Value] = {}
-    obj["content"] = json.Value.Array([json.Value.Object(content)])
+    let obj: map[str, json.Value] = map[str, json.Value] {}
+    obj["content"] = json.Value.Array(list[json.Value] { json.Value.Object(content) })
     obj["isError"] = json.Value.Bool(failure)
     ret response(id, json.Value.Object(obj))
 }
 
 fun tool_failure(id: json.Value, message: str): http.Response {
-    let fields: map[str, json.Value] = {}
+    let fields: map[str, json.Value] = map[str, json.Value] {}
     fields["error"] = json.Value.String(message)
     ret tool_response(id, json.Value.Object(fields), true)
 }
@@ -179,7 +176,7 @@ fun start_shell(id: json.Value, state: State, args: json.Value): http.Response {
     if (fs.write_all(out_path, view("")) ?? -1) < 0 { ret tool_failure(id, "cannot create stdout file") }
     if (fs.write_all(err_path, view("")) ?? -1) < 0 { ret tool_failure(id, "cannot create stderr file") }
 
-    let child = match process.spawn(state.shell_exe, ["-NoLogo", "-NoProfile", "-NonInteractive", "-File", wrapper]) {
+    let child = match process.spawn(state.shell_exe, list[str] { "-NoLogo", "-NoProfile", "-NonInteractive", "-File", wrapper }) {
         ok(value) => value
         err(e) => ret tool_failure(id, "failed to start PowerShell")
     }
@@ -205,7 +202,7 @@ fun status_shell(id: json.Value, state: State, args: json.Value): http.Response 
 
 fun tools_call(id: json.Value, state: State, params: json.Value): http.Response {
     let name = (params.get("name") ?? json.Value.Null).as_str() ?? ""
-    let args = params.get("arguments") ?? json.Value.Object({})
+    let args = params.get("arguments") ?? json.Value.Object(map[str, json.Value] {})
     if args.kind() != "object" { ret rpc_error(id, -32602, "arguments must be object", 200) }
     if name == "shell" { ret start_shell(id, state, args) }
     if name == "job_status" { ret status_shell(id, state, args) }
@@ -238,7 +235,7 @@ fun encode(v: json.Value): str {
 }
 
 fun response(id: json.Value, result: json.Value): http.Response {
-    let object: map[str, json.Value] = {}
+    let object: map[str, json.Value] = map[str, json.Value] {}
     object["jsonrpc"] = json.Value.String("2.0")
     object["id"] = id
     object["result"] = result
@@ -246,10 +243,10 @@ fun response(id: json.Value, result: json.Value): http.Response {
 }
 
 fun rpc_error(id: json.Value, code: i64, message: str, status: i64): http.Response {
-    let error_obj: map[str, json.Value] = {}
+    let error_obj: map[str, json.Value] = map[str, json.Value] {}
     error_obj["code"] = json.int(code)
     error_obj["message"] = json.Value.String(message)
-    let object: map[str, json.Value] = {}
+    let object: map[str, json.Value] = map[str, json.Value] {}
     object["jsonrpc"] = json.Value.String("2.0")
     object["id"] = id
     object["error"] = json.Value.Object(error_obj)
@@ -257,14 +254,14 @@ fun rpc_error(id: json.Value, code: i64, message: str, status: i64): http.Respon
 }
 
 fun protocol_error(id: json.Value, requested: str): http.Response {
-    let data: map[str, json.Value] = {}
+    let data: map[str, json.Value] = map[str, json.Value] {}
     data["requested"] = json.Value.String(requested)
-    data["supported"] = json.Value.Array([json.Value.String("2026-07-28"), json.Value.String("2025-11-25")])
-    let error_obj: map[str, json.Value] = {}
+    data["supported"] = json.Value.Array(list[json.Value] { json.Value.String("2026-07-28"), json.Value.String("2025-11-25") })
+    let error_obj: map[str, json.Value] = map[str, json.Value] {}
     error_obj["code"] = json.int(-32022)
     error_obj["message"] = json.Value.String("Unsupported protocol version")
     error_obj["data"] = json.Value.Object(data)
-    let object: map[str, json.Value] = {}
+    let object: map[str, json.Value] = map[str, json.Value] {}
     object["jsonrpc"] = json.Value.String("2.0")
     object["id"] = id
     object["error"] = json.Value.Object(error_obj)
@@ -272,27 +269,27 @@ fun protocol_error(id: json.Value, requested: str): http.Response {
 }
 
 fun server_identity(): json.Value {
-    let fields: map[str, json.Value] = {}
+    let fields: map[str, json.Value] = map[str, json.Value] {}
     fields["name"] = json.Value.String("qi-mcp-shell-lab")
     fields["version"] = json.Value.String("0.1.0")
     ret json.Value.Object(fields)
 }
 
 fun capabilities(): json.Value {
-    let fields: map[str, json.Value] = {}
-    fields["tools"] = json.Value.Object({})
+    let fields: map[str, json.Value] = map[str, json.Value] {}
+    fields["tools"] = json.Value.Object(map[str, json.Value] {})
     ret json.Value.Object(fields)
 }
 
 fun with_identity(result: map[str, json.Value]): json.Value {
-    let meta: map[str, json.Value] = {}
+    let meta: map[str, json.Value] = map[str, json.Value] {}
     meta["io.modelcontextprotocol/serverInfo"] = server_identity()
     result["_meta"] = json.Value.Object(meta)
     ret json.Value.Object(result)
 }
 
 fun initialize(id: json.Value): http.Response {
-    let fields: map[str, json.Value] = {}
+    let fields: map[str, json.Value] = map[str, json.Value] {}
     fields["protocolVersion"] = json.Value.String("2025-11-25")
     fields["capabilities"] = capabilities()
     fields["serverInfo"] = server_identity()
@@ -300,14 +297,14 @@ fun initialize(id: json.Value): http.Response {
 }
 
 fun discover(id: json.Value): http.Response {
-    let fields: map[str, json.Value] = {}
-    fields["supportedVersions"] = json.Value.Array([json.Value.String("2026-07-28"), json.Value.String("2025-11-25")])
+    let fields: map[str, json.Value] = map[str, json.Value] {}
+    fields["supportedVersions"] = json.Value.Array(list[json.Value] { json.Value.String("2026-07-28"), json.Value.String("2025-11-25") })
     fields["capabilities"] = capabilities()
     ret response(id, with_identity(fields))
 }
 
 fun tools_list(id: json.Value, modern: bool): http.Response {
-    let fields: map[str, json.Value] = {}
+    let fields: map[str, json.Value] = map[str, json.Value] {}
     fields["tools"] = json.Value.Array(shell_tools())
     if modern { ret response(id, with_identity(fields)) }
     ret response(id, json.Value.Object(fields))
@@ -425,7 +422,7 @@ fun main(): void {
     assert(fs.is_dir(args[4]), "job_dir must already exist")
     # The wrapper uses single-quoted PowerShell strings for these trusted paths.
     assert(!strings.contains(args[4], "'"), "job directory may not contain apostrophe")
-    let state = State { jobs: [], seq: 0, token: args[3], dir: args[4], shell_exe: args[5] }
+    let state = State { jobs: list[Job] {}, seq: 0, token: args[3], dir: args[4], shell_exe: args[5] }
     let listener = net.listen("127.0.0.1", port) ?? panic("listen failed")
     let bound = listener.local_port() ?? panic("local_port failed")
     println("QI_MCP_SHELL_LISTEN " + str(bound))

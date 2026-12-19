@@ -40,7 +40,7 @@ fun le64(data: list[u8], offset: i64): i64 {
     ret x
 }
 fun little128(low: i64, high: i64): list[u8] {
-    let b: list[u8] = []
+    let b: list[u8] = list[u8] {}
     for i in 0..8 { push(b, u8(low >> (8 * i))) }
     for i in 0..8 { push(b, u8(high >> (8 * i))) }
     ret b
@@ -73,8 +73,8 @@ fun gcm_powers(h: GF128): list[u8] {
     let h2 = gf128_mul(h, h)
     let h3 = gf128_mul(h2, h)
     let h4 = gf128_mul(h3, h)
-    let p: list[u8] = []
-    for x in [h4, h3, h2, h] { extend(p, little128(reverse64(x.hi), reverse64(x.lo))) }
+    let p: list[u8] = list[u8] {}
+    for x in list[GF128] { h4, h3, h2, h } { extend(p, little128(reverse64(x.hi), reverse64(x.lo))) }
     ret p
 }
 fun gcm_masks(): list[u8] {
@@ -157,8 +157,8 @@ pub fun new_gcm(key: list[u8], hardware: bool): GCM {
     let hw = hardware && aesgcm_available() != 0
     let value = GF128 { hi: gcm_word(h, 0), lo: gcm_word(h, 8) }
     ret GCM { keys: keys, h_hi: value.hi, h_lo: value.lo, hardware: hardware, clmul: hw,
-        powers: if hw { gcm_powers(value) } else { [] },
-        masks: if hw { gcm_masks() } else { [] } }
+        powers: if hw { gcm_powers(value) } else { list[u8] {} },
+        masks: if hw { gcm_masks() } else { list[u8] {} } }
 }
 
 fun counter_block(nonce: list[u8], counter: i64): list[u8] {
@@ -245,7 +245,7 @@ pub fun seal(g: GCM, nonce: list[u8], aad: list[u8], plaintext: list[u8]): list[
 pub fun open(g: GCM, nonce: list[u8], aad: list[u8], ciphertext_tag: list[u8]): option[list[u8]] {
     if nonce.len != 12 || ciphertext_tag.len < 16 { ret none }
     let n = ciphertext_tag.len - 16
-    let ciphertext: list[u8] = []
+    let ciphertext: list[u8] = list[u8] {}
     for i in 0..n { push(ciphertext, ciphertext_tag[i]) }
     let expected = tag(g, nonce, aad, ciphertext)
     let difference = 0

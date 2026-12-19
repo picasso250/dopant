@@ -37,9 +37,18 @@ fun data_only_target(): i64 {
     println("QI_DCE_ASM_DATA_TARGET")
     ret 17
 }
+fun dead_local_view(): i64 {
+    let t = view[i64] { 777001, 777002 }
+    ret t[0]
+}
+fun live_local_view(): i64 {
+    let t = view[i64] { 888001, 888002 }
+    ret t[0]
+}
 fun main(): void {
     assert(direct() == 42)
-    let fs: list[fun(i64): i64] = [indirect]
+    assert(live_local_view() == 888001)
+    let fs: list[fun(i64): i64] = list[fun(i64): i64] { indirect }
     assert(fs[0](41) == 42)
     let capture = 40
     let f = fun(x: i64): i64 {

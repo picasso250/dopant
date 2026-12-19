@@ -56,7 +56,7 @@ fun id_n(n: i64): i64 {
 }
 
 fun alloc_n(n: i64): i64 {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64]{}
     let i = 0
     for i < n {
         push(xs, i)
@@ -91,7 +91,7 @@ fun clamp_add(a: i64, b: i64): i64
 test "enum u8 truncation matches as values and map keys" {
     assert(E.B(u8(257)) == E.B(1), "tuple trunc")
     assert(E.S { v: u8(257) } == E.S { v: 1 }, "struct trunc")
-    let m: map[E, i64] = {}
+    let m: map[E, i64] = map[E, i64]{}
     m[E.B(u8(257))] = 7
     assert(m[E.B(1)] == some(7), "tuple key")
     m[E.S { v: u8(257) }] = 8
@@ -125,7 +125,7 @@ test "str and list and slice ranges, including open ends" {
     assert(s[..] == "abcdef", "str all")
     assert(s[2..2] == "", "str empty")
 
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64]{}
     push(xs, 10)
     push(xs, 20)
     push(xs, 30)
@@ -195,14 +195,14 @@ test "contracts: inline pre, match bindings, and result param shadowing" {
 """
 
 BAD_SRC = """fun bad(): void {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64]{}
     push(xs, 1)
     let sl = xs[0..1]
     sl[0] = 1
     sl.len = 2
     push(sl, 1)
     let eq = sl == sl
-    let m: map[view[i64], i64] = {}
+    let m: map[view[i64], i64] = map[view[i64], i64]{}
 }
 """
 
@@ -251,7 +251,7 @@ fun main(): void {
 """
 
 LIST_OOB = """fun main(): void {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64]{}
     push(xs, 1)
     let sl = xs[0..2]
     print(str(sl.len))
@@ -259,7 +259,7 @@ LIST_OOB = """fun main(): void {
 """
 
 SLICE_OOB = """fun main(): void {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64]{}
     push(xs, 1)
     push(xs, 2)
     let sl = xs[0..2]
@@ -269,7 +269,7 @@ SLICE_OOB = """fun main(): void {
 """
 
 INDEX_OOB = """fun main(): void {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64]{}
     push(xs, 1)
     let sl = xs[0..1]
     print(str(sl[1]))
@@ -284,7 +284,7 @@ STR_OOB = """fun main(): void {
 """
 
 GC_SRC = """fun make_view(): view[i64] {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64]{}
     let i = 0
     for i < 64 {
         push(xs, 1000 + i)
@@ -297,7 +297,7 @@ fun churn(): i64 {
     let i = 0
     let acc = 0
     for i < 20000 {
-        let junk: list[i64] = []
+        let junk: list[i64] = list[i64]{}
         let j = 0
         for j < 48 {
             push(junk, i + j)
@@ -385,10 +385,10 @@ test "six parameter closure abi" {
 }
 
 test "function values in containers" {
-    let cbs: list[fun(i64): i64] = []
+    let cbs: list[fun(i64): i64] = list[fun(i64): i64]{}
     push(cbs, fun(x: i64): i64 { ret x + 1 })
     assert(cbs[0](41) == 42, "list")
-    let m: map[str, fun(i64, i64): i64] = {}
+    let m: map[str, fun(i64, i64): i64] = map[str, fun(i64, i64): i64]{}
     m["add"] = fun(a: i64, b: i64): i64 { ret a + b }
     let got = m["add"]
     let n = match got {
@@ -411,7 +411,7 @@ test "function values in containers" {
     let h = Holder { cb: fun(x: i64): i64 { ret x + 1 } }
     assert(h.cb(41) == 42, "field")
     let mk = fun(): i64[] {
-        let xs: list[i64] = []
+        let xs: list[i64] = list[i64]{}
         push(xs, 42)
         ret xs
     }
@@ -465,7 +465,7 @@ fun cmp(a: fun(i64): i64, b: fun(i64): i64): bool {
 }
 
 fun key(): void {
-    let m: map[fun(i64): i64, i64] = {}
+    let m: map[fun(i64): i64, i64] = map[fun(i64): i64, i64]{}
 }
 
 fun call_bad(): i64 {
@@ -500,7 +500,7 @@ fun use_ext(): fun(): i64 {
 """
 
 FN_GC = r"""fun make(): fun(): i64 {
-    let xs: list[i64] = []
+    let xs: list[i64] = list[i64]{}
     push(xs, 42)
     push(xs, 7)
     let s = "hello"
@@ -513,7 +513,7 @@ fun churn(): i64 {
     let i = 0
     let acc = 0
     for i < 20000 {
-        let junk: list[i64] = []
+        let junk: list[i64] = list[i64]{}
         let j = 0
         for j < 48 {
             push(junk, i + j)
@@ -564,10 +564,10 @@ fun bad(n: i64): void {
     let box = Box { v: n }
     box.v = n
     box.take(n)
-    let xs: list[u8] = []
+    let xs: list[u8] = list[u8]{}
     push(xs, n)
     xs[0] = n
-    let m: map[u8, u8] = {}
+    let m: map[u8, u8] = map[u8, u8]{}
     m[n] = n
     m[n]
 }
@@ -610,11 +610,11 @@ test "lossless literals and explicit conversions" {
     assert(b == 1 && widened == 1 && i64(b) == 1, "explicit narrowing and widening")
     assert(u8(0 - 1) == 255 && u8(256) == 0, "explicit low eight bits")
     assert(take(u8(n)) == 1 && take(255) == 255, "calls")
-    let xs: list[u8] = []
+    let xs: list[u8] = list[u8]{}
     push(xs, u8(n))
     xs[0] = u8(258)
     assert(xs[0] == 2, "list")
-    let m: map[u8, u8] = {}
+    let m: map[u8, u8] = map[u8, u8]{}
     m[u8(n)] = u8(258)
     assert(m[1] == some(2), "map")
     let f = fun(x: u8): u8 { ret x }
@@ -736,7 +736,7 @@ def main() -> int:
         else:
             print(f"  PASS  logic cross-build ({cross})")
 
-        if not expect_codes(compiler, work, "bad.dp", BAD_SRC, ["E0317", "E0317", "E0312", "E0313", "E0316"]):
+        if not expect_codes(compiler, work, "bad.dp", BAD_SRC, ["E0317", "E0317", "E0312", "E0313", "E0316", "E0316"]):
             failed = True
         if not expect_codes(compiler, work, "narrow_bad.dp", NARROW_BAD, ["E0305", "E0304", "E0304", "E0311", "E0311", "E0304", "E0304", "E0311", "E0312", "E0304", "E0310", "E0304", "E0310"]):
             failed = True
@@ -813,7 +813,7 @@ def main() -> int:
             work,
             "fn_bad.dp",
             FN_BAD,
-            ["E0205", "E0313", "E0316", "E0311", "E0311", "E0317", "E0311", "E0311", "E0311"],
+            ["E0205", "E0313", "E0316", "E0316", "E0311", "E0311", "E0317", "E0311", "E0311", "E0311"],
         ):
             failed = True
 

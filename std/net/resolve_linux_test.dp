@@ -1,12 +1,6 @@
 # Fixture bytes are generated independently of the DNS encoder.
 fun dns_fixture(): list[u8] {
-    ret [u8(18),52,129,128,0,1,0,5,0,0,0,0,
-        1,97,4,116,101,115,116,0,0,1,0,1,
-        192,12,0,5,0,1,0,0,0,60,0,4,1,98,192,14,
-        1,120,192,14,0,1,0,1,0,0,0,60,0,4,9,9,9,9,
-        192,36,0,1,0,1,0,0,0,60,0,4,192,0,2,1,
-        192,36,0,1,0,1,0,0,0,60,0,4,192,0,2,2,
-        192,36,0,1,0,1,0,0,0,60,0,4,192,0,2,1]
+    ret list[u8] { u8(18), 52, 129, 128, 0, 1, 0, 5, 0, 0, 0, 0, 1, 97, 4, 116, 101, 115, 116, 0, 0, 1, 0, 1, 192, 12, 0, 5, 0, 1, 0, 0, 0, 60, 0, 4, 1, 98, 192, 14, 1, 120, 192, 14, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 9, 9, 9, 9, 192, 36, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1, 192, 36, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 2, 192, 36, 0, 1, 0, 1, 0, 0, 0, 60, 0, 4, 192, 0, 2, 1 }
 }
 
 fun dns_expect_error(packet: list[u8], size: i64): void {
@@ -18,18 +12,18 @@ fun dns_expect_error(packet: list[u8], size: i64): void {
 
 test "resolv.conf and hosts parser" {
     let hosts = dns_hosts("::1 a.test\n 192.0.2.1 A.TEST alias #ignored\n192.0.2.2 a.test\n192.0.2.1 a.test\n", "a.test")
-    assert(dns_equal_strings(hosts, ["192.0.2.1", "192.0.2.2"]))
+    assert(dns_equal_strings(hosts, list[str] { "192.0.2.1", "192.0.2.2" }))
     let servers = dns_servers("nameserver ::1\n nameserver 127.0.0.53 # stub\nnameserver 8.8.8.8\nnameserver 8.8.8.8\n nameserver\t1.1.1.1\nnameserver 9.9.9.9\n")
-    assert(dns_equal_strings(servers, ["127.0.0.53", "8.8.8.8", "1.1.1.1"]))
+    assert(dns_equal_strings(servers, list[str] { "127.0.0.53", "8.8.8.8", "1.1.1.1" }))
 }
 test "DNS wire query and compressed CNAME with unrelated and duplicate A records" {
     let q = dns_query("a.test", 4660)
-    let expected: list[u8] = [18,52,1,0,0,1,0,0,0,0,0,0,1,97,4,116,101,115,116,0,0,1,0,1]
+    let expected: list[u8] = list[u8] { 18, 52, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1, 97, 4, 116, 101, 115, 116, 0, 0, 1, 0, 1 }
     assert(q.len == expected.len)
     for i in 0..q.len { assert(q[i] == expected[i]) }
     let packet = dns_fixture()
     let result = dns_response(view(packet), 4660, "a.test") ?? panic("fixture")
-    assert(dns_equal_strings(result, ["192.0.2.1", "192.0.2.2"]))
+    assert(dns_equal_strings(result, list[str] { "192.0.2.1", "192.0.2.2" }))
     for i in 0..packet.len { dns_expect_error(packet, i) }
 }
 test "reject transaction, question, compression and RR bounds mismatches" {
@@ -40,18 +34,18 @@ test "reject transaction, question, compression and RR bounds mismatches" {
     packet[13] = 'z'
     dns_expect_error(packet, packet.len)
     packet = dns_fixture()
-    packet[25] = 24 # pointer to self
+    packet[25] = 24  # pointer to self
     dns_expect_error(packet, packet.len)
     packet = dns_fixture()
-    packet[35] = 255 # overlarge RDLENGTH
+    packet[35] = 255  # overlarge RDLENGTH
     dns_expect_error(packet, packet.len)
     packet = dns_fixture()
-    packet[37] = 'a' # CNAME to self
+    packet[37] = 'a'  # CNAME to self
     dns_expect_error(packet, packet.len)
     packet = dns_fixture()
-    packet[3] = 131 # NXDOMAIN
+    packet[3] = 131  # NXDOMAIN
     dns_expect_error(packet, packet.len)
     packet = dns_fixture()
-    packet[2] = 131 # TC
+    packet[2] = 131  # TC
     dns_expect_error(packet, packet.len)
 }

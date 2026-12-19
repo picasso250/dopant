@@ -58,7 +58,7 @@ fun main(): void {
     let scale = fun(a: f32, b: f64, c: f32, d: f64, e: f32): f64 {
         ret f64((a - c) * (e + bias)) + b / d + p.y
     }
-    let callbacks = [scale]
+    let callbacks = list[fun(f32, f64, f32, f64, f32): f64] { scale }
     assert(callbacks[0](2.0, 6.0, 1.5, 3.0, 0.5) == 3.0)
     let xs: list[f32] = list_fill(2, -0.0)
     xs[0] += 0.75
@@ -69,13 +69,13 @@ fun main(): void {
     xs[0] -= 0.25
     let view = xs[0..2]
     assert(view[0] == bias && f32_bits(view[1]) == f32_bits(x))
-    let vals: list[f64] = [1.25, 2.75]
+    let vals: list[f64] = list[f64] { 1.25, 2.75 }
     let total = 0.0
     for v in vals {
         total += v
     }
     assert(total == 4.0)
-    let m: map[str, f32] = { "x": x }
+    let m: map[str, f32] = map[str, f32] { "x": x }
     assert(m["x"] == some(x))
     let tagged = Value.Double { number: nan }
     assert(tagged != tagged && Value.Single(negzero) == Value.Single(0.0))

@@ -9,13 +9,13 @@ fun nib(c: u8): i64 {
 }
 fun unhex(s: str): list[u8] {
     assert(s.len % 2 == 0, "odd hex input")
-    let b: list[u8] = []
+    let b: list[u8] = list[u8] {}
     for i in 0..s.len / 2 { push(b, u8(nib(s[2 * i]) * 16 + nib(s[2 * i + 1]))) }
     ret b
 }
 fun tohex(input: list[u8]): str {
     let symbols = "0123456789abcdef"
-    let b: list[u8] = []
+    let b: list[u8] = list[u8] {}
     for c in input {
         push(b, symbols[i64(c) >> 4])
         push(b, symbols[i64(c) & 15])

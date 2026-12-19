@@ -30,7 +30,7 @@ fun main(): void {
     require_cloexec(client.fd)
     require_cloexec(server.fd)
 
-    let child = process.spawn("/fdprobe", [str(listener.fd), str(client.fd), str(server.fd)]) ?? panic("spawn fd probe")
+    let child = process.spawn("/fdprobe", list[str] { str(listener.fd), str(client.fd), str(server.fd) }) ?? panic("spawn fd probe")
     let start = time.now_ms() ?? panic("clock")
     for true {
         let result = child.try_wait() ?? panic("wait")

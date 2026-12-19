@@ -29,14 +29,14 @@ fun sema_sym_key(a: str, b: str): str {
 }
 fun sema_symtab_new(): SemaSymbolTable {
     ret SemaSymbolTable {
-        structs: {},
-        enums: {},
-        funcs: {},
-        methods: {},
-        externs: {},
-        globals: {},
-        file_pkgs: {},
-        imports: {},
+        structs: map[str, i64] {},
+        enums: map[str, i64] {},
+        funcs: map[str, i64] {},
+        methods: map[str, i64] {},
+        externs: map[str, i64] {},
+        globals: map[str, i64] {},
+        file_pkgs: map[str, str] {},
+        imports: map[str, str] {},
     }
 }
 fun sema_symtab_add_struct(syms: SemaSymbolTable, name: str, idx: i64): void {
@@ -232,7 +232,7 @@ fun sema_is_fn(t: str): i64 {
     ret 1
 }
 fun sema_fn_params(t: str): str[] {
-    let out: list[str] = []
+    let out: list[str] = list[str] {}
     if sema_is_fn(t) == 0 {
         ret out
     }
@@ -448,7 +448,7 @@ fun sema_map_val(t: str): str {
     ret ""
 }
 fun sema_display_name(s: str): str {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     let i = 0
     for i < s.len {
         if i + 1 < s.len && s.data[i] == 58 && s.data[i + 1] == 58 {
@@ -535,7 +535,7 @@ fun sema_resolve_type(syms: SemaSymbolTable, file: str, raw: str): str {
     }
     if sema_is_fn(raw) == 1 {
         let parts = sema_fn_params(raw)
-        let resolved: list[str] = []
+        let resolved: list[str] = list[str] {}
         let fi = 0
         for fi < parts.len {
             push(resolved, sema_resolve_type(syms, file, parts.data[fi]))
@@ -602,7 +602,7 @@ fun sema_resolve_type(syms: SemaSymbolTable, file: str, raw: str): str {
 fun sema_resolve_generic_name(syms: SemaSymbolTable, file: str, raw: str): str {
     if mono_bracket(raw) < 0 { ret raw }
     let args = mono_args(raw)
-    let resolved: list[str] = []
+    let resolved: list[str] = list[str] {}
     let i = 0
     for i < args.len {
         push(resolved, sema_resolve_type(syms, file, args.data[i]))
@@ -947,7 +947,7 @@ fun sema_first_bad_map_key(program: AstProgram, syms: SemaSymbolTable, typ: str)
     }
     if sema_is_map(typ) == 1 {
         let kt = sema_map_key(typ)
-        if sema_is_hashable_rec(program, syms, kt, []) == 0 {
+        if sema_is_hashable_rec(program, syms, kt, list[str] {}) == 0 {
             ret kt
         }
         let b1 = sema_first_bad_map_key(program, syms, kt)
@@ -1029,7 +1029,7 @@ fun sema_fields_hint(owner: str, fields: AstStructField[]): str {
     if fields.len == 0 {
         ret "'" + owner + "' has no fields"
     }
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     extend(buf, "available fields on '" + owner + "': ")
     let i = 0
     for i < fields.len {
@@ -1048,7 +1048,7 @@ fun sema_fmt_loc(file: str, line: i64): str {
     ret ""
 }
 fun sema_fmt_fields(fields: AstStructField[]): str {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     let i = 0
     for i < fields.len {
         if i > 0 {
@@ -1062,7 +1062,7 @@ fun sema_fmt_fields(fields: AstStructField[]): str {
     ret __str_new(buf.data, buf.len)
 }
 fun sema_fmt_struct_def(st: AstStructDef): str {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     extend(buf, "type ")
     extend(buf, sema_display_name(st.name))
     if st.fields.len == 0 {
@@ -1091,7 +1091,7 @@ fun sema_fmt_enum_variant(en_name: str, v: AstEnumVariant): str {
     ret sema_display_name(en_name) + "." + sema_fmt_enum_variant_short(v)
 }
 fun sema_fmt_enum_def(en: AstEnumDef): str {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     extend(buf, "enum ")
     extend(buf, sema_display_name(en.name))
     extend(buf, " { ")
@@ -1108,7 +1108,7 @@ fun sema_fmt_enum_def(en: AstEnumDef): str {
     ret __str_new(buf.data, buf.len)
 }
 fun sema_fmt_func_def(fn: AstFunDef): str {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     extend(buf, "fun ")
     if fn.recv_type.len > 0 {
         extend(buf, "(")
@@ -1135,7 +1135,7 @@ fun sema_fmt_func_def(fn: AstFunDef): str {
     ret __str_new(buf.data, buf.len)
 }
 fun sema_fmt_type_methods_or_def(program: AstProgram, syms: SemaSymbolTable, typ: str): str {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     let count = 0
     let i = 0
     for i < program.funcs.len {
@@ -1305,7 +1305,7 @@ fun struct_field_width(name: str): i64 {
     ret 8
 }
 fun natural_struct_layout(fields: AstStructField[]): NaturalLayout {
-    let offsets: list[i64] = []
+    let offsets: list[i64] = list[i64] {}
     let size = 0
     let alignment = 1
     for field in fields {

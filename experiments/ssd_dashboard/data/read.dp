@@ -34,14 +34,14 @@ fun text(v: json.Value, k: str): str {
 }
 fun chunk(path: str, at: i64, n: i64): str {
     let f = fs.open(path, fs.Mode.Read) ?? ret ""
-    let b = read_chunk(f, at, n) ?? []
+    let b = read_chunk(f, at, n) ?? list[u8] {}
     f.close() ?? ret ""
     ret str(view(b))
 }
 
 fun read_chunk(f: fs.File, at: i64, n: i64): !list[u8] {
     f.seek(at)?
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     let buf = list_fill(n, u8(0))
     for out.len < n {
         buf.len = n - out.len
@@ -72,7 +72,7 @@ fun wanted(raw: str, filtered: bool): bool {
     ret strings.contains(low, "nvtopps") || strings.contains(low, "weixin-ds-bridge")
 }
 fun rows(path: str, start: i64, filtered: bool): option[Scan] {
-    let result: list[json.Value] = []
+    let result: list[json.Value] = list[json.Value] {}
     let offset = start
     let depth = 0
     let quoted = false
@@ -145,7 +145,7 @@ pub fun read_window(path: str): option[Window] {
     let nv = 0
     let bridge = 0
     let pages = -1
-    let sums: map[str, i64] = {}
+    let sums: map[str, i64] = map[str, i64] {}
     for row in cats.rows {
         if number(row, "Disk") != 1 { continue }
         let n = number(row, "Bytes")
@@ -168,7 +168,7 @@ pub fun read_window(path: str): option[Window] {
         if end_at >= 0 {
             match json.parse(tail[0..end_at]) {
                 ok(m) => {
-                    for row in (field(m, "Counters").as_array() ?? []) {
+                    for row in (field(m, "Counters").as_array() ?? list[json.Value] {}) {
                         if text(row, "Name") == "Memory pages written" { pages = field(row, "EstimatedPageBytes").as_i64() ?? -1 }
                     }
                 }
@@ -176,7 +176,7 @@ pub fun read_window(path: str): option[Window] {
             }
         }
     }
-    let apps: list[Metric] = []
+    let apps: list[Metric] = list[Metric] {}
     for name, amount in sums { push(apps, Metric { name: name, amount: amount }) }
     sort.by[Metric](apps, fun(a: Metric, b: Metric): bool { ret a.amount > b.amount })
     ret some(Window { started: text(header, "started"), ended: text(header, "ended"), seconds: i64(field(header, "seconds").as_f64() ?? 0.0), total: total, unknown: unknown, nvidia: nv, bridge: bridge, pages: pages, apps: apps })
@@ -186,12 +186,12 @@ pub fun root(): str {
 }
 pub fun load(cache: map[str, option[Window]]): list[Window] {
     let dir = root()
-    let names = fs.list_names(dir) ?? []
+    let names = fs.list_names(dir) ?? list[str] {}
     sort.strs(names)
-    let out: list[Window] = []
+    let out: list[Window] = list[Window] {}
     let i = names.len - 1
     let examined = 0
-    let keep: map[str, bool] = {}
+    let keep: map[str, bool] = map[str, bool] {}
     for i >= 0 && out.len < 12 && examined < 16 {
         let name = names[i]
         i -= 1

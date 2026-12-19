@@ -23,7 +23,7 @@ fun main(): void {
         err(_) => {}
         ok(_) => panic("missing chdir succeeded")
     }
-    let empty: list[u8] = []
+    let empty: list[u8] = list[u8] {}
     assert((os.read_stdin_into(empty) ?? panic("empty stdin")) == 0, "empty buffer")
     println("QI_OS_LINUX_VM_OK")
 }

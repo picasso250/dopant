@@ -17,11 +17,11 @@ fun run(file: str): !void {
     expected(db, "missing", none)?
     kv.put(db, "", view(""))?
     kv.put(db, "中文", view("first"))?
-    let key = str(view([0, 255, 128]))
-    let buf: list[u8] = [1, 2, 0, 255, 5]
+    let key = str(view(list[u8] { 0, 255, 128 }))
+    let buf: list[u8] = list[u8] { 1, 2, 0, 255, 5 }
     kv.put(db, key, buf[1..4])?
     buf[1] = u8(77)
-    expected(db, key, some(str(view([2, 0, 255]))))?
+    expected(db, key, some(str(view(list[u8] { 2, 0, 255 }))))?
     kv.put(db, "中文", view("second"))?
     kv.put(db, "gone", view("old"))?
     assert(kv.del(db, "gone")?)
@@ -46,7 +46,7 @@ fun run(file: str): !void {
     let after = fs.stat(file)?
     assert(after.size < before.size)
     assert(!fs.exists(side))
-    expected(db2, key, some(str(view([2, 0, 255]))))?
+    expected(db2, key, some(str(view(list[u8] { 2, 0, 255 }))))?
     kv.put(db2, "中文", view("third"))?
     kv.sync(db2)?
     # Append a prefix of the next record, as a killed writer might.

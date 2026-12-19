@@ -10,7 +10,7 @@ fun narrow_return(): u8 {
     ret u8(300)
 }
 fun main(): void {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     push(buf, 255)
     if to_upper('h') != 'H' || to_upper('i') != 'I' || to_upper('z') != 90 || narrow_return() != 44 || buf.data[0] != 255 {
         ExitProcess(1)

@@ -8,7 +8,7 @@ fun words(b: list[u8], vs: list[i64], n: i64): void {
 fun pad(b: list[u8], a: i64): void {
     for b.len % a != 0 { push(b, u8(0)) }
 }
-fun ins(b: list[u8], lo: i64, hi: i64): void { words(b, [lo, hi], 8) }
+fun ins(b: list[u8], lo: i64, hi: i64): void { words(b, list[i64] { lo, hi }, 8) }
 fun mov_const(b: list[u8], r: i64, offset: i64): void {
     assert(r >= 0 && r < 255 && offset >= 0 && offset < 65536 && offset % 4 == 0)
     ins(b, 0x7a02 | (r << 16) | ((offset / 4) << 40), 0x03ffde0000000f00)
@@ -22,7 +22,7 @@ fun store(b: list[u8], base: i64, r: i64): void {
     ins(b, 0x7986 | (base << 24) | (r << 32), 0x03ffde000c101900)
 }
 fun kernel(r: i64): list[u8] {
-    let b: list[u8] = []
+    let b: list[u8] = list[u8] {}
     mov_const(b, 1, 0x28)
     mov_const(b, 2, 0x160)
     mov_const(b, 3, 0x164)
@@ -36,21 +36,21 @@ fun kernel(r: i64): list[u8] {
     ret b
 }
 fun rec(b: list[u8], a: i64, payload: list[u8]): void {
-    words(b, [4, a], 1)
+    words(b, list[i64] { 4, a }, 1)
     put(b, payload.len, 2)
     extend(b, payload)
 }
 fun inline_attr(b: list[u8], a: i64, v: i64): void {
-    words(b, [3, a], 1)
+    words(b, list[i64] { 3, a }, 1)
     put(b, v, 2)
 }
 fun packed(vs: list[i64], n: i64): list[u8] {
-    let b: list[u8] = []
+    let b: list[u8] = list[u8] {}
     words(b, vs, n)
     ret b
 }
 fun string_table(names: list[str], offsets: list[i64]): list[u8] {
-    let b: list[u8] = []
+    let b: list[u8] = list[u8] {}
     for name in names {
         push(offsets, b.len)
         extend(b, name)
@@ -60,12 +60,12 @@ fun string_table(names: list[str], offsets: list[i64]): list[u8] {
 }
 fun symbol(b: list[u8], name: i64, kind: i64, other: i64, sec: i64, size: i64): void {
     put(b, name, 4)
-    words(b, [kind, other], 1)
+    words(b, list[i64] { kind, other }, 1)
     put(b, sec, 2)
-    words(b, [0, size], 8)
+    words(b, list[i64] { 0, size }, 8)
 }
 fun note(kind: i64, d: list[u8]): list[u8] {
-    let b = packed([12, d.len, kind], 4)
+    let b = packed(list[i64] { 12, d.len, kind }, 4)
     extend(b, "NVIDIA Corp")
     push(b, u8(0))
     extend(b, d)
@@ -86,49 +86,49 @@ fun sec(body: list[u8], kind: i64, flags: i64, a: i64, link: i64, info: i64, ent
 fun cubin(code: list[u8], vector: bool): list[u8] {
     let regs = if vector { 16 } else { 8 }
     let param_size = if vector { 28 } else { 16 }
-    let offsets = if vector { [0, 8, 16, 24] } else { [0, 8, 12] }
-    let sizes = if vector { [8, 8, 8, 4] } else { [8, 4, 4] }
-    let names = ["", ".shstrtab", ".strtab", ".symtab", ".nv.info", ".note.nv.tkinfo", ".note.nv.cuinfo", ".nv.callgraph", ".nv.info.write_value", ".nv.constant0.write_value", ".text.write_value"]
-    let shn: list[i64] = []
+    let offsets = if vector { list[i64] { 0, 8, 16, 24 } } else { list[i64] { 0, 8, 12 } }
+    let sizes = if vector { list[i64] { 8, 8, 8, 4 } } else { list[i64] { 8, 4, 4 } }
+    let names = list[str] { "", ".shstrtab", ".strtab", ".symtab", ".nv.info", ".note.nv.tkinfo", ".note.nv.cuinfo", ".nv.callgraph", ".nv.info.write_value", ".nv.constant0.write_value", ".text.write_value" }
+    let shn: list[i64] = list[i64] {}
     let sh = string_table(names, shn)
-    let sn = [""]
+    let sn = list[str] { "" }
     for i in 4..11 { push(sn, names[i]) }
     push(sn, "write_value")
-    let stn: list[i64] = []
+    let stn: list[i64] = list[i64] {}
     let st = string_table(sn, stn)
     let sym = list_fill(24, u8(0))
     for i in 4..11 { symbol(sym, stn[i - 3], 3, 0, i, 0) }
     symbol(sym, stn[8], 0x12, 0x10, 10, code.len)
-    let info: list[u8] = []
-    for a in [0x2f, 0x11, 0x12] { rec(info, a, packed([8, if a == 0x2f { regs } else { 0 }], 4)) }
-    let no: list[i64] = []
-    let ns = string_table(["", "qi-probe", "native", "sm89", ""], no)
-    let desc = packed([2, 0, no[1], no[2], no[3], no[4]], 4)
+    let info: list[u8] = list[u8] {}
+    for a in list[i64] { 0x2f, 0x11, 0x12 } { rec(info, a, packed(list[i64] { 8, if a == 0x2f { regs } else { 0 } }, 4)) }
+    let no: list[i64] = list[i64] {}
+    let ns = string_table(list[str] { "", "qi-probe", "native", "sm89", "" }, no)
+    let desc = packed(list[i64] { 2, 0, no[1], no[2], no[3], no[4] }, 4)
     extend(desc, ns)
     pad(desc, 4)
-    let cu = packed([2, 89], 2)
+    let cu = packed(list[i64] { 2, 89 }, 2)
     put(cu, 130, 4)
-    let graph: list[u8] = []
-    for i in [-1, -2, -3, -4] { words(graph, [0, i], 4) }
-    let ki: list[u8] = []
-    rec(ki, 0x37, packed([130], 4))
+    let graph: list[u8] = list[u8] {}
+    for i in list[i64] { -1, -2, -3, -4 } { words(graph, list[i64] { 0, i }, 4) }
+    let ki: list[u8] = list[u8] {}
+    rec(ki, 0x37, packed(list[i64] { 130 }, 4))
     inline_attr(ki, 0x1b, 255)
     inline_attr(ki, 0x5f, 0)
-    let param = packed([6], 4)
-    words(param, [0x160, param_size], 2)
+    let param = packed(list[i64] { 6 }, 4)
+    words(param, list[i64] { 0x160, param_size }, 2)
     rec(ki, 0x0a, param)
     inline_attr(ki, 0x19, param_size)
     for j in 0..offsets.len {
         let i = offsets.len - 1 - j
-        let p = packed([0], 4)
+        let p = packed(list[i64] { 0 }, 4)
         let offset = offsets[i]
         let size = sizes[i]
-        words(p, [i, offset], 2)
+        words(p, list[i64] { i, offset }, 2)
         put(p, (size << 18) | 0x1f000, 4)
         rec(ki, 0x17, p)
     }
-    let exits: list[i64] = []
-    let ctaid: list[i64] = []
+    let exits: list[i64] = list[i64] {}
+    let ctaid: list[i64] = list[i64] {}
     assert(code.len % 16 == 0, "SM89 instructions must be 128 bits")
     for i in 0..code.len / 16 {
         let at = i * 16
@@ -139,9 +139,9 @@ fun cubin(code: list[u8], vector: bool): list[u8] {
     assert(exits.len > 0, "kernel needs EXIT")
     rec(ki, 0x1c, packed(exits, 4))
     if ctaid.len > 0 { rec(ki, 0x1d, packed(ctaid, 4)) }
-    let sections = [sec([], 0, 0, 0, 0, 0, 0), sec(sh, 3, 0, 1, 0, 0, 0), sec(st, 3, 0, 1, 0, 0, 0), sec(sym, 2, 0, 8, 2, 8, 24), sec(info, 0x70000000, 0, 4, 3, 0, 0), sec(note(2000, desc), 7, 0x2000000, 4, 0, 0, 0), sec(note(1000, cu), 7, 0x1000040, 4, 5, 0, 0), sec(graph, 0x70000001, 0, 4, 3, 0, 8), sec(ki, 0x70000000, 0x40, 4, 3, 10, 0), sec(list_fill(0x160 + param_size, u8(0)), 1, 0x42, 4, 0, 10, 0), sec(code, 1, 6, 128, 3, (regs << 24) | 8, 0)]
+    let sections = list[i64] { sec(list[u8] {}, 0, 0, 0, 0, 0, 0), sec(sh, 3, 0, 1, 0, 0, 0), sec(st, 3, 0, 1, 0, 0, 0), sec(sym, 2, 0, 8, 2, 8, 24), sec(info, 0x70000000, 0, 4, 3, 0, 0), sec(note(2000, desc), 7, 0x2000000, 4, 0, 0, 0), sec(note(1000, cu), 7, 0x1000040, 4, 5, 0, 0), sec(graph, 0x70000001, 0, 4, 3, 0, 8), sec(ki, 0x70000000, 0x40, 4, 3, 10, 0), sec(list_fill(0x160 + param_size, u8(0)), 1, 0x42, 4, 0, 10, 0), sec(code, 1, 6, 128, 3, (regs << 24) | 8, 0) }
     let img = list_fill(64, u8(0))
-    let headers: list[u8] = []
+    let headers: list[u8] = list[u8] {}
     let start = 0
     let end = 0
     for i in 0..sections.len {
@@ -153,10 +153,10 @@ fun cubin(code: list[u8], vector: bool): list[u8] {
             if start == 0 { start = off }
             end = img.len
         }
-        words(headers, [shn[i], x.kind], 4)
-        words(headers, [x.flags, 0, off, x.body.len], 8)
-        words(headers, [x.link, x.info], 4)
-        words(headers, [x.alignment, x.entsize], 8)
+        words(headers, list[i64] { shn[i], x.kind }, 4)
+        words(headers, list[i64] { x.flags, 0, off, x.body.len }, 8)
+        words(headers, list[i64] { x.link, x.info }, 4)
+        words(headers, list[i64] { x.alignment, x.entsize }, 8)
     }
     pad(img, 8)
     let shoff = img.len
@@ -166,15 +166,15 @@ fun cubin(code: list[u8], vector: bool): list[u8] {
         let t = if i == 0 { 6 } else { 1 }
         let off = if i == 1 { start } else { phoff }
         let n = if i == 1 { end - start } else { 168 }
-        words(img, [t, 5], 4)
-        words(img, [off, 0, 0, n, n, 8], 8)
+        words(img, list[i64] { t, 5 }, 4)
+        words(img, list[i64] { off, 0, 0, n, n, 8 }, 8)
     }
-    let h = packed([127, 69, 76, 70, 2, 1, 1, 65, 8, 0, 0, 0, 0, 0, 0, 0], 1)
-    words(h, [2, 190], 2)
+    let h = packed(list[i64] { 127, 69, 76, 70, 2, 1, 1, 65, 8, 0, 0, 0, 0, 0, 0, 0 }, 1)
+    words(h, list[i64] { 2, 190 }, 2)
     put(h, 1, 4)
-    words(h, [0, phoff, shoff], 8)
+    words(h, list[i64] { 0, phoff, shoff }, 8)
     put(h, 0x6005904, 4)
-    words(h, [64, 56, 3, 64, sections.len, 1], 2)
+    words(h, list[i64] { 64, 56, 3, 64, sections.len, 1 }, 2)
     assert(h.len == 64)
     for i in 0..64 { img[i] = h[i] }
     ret img

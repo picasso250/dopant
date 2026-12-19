@@ -1,5 +1,5 @@
 fun pattern(n: i64): list[u8] {
-    let data: list[u8] = []
+    let data: list[u8] = list[u8] {}
     for i in 0..n { push(data, u8(i % 251)) }
     ret data
 }

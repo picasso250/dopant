@@ -48,7 +48,7 @@ fun sub_byte(x: i64): i64 {
 }
 
 fun sbox(): list[u8] {
-    let t: list[u8] = []
+    let t: list[u8] = list[u8] {}
     for i in 0..256 { push(t, u8(sub_byte(i))) }
     ret t
 }

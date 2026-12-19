@@ -41,7 +41,7 @@ fun wait_success(pid: i64): void {
 fun main(): void {
     enable_loopback()
     let server = launch("/server")
-    let delay: list[i64] = [0, 50000000]  # 50 ms nanosleep
+    let delay: list[i64] = list[i64] { 0, 50000000 }  # 50 ms nanosleep
     let ready = false
     for attempt in 0..100 {
         if fs.exists("/m8-port") {

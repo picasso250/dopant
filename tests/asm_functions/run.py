@@ -43,7 +43,7 @@ def main() -> None:
         # Ordinary source-level assembler output must retain linked ASM.
         asm = tmp / "output.asm"
         success("build", "--asm", asm, "-o", tmp / "with-asm.exe", src)
-        asm_text = asm.read_text()
+        asm_text = asm.read_text(encoding="utf-8")
         assert "asm_add:" in asm_text and "asm_twice:" in asm_text
 
         missing_file = tmp / "missing_file.dp"

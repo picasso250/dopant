@@ -1,6 +1,6 @@
 test "byte-oriented search and split preserve arbitrary bytes" {
-    let raw = str(view([u8(255), u8(0), u8(128), u8(255)]))
-    let needle = str(view([u8(0), u8(128)]))
+    let raw = str(view(list[u8] { u8(255), u8(0), u8(128), u8(255) }))
+    let needle = str(view(list[u8] { u8(0), u8(128) }))
     assert(find(raw, needle) == some(1))
     assert(contains(raw, needle))
     assert(starts_with(raw, raw[..1]))
@@ -23,12 +23,12 @@ test "trim preserves non-ASCII whitespace and raw byte semantics" {
 }
 
 test "join preserves empty elements and arbitrary bytes" {
-    let empty: list[str] = []
+    let empty: list[str] = list[str] {}
     assert(join(view(empty), ",") == "")
-    assert(join(view(["", "a", "", ""]), "-") == "-a--")
-    assert(join(view(["你", "好"]), "·") == "你·好")
-    let raw = str(view([u8(255), u8(0)]))
-    assert(join(view([raw, raw]), "") == raw + raw)
+    assert(join(view(list[str] { "", "a", "", "" }), "-") == "-a--")
+    assert(join(view(list[str] { "你", "好" }), "·") == "你·好")
+    let raw = str(view(list[u8] { u8(255), u8(0) }))
+    assert(join(view(list[str] { raw, raw }), "") == raw + raw)
 }
 
 test "replace_all uses byte boundaries and non-overlapping matches" {
@@ -39,7 +39,7 @@ test "replace_all uses byte boundaries and non-overlapping matches" {
     assert(replace_all("", "", "X") == "X")
     assert(replace_all("", "x", "y") == "")
     assert(replace_all("abc", "", "X") == "XaXbXcX")
-    let raw = str(view([u8(255), u8(0)]))
+    let raw = str(view(list[u8] { u8(255), u8(0) }))
     assert(replace_all(raw, "", "X") == "X" + raw[..1] + "X" + raw[1..] + "X")
     let wide = "中"
     assert(replace_all(wide, "", "X") == "X" + wide[..1] + "X" + wide[1..2] + "X" + wide[2..] + "X")

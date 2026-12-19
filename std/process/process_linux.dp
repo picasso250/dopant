@@ -21,7 +21,7 @@ fun get_u32(buf: list[u8], at: i64): i64 {
 
 fun platform_spawn(executable: str, args: list[str], inherit_stdio: bool): !i64 {
     # Keep all C strings and pointer array live until fork / execve.
-    let keep: list[list[u8]] = []
+    let keep: list[list[u8]] = list[list[u8]] {}
     let exe = cstring(executable)
     push(keep, exe)
     let pointers = list_fill((args.len + 2) * 8, u8(0))
@@ -68,7 +68,7 @@ fun platform_kill(pid: i64): !void {
 fun platform_close(pid: i64): !void { ret }
 
 fun platform_capture(executable: str, args: list[str], max_bytes: i64, timeout_ms: i64): !os.Captured {
-    let argv: list[str] = [executable]
+    let argv: list[str] = list[str] { executable }
     extend(argv, view(args))
     ret os.capture_argv(executable, argv, max_bytes, timeout_ms)
 }

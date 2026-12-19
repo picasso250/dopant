@@ -66,7 +66,7 @@ fun format_bits(bits: i64, fraction: i64, bias: i64): str {
         sig = sig >> 1
         exponent += 1
     }
-    let limbs: list[i64] = []
+    let limbs: list[i64] = list[i64] {}
     for sig > 0 {
         push(limbs, sig % 1000000000)
         sig = sig / 1000000000
@@ -81,7 +81,7 @@ fun format_bits(bits: i64, fraction: i64, bias: i64): str {
         decimal_scale(limbs, 2, 0)
         exponent -= 1
     }
-    let digits: list[u8] = []
+    let digits: list[u8] = list[u8] {}
     let i = limbs.len
     for i > 0 {
         i -= 1

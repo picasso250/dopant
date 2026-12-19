@@ -21,10 +21,6 @@ named individual root source files are compiled as requested.
 
 An extensionless import `path/name` resolves either `path/name.dp` or a directory `path/name/`. Both present is an ambiguity error, even if the directory is empty. The same rule applies to relative imports, the std namespace, cached dependency submodules and logical paths passed to `dopant doc`. A directory package owns its immediate selected source files; do not import one of those files as another module in the same compilation. Use a single entry file when importing sibling file modules.
 
-## API design: Standard Library Convergence
-
-Follow principle 8 in [`DESIGN.md`](../DESIGN.md). Common capabilities shared by mature standard libraries belong in Qi's standard library. Before designing an API, compare established names, parameter order, types and behavior; choose the most reasonable familiar convention rather than inventing a new one. If a better design is warranted, retain at least one conventional entry point and expose the improvement as an additional `pub` API, sharing implementation wherever possible. Adapt to Qi's explicit types and error model; document necessary semantic differences instead of silently inheriting unsafe behavior or changing a familiar contract. Record justified gaps rather than treating omissions as a design goal.
-
 ## `dopant doc`: standard library index and public API signatures
 
 `dopant doc builtin` lists predeclared identifiers and builtin operations. It is a compiler documentation topic, not an importable package. It works without a std installation and can be combined with package queries.
@@ -251,7 +247,7 @@ executable paths and command-line characters are supported by this new API.
 
 Linux example (Linux-only source):
 ```dopant
-let result = os.capture_argv("/usr/bin/node", ["/usr/bin/node", "cli.js", "json"], 65536, 5000)?
+let result = os.capture_argv("/usr/bin/node", list[str]{ "/usr/bin/node", "cli.js", "json" }, 65536, 5000)?
 ```
 
 Windows example (Windows-only source):
@@ -533,7 +529,7 @@ limit for untrusted compressed data; no wall-clock limit is implied.
 In-memory only, no streaming API or metadata encoding. CRC32 detects
 accidental corruption, not malicious modification. CRC32 exposes
 `update(crc, data: view[u8])` and `checksum(data: view[u8])`.
-CRC32 uses a 256-entry lookup table (pure Qi, no CPU features required).
+CRC32 uses a 256-entry lookup table written as `view[i64]{ ... }` (pure Qi, no CPU features required).
 Read-only binary inputs use views; use `view(list)`, `view(str)` or a subrange.
 
 
@@ -545,11 +541,11 @@ Classic single-disk ZIP, in memory. Two operations, no filesystem side effects:
 import "std/archive/zip"
 
 fun main(): void {
-    let entries = [
+    let entries = list[zip.Entry]{
         zip.Entry { name: "hello.txt", data: bytes("hello") },
-        zip.Entry { name: "docs/", data: [] },
+        zip.Entry { name: "docs/", data: list[u8]{} },
         zip.Entry { name: "docs/readme.txt", data: bytes("Qi") }
-    ]
+    }
     let archive = zip.pack(view(entries)) ?? panic("pack")
     let decoded = zip.unpack(view(archive), 1024, 3) ?? panic("unpack")
     assert(decoded[0].name == "hello.txt")
@@ -590,7 +586,7 @@ import "std/archive/tar"
 import "std/compress/gzip"
 
 fun main(): void {
-    let entries = [tar.Entry { name: "hello.txt", data: bytes("hello") }]
+    let entries = list[tar.Entry]{ tar.Entry { name: "hello.txt", data: bytes("hello") } }
     let raw = tar.pack(view(entries)) ?? panic("pack")
     let tgz = gzip.compress(view(raw))
     let decoded = gzip.decompress(view(tgz), 4096) ?? panic("gunzip")

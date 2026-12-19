@@ -51,10 +51,10 @@ let m=-9223372036854775808
 ret some(x+y+m)
 }
 fun maps(opt_map: option[map[str, i64]]): map[str, i64] {
-ret opt_map??{}
+ret opt_map??map[str, i64]{}
 }
 fun maps2(opt_map: option[map[str, i64]]): map[str, i64] {
-ret opt_map??{ "a": 1 }
+ret opt_map??map[str, i64]{ "a": 1 }
 }
 """
 
@@ -66,10 +66,10 @@ EXPECTED_FMT = """fun show(opt: option[i64], flag: bool): option[i64] {
     ret some(x + y + m)
 }
 fun maps(opt_map: option[map[str, i64]]): map[str, i64] {
-    ret opt_map ?? {}
+    ret opt_map ?? map[str, i64] {}
 }
 fun maps2(opt_map: option[map[str, i64]]): map[str, i64] {
-    ret opt_map ?? { "a": 1 }
+    ret opt_map ?? map[str, i64] { "a": 1 }
 }
 """
 

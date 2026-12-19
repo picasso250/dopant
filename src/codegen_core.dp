@@ -104,6 +104,9 @@ type EmitterState {
     externs: AstExternDef[]
     strings: StringLit[]
     string_ids: map[str, i64]
+    all_const_views: AstConstView[]
+    const_views: AstConstView[]
+    const_view_used: i64[]
     structs: StructInfo[]
     enums: AstEnumDef[]
     eq_types: str[]
@@ -373,10 +376,10 @@ fun make_emitter(out_path: str, target: str, structured: i64, std_root: str): Em
         cpu_dispatch_used: 0,
         fs_used: 0,
         os_used: 0,
-        out_buf: [],
+        out_buf: list[u8] {},
         structured: structured,
         asm_program: asm_program_new(),
-        asm_line: [],
+        asm_line: list[u8] {},
         label_counter: 0,
         string_counter: 0,
         current_fn: "",
@@ -388,25 +391,28 @@ fun make_emitter(out_path: str, target: str, structured: i64, std_root: str): Em
         temp_base: 0,
         temp_count: 0,
         temp_peak: 0,
-        locals: [],
-        funcs: [],
-        externs: [],
-        strings: [],
-        string_ids: {},
-        structs: [],
-        enums: [],
-        eq_types: [],
-        hash_types: [],
-        loop_starts: [],
-        loop_ends: [],
-        pre_exprs: [],
-        post_exprs: [],
+        locals: list[Local] {},
+        funcs: list[FuncInfo] {},
+        externs: list[AstExternDef] {},
+        strings: list[StringLit] {},
+        string_ids: map[str, i64] {},
+        all_const_views: list[AstConstView] {},
+        const_views: list[AstConstView] {},
+        const_view_used: list[i64] {},
+        structs: list[StructInfo] {},
+        enums: list[AstEnumDef] {},
+        eq_types: list[str] {},
+        hash_types: list[str] {},
+        loop_starts: list[i64] {},
+        loop_ends: list[i64] {},
+        pre_exprs: list[IrExpr] {},
+        post_exprs: list[IrExpr] {},
         result_binding_id: 0,
         current_fn_display: "",
         ret_save_slot: 0,
         ret_error_slot: 0,
-        defer_stmts: [],
-        closures: [],
+        defer_stmts: list[IrStmt] {},
+        closures: list[IrClosure] {},
     }
 }
 fun type_info(kind: TypeKind, name: str): TypeInfo {
@@ -621,6 +627,17 @@ fun get_string_id(e: EmitterState, text: str): i64 {
     e.string_ids[text] = s.id
     ret s.id
 }
+fun register_const_view(e: EmitterState, id: i64): i64 {
+    if id <= 0 || id > e.all_const_views.len {
+        die("invalid const view id: " + str(id))
+    }
+    if e.const_view_used.data[id - 1] != 0 {
+        ret id
+    }
+    e.const_view_used.data[id - 1] = 1
+    push(e.const_views, e.all_const_views.data[id - 1])
+    ret id
+}
 # Compile-time source locations: no runtime line table.
 fun runtime_error_at(e: EmitterState, message: str, file: str, line: i64, col: i64): str {
     let origin = ""
@@ -710,6 +727,9 @@ fun collect_expr_strings_here(e: EmitterState, node: IrExpr): i64 {
     }
     if node.kind == IrExprKind.String || node.kind == IrExprKind.Embed {
         get_string_id(e, node.value)
+    }
+    if node.kind == IrExprKind.ConstView {
+        register_const_view(e, node.binding_id)
     }
     if node.kind == IrExprKind.FieldAccess && node.name == "data" && sema_is_slice(ir_object(node).resolved_type) == 1 {
         get_string_id(e, runtime_error_expr(e, "RUNTIME ERROR: view range out of bounds", node))
@@ -903,7 +923,7 @@ fun add_field(info: StructInfo, name: str, typ: TypeInfo, offset: i64): i64 {
     ret 0
 }
 fun add_struct_info(e: EmitterState, name: str, size: i64): StructInfo {
-    let s = StructInfo { name: name, size: size, fields: [] }
+    let s = StructInfo { name: name, size: size, fields: list[FieldInfo] {} }
     push(e.structs, s)
     ret s
 }
@@ -916,7 +936,7 @@ fun find_struct_info(e: EmitterState, name: str): StructInfo {
         i = i + 1
     }
     die("unknown struct layout")
-    ret StructInfo { name: "", size: 0, fields: [] }
+    ret StructInfo { name: "", size: 0, fields: list[FieldInfo] {} }
 }
 fun find_field_info(e: EmitterState, struct_name: str, field_name: str): FieldInfo {
     let s = find_struct_info(e, struct_name)
@@ -946,7 +966,7 @@ fun array_layout_name(elem: str): str {
     ret "_arr_" + elem
 }
 fun compute_struct_layouts(e: EmitterState, ast: IrProgram): i64 {
-    e.structs = []
+    e.structs = list[StructInfo] {}
     let s = add_struct_info(e, "str", 16)
     add_field(s, "data", type_info(TypeKind.Ptr, "u8"), 0)
     add_field(s, "len", type_i64(), 8)
@@ -981,7 +1001,7 @@ fun compute_struct_layouts(e: EmitterState, ast: IrProgram): i64 {
     ret 0
 }
 fun reset_locals(e: EmitterState): i64 {
-    e.locals = []
+    e.locals = list[Local] {}
     e.local_bytes = 0
     e.temp_count = 0
     e.temp_peak = 0
@@ -1191,7 +1211,7 @@ fun emit_epilogue(e: EmitterState): i64 {
 # Evaluate the receiver/callee first, then arguments in source order.
 # Keep every result in a temporary stack slot for subsequent call lowering.
 fun spill_receiver_and_args(e: EmitterState, expr: IrExpr): i64[] {
-    let slots: list[i64] = []
+    let slots: list[i64] = list[i64] {}
     emit_expr(e, ir_object(expr))
     push(slots, temp_save_rax(e))
     let i = 0
@@ -1203,7 +1223,7 @@ fun spill_receiver_and_args(e: EmitterState, expr: IrExpr): i64[] {
     ret slots
 }
 fun spill_args(e: EmitterState, args: IrExpr[]): i64[] {
-    let slots: list[i64] = []
+    let slots: list[i64] = list[i64] {}
     let i = 0
     for i < args.len {
         emit_expr(e, args.data[i])
@@ -1290,9 +1310,9 @@ fun cg_closure_by_id(e: EmitterState, id: i64): IrClosure {
         symbol: "",
         mode: "",
         target: "",
-        params: [],
+        params: list[AstParam] {},
         ret_type: "",
-        captures: [],
+        captures: list[AstCapture] {},
         body: ir_block_empty(),
     }
 }

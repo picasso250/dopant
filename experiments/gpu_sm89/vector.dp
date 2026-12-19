@@ -11,7 +11,7 @@ fun load_global(b: list[u8], dst: i64, base: i64, barrier: i64): void {
     ins(b, 0x7981 | (dst << 16) | (base << 24), 0x03fe1e000c1e1900 | (barrier << 46))
 }
 fun vector_kernel(): list[u8] {
-    let b: list[u8] = []
+    let b: list[u8] = list[u8] {}
     mov_const(b, 1, 0x28)
     s2r(b, 8, 0x25, 0)
     s2r(b, 9, 0x21, 1)
@@ -20,7 +20,7 @@ fun vector_kernel(): list[u8] {
     ins(b, 0xa0800720c, 0x03ffde0003f06070)
     ins(b, 0x94d, 0x03ffde0003800000)
     for r in 2..8 { mov_const(b, r, 0x160 + 4 * (r - 2)) }
-    for r in [2, 4, 6] { wide_offset(b, r, 8) }
+    for r in list[i64] { 2, 4, 6 } { wide_offset(b, r, 8) }
     ins(b, 0x460000047ab9, 0x03ffde0000000a00)
     load_global(b, 10, 4, 0)
     load_global(b, 11, 6, 1)

@@ -24,7 +24,7 @@ fun grow(xs: list[u8], calls: list[i64]): i64 {
 fun main(): void {
     let a: u8 = 0
     let box = ByteFields { left: 11, value: 0, right: 22, sentinel: 123456789 }
-    let xs: list[u8] = [11, 0, 22]
+    let xs: list[u8] = list[u8] { 11, 0, 22 }
     let p = xs.data
     let rhs = 300
     let mask: u8 = 255
@@ -266,7 +266,7 @@ fun main(): void {
     assert(p[1] == u8(254))
     assert(xs[0] == u8(11) && xs[2] == u8(22))
     assert(box.left == u8(11) && box.right == u8(22) && box.sentinel == 123456789)
-    let calls: list[i64] = [0, 0, 0, 0]
+    let calls: list[i64] = list[i64] { 0, 0, 0, 0 }
     xs[1] = 250
     pick(xs, calls)[idx(calls)] += grow(xs, calls)
     assert(xs[1] == u8(38) && xs[0] == u8(11) && xs[2] == u8(22) && xs.len == 131)

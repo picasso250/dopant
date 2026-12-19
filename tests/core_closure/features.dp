@@ -46,14 +46,14 @@ fun main(): void {
     let text = str(v)
     b[1] = u8(90)
     assert(text == "bcd")
-    assert(str(view([])) == "")
-    assert(str(view([65, 66])) == "AB")
+    assert(str(view(list[u8] {})) == "")
+    assert(str(view(list[u8] { 65, 66 })) == "AB")
     assert(str(make_bytes()) == "中文")
-    let arbitrary = str(view([0, 255, 128]))
+    let arbitrary = str(view(list[u8] { 0, 255, 128 }))
     assert(arbitrary.len == 3 && arbitrary[0] == 0 && arbitrary[1] == 255 && arbitrary[2] == 128)
-    let xs = [1, 2, 3]
+    let xs = list[i64] { 1, 2, 3 }
     let old = view(xs)
-    let counts = [0, 0]
+    let counts = list[i64] { 0, 0 }
     receiver(xs, counts).len -= new_len(xs, counts)
     assert(xs.len == 2 && counts[0] == 1 && counts[1] == 1)
     xs.len += 1
@@ -65,13 +65,13 @@ fun main(): void {
     assert(xs.len == 1 && pop(xs) == some(1) && pop(xs) == none)
     push(xs, 7)
     assert(xs[0] == 7)
-    let flags = [true, false]
+    let flags = list[bool] { true, false }
     assert(pop(flags) == some(false))
     truncate(flags, 0)
     assert(pop(flags) == none)
-    let floats = [1.25, 2.5]
+    let floats = list[f64] { 1.25, 2.5 }
     assert((pop(floats) ?? panic("float")) == 2.5)
-    let items = [Item { name: "saved" + str(7) }, Item { name: "last" }]
+    let items = list[Item] { Item { name: "saved" + str(7) }, Item { name: "last" } }
     let item = pop(items) ?? panic("pop")
     let saved = saved_error(item)
     truncate(items, 0)
@@ -96,7 +96,7 @@ fun main(): void {
         ok(_) => panic("string")
         err(e) => assert(str(e) == "raw message")
     }
-    match zip.unpack(view([]), 0, 0) {
+    match zip.unpack(view(list[u8] {}), 0, 0) {
         ok(_) => panic("zip")
         err(e) => assert(str(e) == "invalid ZIP structure")
     }

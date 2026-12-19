@@ -7,7 +7,7 @@ fun read_aes_caps(): i64
 
 fun from_hex(text: str): list[u8] {
     assert(text.len % 2 == 0)
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     for i in 0..(text.len / 2) {
         let c = i64(text[i * 2])
         let d = i64(text[i * 2 + 1])
@@ -19,7 +19,7 @@ fun from_hex(text: str): list[u8] {
 }
 fun hexdigest(input: list[u8]): str {
     let hex = "0123456789abcdef"
-    let out: list[u8] = []
+    let out: list[u8] = list[u8] {}
     for x in input {
         push(out, hex[i64(x) >> 4])
         push(out, hex[i64(x) & 15])
@@ -30,7 +30,7 @@ fun check_gcm(hardware: bool): void {
     let key = list_fill(16, u8(0))
     let nonce = list_fill(12, u8(0))
     let g = core.new_gcm(key, hardware)
-    let empty: list[u8] = []
+    let empty: list[u8] = list[u8] {}
     let out = core.seal(g, nonce, empty, empty)
     assert(hexdigest(out) == "58e2fccefa7e3061367f1d57a4e7455a", "GCM empty NIST vector")
     let pt = list_fill(16, u8(0))
@@ -80,7 +80,7 @@ fun check_lane_variants(): void {
     let nonce = from_hex("0102030405060708090a0b0c")
     let aad = from_hex("deadbeefcafebabedeadbeef")
     let g = core.new_gcm(key, true)
-    for n in [0, 1, 15, 16, 17, 63, 64, 65, 127, 128, 129, 255, 256, 257, 511, 512, 513, 1024, 2047, 2048, 2049, 4096, 4097] {
+    for n in list[i64] { 0, 1, 15, 16, 17, 63, 64, 65, 127, 128, 129, 255, 256, 257, 511, 512, 513, 1024, 2047, 2048, 2049, 4096, 4097 } {
         let plain = list_fill(n, u8(0))
         for i in 0..n { plain[i] = u8((17 * i + 11) & 255) }
         let four = core.profile_seal4(g, nonce, aad, plain)
@@ -121,7 +121,7 @@ fun main(): void {
         check_gcm(true)
         check_lane_variants()
         if (detected & 16) != 0 {
-            for mask in [4, 12, 20, 28] {
+            for mask in list[i64] { 4, 12, 20, 28 } {
                 force_aes_caps(mask)
                 check_gcm(true)
             }

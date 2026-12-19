@@ -13,7 +13,7 @@ import "std/fs"
 
 # Machine format: R<count>\n then per field L<len>\n<len bytes>\n, then END\n.
 fun emit(rows: list[list[str]]): str {
-    let buf: list[u8] = []
+    let buf: list[u8] = list[u8] {}
     for row in rows {
         extend(buf, "R" + str(row.len) + "\n")
         for field in row {
@@ -45,7 +45,7 @@ fun parse_mode(text: str): str {
 }
 
 fun read_rows(text: str): list[list[str]] {
-    let rows: list[list[str]] = []
+    let rows: list[list[str]] = list[list[str]] {}
     let pos = 0
     for pos < text.len {
         let tag = text[pos]
@@ -59,7 +59,7 @@ fun read_rows(text: str): list[list[str]] {
             panic("bad machine format tag: " + str(i64(tag)))
         }
         let count = parse_i64(header[1..]) ?? panic("bad row count: " + header)
-        let row: list[str] = []
+        let row: list[str] = list[str] {}
         for k in 0..count {
             let field_len = strings.find((text[pos..]), "\n") ?? panic("bad machine format: no field header")
             let field_header = text[pos..pos + field_len]
@@ -104,7 +104,7 @@ fun main(): void {
     }
     let mode = cli_args[1]
     if mode == "zero" {
-        let rows: list[list[str]] = [[]]
+        let rows: list[list[str]] = list[list[str]] { list[str] {} }
         println(csv.stringify(rows))
         ret
     }

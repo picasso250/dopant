@@ -38,7 +38,6 @@ fun enable_loopback(): void {
     syscall(3, fd)
 }
 
-
 fun main(): void {
     if os.platform() == "linux" { enable_loopback() }
     let input = bytes("hello 世界")
@@ -46,21 +45,21 @@ fun main(): void {
     input[0] = u8(0)
     let out = io.read_all(reader, 20) ?? panic("read")
     assert(str(view(out)) == "hello 世界")
-    let empty: list[u8] = []
+    let empty: list[u8] = list[u8] {}
     assert((io.read_all(io.memory_reader(empty[..]), 0) ?? panic("empty")).len == 0)
     let exact = list_fill(5, u8(0))
     io.read_exact(short_reader("abcde"), exact) ?? panic("exact")
     assert(str(view(exact)) == "abcde")
     match io.read_exact(short_reader("abc"), exact) {
         ok(_) => panic("unexpected success")
-        err(e) => assert(e.as(io.Error) == some(io.Error.UnexpectedEof))
+        err(e) => assert(e.as (io.Error) == some(io.Error.UnexpectedEof))
     }
     match io.read_all(short_reader("abc"), 2) {
         ok(_) => panic("limit")
-        err(e) => assert(e.as(io.Error) == some(io.Error.LimitExceeded))
+        err(e) => assert(e.as (io.Error) == some(io.Error.LimitExceeded))
     }
     assert((io.read_all(short_reader("abc"), 3) ?? panic("exact limit")).len == 3)
-    let output: list[u8] = []
+    let output: list[u8] = list[u8] {}
     let writer = io.Writer { write: fun(data: view[u8]): !i64 {
         push(output, data[0])
         ret 1
@@ -72,24 +71,24 @@ fun main(): void {
         ok(_) => panic("failure lost")
         err(e) => assert(e.is(Failure))
     }
-    let bad = io.Reader { read: fun(buf: list[u8]): !i64 { ret buf.len+1 } }
+    let bad = io.Reader { read: fun(buf: list[u8]): !i64 { ret buf.len + 1 } }
     match io.read_into(bad, exact) {
         ok(_) => panic("invalid count")
-        err(e) => assert(e.as(io.Error) == some(io.Error.InvalidCount))
+        err(e) => assert(e.as (io.Error) == some(io.Error.InvalidCount))
     }
     let stalled = io.Writer { write: fun(data: view[u8]): !i64 { ret 0 } }
     match io.write_all(stalled, exact[..]) {
         ok(_) => panic("stalled")
-        err(e) => assert(e.as(io.Error) == some(io.Error.ZeroProgress))
+        err(e) => assert(e.as (io.Error) == some(io.Error.ZeroProgress))
     }
     let dir = "build"
     if !fs.is_dir(dir) { dir = "/" }
     let path = dir + "/qi-io-" + str(os.pid())
     let data = list_fill(160000, u8(0))
-    for i in 0..data.len { data[i] = u8(i%251) }
+    for i in 0..data.len { data[i] = u8(i % 251) }
     let sink = io.file_appender(path)
     assert((io.copy(sink, io.memory_reader(data[..])) ?? panic("write file")) == data.len)
-    let memory: list[u8] = []
+    let memory: list[u8] = list[u8] {}
     assert((io.copy(io.memory_writer(memory), io.file_reader(path)) ?? panic("read file")) == data.len)
     assert(memory.len == data.len)
     for i in 0..memory.len { assert(memory[i] == data[i]) }

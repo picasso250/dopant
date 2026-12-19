@@ -5,6 +5,9 @@ fun sema_find_global(syms: SemaSymbolTable, name: str): i64 {
 fun sema_global_scalar(t: str): bool {
     ret sema_is_int(t) == 1 || t == "bool" || t == "str" || is_float_type(t) == 1
 }
+fun sema_global_view_elem(t: str): bool {
+    ret sema_is_int(t) == 1 || t == "bool" || is_float_type(t) == 1
+}
 fun sema_const_error(ctx: SemaCtx, e: AstExpr, message: str): str {
     sema_err_expr(ctx, "E0320", e, message)
     ret "<error>"
@@ -138,6 +141,119 @@ fun sema_fold_const(ctx: SemaCtx, e: AstExpr): bool {
     sema_const_error(ctx, e, "unsupported compile-time expression in global let")
     ret false
 }
+fun sema_is_view_ctor(e: AstExpr): bool {
+    if e.kind != ExprKind.EmptyList && e.kind != ExprKind.ListLit {
+        ret false
+    }
+    ret sema_is_slice(e.type_name) == 1
+}
+fun sema_collect_view_values(ctx: SemaCtx, e: AstExpr, elem: str): i64[] {
+    let values: i64[] = list[i64] {}
+    let bad = false
+    let i = 0
+    for i < e.args.len {
+        let item = e.args.data[i]
+        if !sema_const_shape(item) {
+            sema_err_expr(ctx, "E0320", item, "view element must be a compile-time scalar")
+            bad = true
+        } else {
+            let errors = ctx.bag.error_count
+            let actual = sema_check_expr_expect(ctx, item, elem)
+            if ctx.bag.error_count != errors || sema_is_err(actual) == 1 {
+                bad = true
+            } else if !sema_global_view_elem(actual) || sema_types_compat(elem, actual) == 0 {
+                sema_err_expr(ctx, "E0320", item, "view element type mismatch")
+                bad = true
+            } else if !sema_fold_const(ctx, item) {
+                bad = true
+            } else if is_float_type(elem) == 1 {
+                if item.kind != ExprKind.Float {
+                    sema_err_expr(ctx, "E0320", item, "view element must be a float constant")
+                    bad = true
+                } else {
+                    push(values, asm_number(item.type_name))
+                }
+            } else if elem == "bool" {
+                if item.kind != ExprKind.Bool {
+                    sema_err_expr(ctx, "E0320", item, "view element must be a bool constant")
+                    bad = true
+                } else {
+                    push(values, asm_number(item.value))
+                }
+            } else if item.kind != ExprKind.Literal {
+                sema_err_expr(ctx, "E0320", item, "view element must be an integer constant")
+                bad = true
+            } else {
+                push(values, asm_number(item.value))
+            }
+        }
+        i = i + 1
+    }
+    if bad {
+        ret list[i64] {}
+    }
+    ret values
+}
+fun sema_register_const_view(ctx: SemaCtx, elem: str, values: i64[]): i64 {
+    let cid = ctx.program.const_views.len + 1
+    push(ctx.program.const_views, AstConstView { id: cid, elem_type: elem, values: values })
+    ret cid
+}
+fun sema_check_view_literal(ctx: SemaCtx, expr: AstExpr, ctor: str): str {
+    let elem = sema_slice_elem(ctor)
+    if sema_type_exists(ctx.syms, ctor, 0) == 0 {
+        let d = sema_err_expr(ctx, "E0203", expr, "unknown type '" + sema_fmt_type(ctor) + "' in container constructor")
+        diag_detail(d, "known type", sema_fmt_type(ctor), "")
+        ret "<error>"
+    }
+    if !sema_global_view_elem(elem) {
+        sema_err_expr(ctx, "E0320", expr, "view element type must be a scalar")
+        ret "<error>"
+    }
+    let errors = ctx.bag.error_count
+    let values = sema_collect_view_values(ctx, expr, elem)
+    if ctx.bag.error_count != errors {
+        ret "<error>"
+    }
+    let cid = sema_register_const_view(ctx, elem, values)
+    expr.kind = ExprKind.ConstView
+    expr.binding_id = cid
+    expr.value = ""
+    expr.type_name = "view[" + elem + "]"
+    expr.args = list[AstExpr] {}
+    expr.kids = list[AstExpr] {}
+    ret expr.type_name
+}
+fun sema_eval_global_view(ctx: SemaCtx, g: AstGlobalLet, hint: str): str {
+    let elem = sema_slice_elem(hint)
+    if !sema_global_view_elem(elem) {
+        sema_err_stmt(ctx, "E0320", g.decl, "global let view element type must be a scalar")
+        ret "<error>"
+    }
+    let e = g.decl.value_expr
+    if g.decl.has_init == 0 || (e.kind != ExprKind.EmptyList && e.kind != ExprKind.ListLit) {
+        sema_err_stmt(ctx, "E0320", g.decl, "global let view requires a constant view[T]{...} initializer")
+        ret "<error>"
+    }
+    if sema_is_view_ctor(e) {
+        let ctor = "view[" + sema_resolve_type(ctx.syms, e.file, sema_slice_elem(e.type_name)) + "]"
+        if hint.len > 0 && sema_types_compat(hint, ctor) == 0 {
+            sema_err_stmt(ctx, "E0320", g.decl, "global let initializer type mismatch")
+            ret "<error>"
+        }
+        elem = sema_slice_elem(ctor)
+        if !sema_global_view_elem(elem) {
+            sema_err_stmt(ctx, "E0320", g.decl, "global let view element type must be a scalar")
+            ret "<error>"
+        }
+    }
+    let errors = ctx.bag.error_count
+    let values = sema_collect_view_values(ctx, e, elem)
+    if ctx.bag.error_count != errors { ret "<error>" }
+    let cid = sema_register_const_view(ctx, elem, values)
+    g.const_id = cid
+    ret "view[" + elem + "]"
+}
 fun sema_eval_global(ctx: SemaCtx, g: AstGlobalLet): str {
     if g.state == 2 { ret g.typ }
     if g.state == 1 { ret sema_const_error(ctx, g.decl.value_expr, "cyclic global let: " + g.name) }
@@ -147,23 +263,29 @@ fun sema_eval_global(ctx: SemaCtx, g: AstGlobalLet): str {
     ctx.current_file = g.decl.file
     ctx.current_pkg = g.pkg
     let e = g.decl.value_expr
+    let hint = g.decl.type_name
     let typ = "<error>"
-    if g.decl.has_init == 0 || !sema_const_shape(e) {
-        sema_err_stmt(ctx, "E0320", g.decl, "global let requires a compile-time scalar or string initializer")
+    if hint.len > 0 {
+        hint = sema_resolve_type(ctx.syms, g.decl.file, hint)
+    }
+    if g.decl.has_init == 1 && (sema_is_slice(hint) == 1 || sema_is_view_ctor(e)) {
+        if hint.len == 0 {
+            hint = sema_resolve_type(ctx.syms, e.file, e.type_name)
+        }
+        typ = sema_eval_global_view(ctx, g, hint)
+    } else if g.decl.has_init == 0 || !sema_const_shape(e) {
+        sema_err_stmt(ctx, "E0320", g.decl, "global let requires a compile-time scalar, string, or typed view[T] literal initializer")
+    } else if hint.len > 0 && !sema_global_scalar(hint) {
+        sema_err_stmt(ctx, "E0320", g.decl, "global let type must be scalar, str, or view[T]")
     } else {
-        let hint = g.decl.type_name
-        if hint.len > 0 && !sema_global_scalar(hint) {
-            sema_err_stmt(ctx, "E0320", g.decl, "global let type must be scalar or str")
-        } else {
-            let errors = ctx.bag.error_count
-            let actual = sema_check_expr_expect(ctx, e, hint)
-            if ctx.bag.error_count == errors && sema_is_err(actual) == 0 {
-                if !sema_global_scalar(actual) || (hint.len > 0 && sema_types_compat(hint, actual) == 0) {
-                    sema_err_stmt(ctx, "E0320", g.decl, "global let initializer type mismatch")
-                } else if sema_fold_const(ctx, e) {
-                    typ = actual
-                    if hint.len > 0 { typ = hint }
-                }
+        let errors = ctx.bag.error_count
+        let actual = sema_check_expr_expect(ctx, e, hint)
+        if ctx.bag.error_count == errors && sema_is_err(actual) == 0 {
+            if !sema_global_scalar(actual) || (hint.len > 0 && sema_types_compat(hint, actual) == 0) {
+                sema_err_stmt(ctx, "E0320", g.decl, "global let initializer type mismatch")
+            } else if sema_fold_const(ctx, e) {
+                typ = actual
+                if hint.len > 0 { typ = hint }
             }
         }
     }
@@ -181,12 +303,22 @@ fun sema_use_global(ctx: SemaCtx, e: AstExpr, idx: i64): str {
     }
     let t = sema_eval_global(ctx, g)
     if sema_is_err(t) == 1 { ret sema_set_type(e, t) }
+    if g.const_id > 0 {
+        e.kind = ExprKind.ConstView
+        e.name = g.name
+        e.binding_id = g.const_id
+        e.value = ""
+        e.type_name = g.typ
+        e.args = list[AstExpr] {}
+        e.kids = list[AstExpr] {}
+        ret sema_set_type(e, t)
+    }
     let v = g.decl.value_expr
     e.kind = v.kind
     e.value = v.value
     e.type_name = v.type_name
-    e.args = []
-    e.kids = []
+    e.args = list[AstExpr] {}
+    e.kids = list[AstExpr] {}
     ret sema_set_type(e, t)
 }
 fun sema_check_globals(ctx: SemaCtx): void {
@@ -216,7 +348,7 @@ fun sema_native_callback_param(program: AstProgram, syms: SemaSymbolTable, typ: 
     ret 1
 }
 
-# Preserve contextual byte-list typing for str(view([65, ...])) without
+# Preserve contextual byte-list typing for str(view(list[u8]{ 65, ... })) without
 # imposing a view type on arbitrary expressions such as match or if.
 fun sema_check_str_operand(ctx: SemaCtx, value: AstExpr): str {
     if value.kind == ExprKind.Call && value.name == "view" && sema_resolve_var(ctx, "view") < 0 {
@@ -240,7 +372,7 @@ fun sema_lower_str(ctx: SemaCtx, expr: AstExpr, value: AstExpr, typ: str): str {
         expr.kind = ExprKind.ErrorMethod
         expr.name = "str"
         expr_set_object(expr, value)
-        expr.args = []
+        expr.args = list[AstExpr] {}
         ret "str"
     }
     let midx = sema_find_method(ctx.syms, typ, "str")
@@ -256,7 +388,7 @@ fun sema_lower_str(ctx: SemaCtx, expr: AstExpr, value: AstExpr, typ: str): str {
             expr.name = "str"
             expr.type_name = fn.symbol_name
             expr_set_object(expr, value)
-            expr.args = []
+            expr.args = list[AstExpr] {}
             ret "str"
         }
     }
@@ -267,58 +399,7 @@ fun sema_lower_str(ctx: SemaCtx, expr: AstExpr, value: AstExpr, typ: str): str {
 # Public builtin documentation and diagnostic signatures. Internal __* hooks
 # are deliberately not part of the public API.
 fun builtin_signatures(): list[str] {
-    ret [
-        "# Output and control",
-        "print(text: str): void",
-        "println(text: str): void",
-        "eprint(text: str): void",
-        "eprintln(text: str): void",
-        "exit(code: i64): void",
-        "panic(message: str): never",
-        "assert(condition: bool[, message: str]): void",
-        "# Conversion and numeric text",
-        "str(value: str | integer | bool | float | view[u8] | error | str(): str method): str",
-        "error(value: any non-void value): error",
-        "i64(value: integer | float): i64",
-        "u8(value: integer): u8",
-        "u16(value: integer): u16",
-        "u32(value: integer): u32",
-        "i32(value: integer): i32",
-        "f32(value: integer | float): f32",
-        "f64(value: integer | float): f64",
-        "parse_i64(text: str): option[i64]",
-        "parse_f32(text: str): option[f32]",
-        "parse_f64(text: str): option[f64]",
-        "format_f32(value: f32): str",
-        "format_f64(value: f64): str",
-        "# Floating-point bit conversion",
-        "f32_bits(value: f32): i64",
-        "f64_bits(value: f64): i64",
-        "f32_from_bits(bits: i64): f32",
-        "f64_from_bits(bits: i64): f64",
-        "# Bytes, lists and views",
-        "bytes(text: str): list[u8]",
-        "view(value: list[T] | view[T]): view[T]",
-        "view(text: str): view[u8]",
-        "list_fill(count: i64, value: T): list[T]",
-        "push(xs: list[T], value: T): void",
-        "pop(xs: list[T]): option[T]",
-        "truncate(xs: list[T], length: i64): void",
-        "extend(dst: list[T], src: view[T] | list[T]): void",
-        "extend(dst: list[u8], src: str): void",
-        "# Option constructors and fallible returns",
-        "some(value: T): option[T]",
-        "none: option[T] (requires type context)",
-        "err value: failure return statement (not a value constructor)",
-        "# Compile-time embedding and native interop",
-        "embed(path: string literal): list[u8]",
-        "sizeof(Type): i64",
-        "alignof(Type): i64",
-        "offsetof(Struct, field): i64",
-        "ptr(value: top-level callback | struct | raw pointer): i64",
-        "ref[T](address: i64): T (unsafe; nonempty scalar-only struct)",
-        "syscall(nr: i64[, a1..a6: i64 | raw pointer]): i64 (Linux only)",
-    ]
+    ret list[str] { "# Output and control", "print(text: str): void", "println(text: str): void", "eprint(text: str): void", "eprintln(text: str): void", "exit(code: i64): void", "panic(message: str): never", "assert(condition: bool[, message: str]): void", "# Conversion and numeric text", "str(value: str | integer | bool | float | view[u8] | error | str(): str method): str", "error(value: any non-void value): error", "i64(value: integer | float): i64", "u8(value: integer): u8", "u16(value: integer): u16", "u32(value: integer): u32", "i32(value: integer): i32", "f32(value: integer | float): f32", "f64(value: integer | float): f64", "parse_i64(text: str): option[i64]", "parse_f32(text: str): option[f32]", "parse_f64(text: str): option[f64]", "format_f32(value: f32): str", "format_f64(value: f64): str", "# Floating-point bit conversion", "f32_bits(value: f32): i64", "f64_bits(value: f64): i64", "f32_from_bits(bits: i64): f32", "f64_from_bits(bits: i64): f64", "# Bytes, lists and views", "bytes(text: str): list[u8]", "view(value: list[T] | view[T]): view[T]", "view(text: str): view[u8]", "list_fill(count: i64, value: T): list[T]", "push(xs: list[T], value: T): void", "pop(xs: list[T]): option[T]", "truncate(xs: list[T], length: i64): void", "extend(dst: list[T], src: view[T] | list[T]): void", "extend(dst: list[u8], src: str): void", "# Option constructors and fallible returns", "some(value: T): option[T]", "none: option[T] (requires type context)", "err value: failure return statement (not a value constructor)", "# Compile-time embedding and native interop", "embed(path: string literal): list[u8]", "sizeof(Type): i64", "alignof(Type): i64", "offsetof(Struct, field): i64", "ptr(value: top-level callback | struct | raw pointer): i64", "ref[T](address: i64): T (unsafe; nonempty scalar-only struct)", "syscall(nr: i64[, a1..a6: i64 | raw pointer]): i64 (Linux only)" }
 }
 
 fun builtin_signature(name: str): str {
@@ -346,7 +427,7 @@ fun builtin_doc(): str {
         if text_starts_with(sig, "# ") == 1 { out += "\n" }
         out += sig + "\n"
     }
-    out += "\n# Types\ni64, i32, u8, u16, u32, bool, str, f32, f64, void, error\nlist[T], view[T], map[K, V], option[T], fun(A): R\n"
+    out += "\n# Types\ni64, i32, u8, u16, u32, bool, str, f32, f64, void, error\nlist[T], view[T], map[K, V], option[T], fun(A): R\nconstruct with list[T]{ ... }, map[K, V]{ k: v }, view[T]{ ... }; empty forms list[T]{}, map[K, V]{}, view[T]{}\n"
     out += "!T (fallible return only)\n"
     out += "\n# map[K, V]\n" + builtin_map_doc() + "\n"
     out += "\n# error\n" + builtin_error_doc() + "\n"
@@ -406,7 +487,7 @@ fun sema_check_builtin_call(ctx: SemaCtx, expr: AstExpr, expected: str): str {
         }
         expr.kind = ExprKind.RawPtrAddr
         expr_set_right(expr, address)
-        expr.args = []
+        expr.args = list[AstExpr] {}
         ret typ
     }
     # Address of a top-level Dopant function for a native Windows callback.
@@ -443,7 +524,7 @@ fun sema_check_builtin_call(ctx: SemaCtx, expr: AstExpr, expected: str): str {
                 expr.kind = ExprKind.FnAddr
                 expr.name = fn.symbol_name
                 if expr.name.len == 0 { expr.name = fn.name }
-                expr.args = []
+                expr.args = list[AstExpr] {}
                 ret "i64"
             }
             sema_builtin_error(ctx, name, "E0312", expr, "ptr requires a declared top-level Dopant function, not a method, builtin or extern")
@@ -455,7 +536,7 @@ fun sema_check_builtin_call(ctx: SemaCtx, expr: AstExpr, expected: str): str {
         if sema_is_any_ptr(t) == 1 || sema_find_struct(ctx.syms, t) >= 0 {
             expr.kind = ExprKind.RawPtrAddr
             expr_set_right(expr, target)
-            expr.args = []
+            expr.args = list[AstExpr] {}
             ret "i64"
         }
         if sema_is_err(t) == 0 {
@@ -470,11 +551,7 @@ fun sema_check_builtin_call(ctx: SemaCtx, expr: AstExpr, expected: str): str {
         }
         let arg = expr.args.data[0]
         let t = ""
-        if sema_is_slice(expected) == 1 && (arg.kind == ExprKind.EmptyList || arg.kind == ExprKind.ListLit) {
-            t = sema_check_expr_expect(ctx, arg, sema_list_type(sema_slice_elem(expected)))
-        } else {
-            t = sema_check_expr(ctx, arg)
-        }
+        t = sema_check_expr(ctx, arg)
         if sema_is_array(t) == 1 { ret "view[" + sema_array_elem(t) + "]" }
         if t == "str" { ret "view[u8]" }
         if sema_is_slice(t) == 1 || sema_is_err(t) == 1 { ret t }
@@ -1016,14 +1093,8 @@ fun sema_check_builtin_call(ctx: SemaCtx, expr: AstExpr, expected: str): str {
         let t0 = sema_check_expr(ctx, expr.args.data[0])
         let arg1 = expr.args.data[1]
         let t1 = ""
-        if sema_is_array(t0) == 1 {
-            if arg1.kind == ExprKind.EmptyList || arg1.kind == ExprKind.ListLit {
-                t1 = sema_check_expr_expect(ctx, arg1, t0)
-            } else if arg1.kind == ExprKind.Call && arg1.name == "view" && arg1.type_name == "" {
-                t1 = sema_check_expr_expect(ctx, arg1, "view[" + sema_array_elem(t0) + "]")
-            } else {
-                t1 = sema_check_expr(ctx, arg1)
-            }
+        if sema_is_array(t0) == 1 && arg1.kind == ExprKind.Call && arg1.name == "view" && arg1.type_name == "" {
+            t1 = sema_check_expr_expect(ctx, arg1, "view[" + sema_array_elem(t0) + "]")
         } else {
             t1 = sema_check_expr(ctx, arg1)
         }

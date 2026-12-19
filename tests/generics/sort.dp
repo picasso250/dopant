@@ -1,10 +1,10 @@
 import "std/sort"
 
 fun main(): void {
-    let nums: list[i64] = [3, 1, 2, 1]
+    let nums: list[i64] = list[i64] { 3, 1, 2, 1 }
     sort.by[i64](nums, fun(a: i64, b: i64): bool { ret a < b })
     assert(nums[0] == 1 && nums[1] == 1 && nums[2] == 2 && nums[3] == 3)
-    let words: list[str] = ["z", "aa", "a", ""]
+    let words: list[str] = list[str] { "z", "aa", "a", "" }
     sort.strs(words)
     assert(words[0] == "" && words[1] == "a" && words[2] == "aa" && words[3] == "z")
     sort.i64s(nums)

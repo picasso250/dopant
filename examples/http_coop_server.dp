@@ -118,13 +118,11 @@ fun main(): void {
     netpoll.set_nonblocking(listener.fd) ?? panic("listener nonblocking failed")
     let bound = listener.local_port() ?? panic("local_port failed")
     println("QI_COOP_LISTEN " + str(bound))
-    let clients: list[Client] = []
+    let clients: list[Client] = list[Client] {}
     let served = 0
     let peak = 0
     for expected == 0 || served < expected {
-        let watches: list[netpoll.Watch] = [
-            netpoll.Watch { fd: listener.fd, read: clients.len < 180, write: false }
-        ]
+        let watches: list[netpoll.Watch] = list[netpoll.Watch] { netpoll.Watch { fd: listener.fd, read: clients.len < 180, write: false } }
         for c in clients {
             push(watches, netpoll.Watch {
                 fd: c.stream.fd,
@@ -148,7 +146,7 @@ fun main(): void {
                         push(clients, Client {
                             stream: stream,
                             header: bytes.new_buffer(),
-                            output: [],
+                            output: list[u8] {},
                             sent: 0,
                             writing: false,
                             last_ms: now
@@ -158,7 +156,7 @@ fun main(): void {
             }
         }
         if clients.len > peak { peak = clients.len }
-        let live: list[Client] = []
+        let live: list[Client] = list[Client] {}
         # Newly accepted clients wait for the next poll tick.
         for i in 0..watches.len - 1 {
             let c = step_client(clients[i], ready[i + 1], now)
