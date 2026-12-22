@@ -322,6 +322,23 @@ fun path_key_eq(a: str, b: str): i64 {
     }
     ret 1
 }
+fun path_norm_key(p: str): str {
+    if __os_platform() != "windows" {
+        ret p
+    }
+    let buf: list[u8] = []
+    let i = 0
+    for i < p.len {
+        let c = p.data[i]
+        if c >= 65 && c <= 90 {
+            push(buf, u8(c + 32))
+        } else {
+            push(buf, c)
+        }
+        i = i + 1
+    }
+    ret __str_new(buf.data, buf.len)
+}
 # Normalize any path under std_root to a canonical logical "std/..." path so
 # host absolute paths never leak into package IDs or emitted .data strings.
 fun std_rel_path(path: str, std_root: str, cwd: str): str {
@@ -447,65 +464,55 @@ fun parse_file_diags(path: str, bag: DiagBag): AstProgram {
     let p = make_parser_diags(tokens, path, bag)
     ret parse_program(p)
 }
-fun check_duplicate_struct(out: AstProgram, s: AstStructDef, bag: DiagBag): i64 {
+fun check_duplicate_struct(loader: PkgLoader, s: AstStructDef, bag: DiagBag): i64 {
     if is_float_type(sema_display_name(s.name)) == 1 {
         let d = diag_new("E0201", s.file, s.line, s.col)
         diag_msg(d, s.end_col, "type name is a built-in floating type")
         diag_push(bag, d)
         ret 1
     }
-    let i = 0
-    for i < out.structs.len {
-        if out.structs.data[i].name == s.name {
-            let d = diag_new("E0201", s.file, s.line, s.col)
-            diag_msg(d, s.end_col, "duplicate type '" + s.name + "'")
-            diag_push(bag, d)
-            ret 1
-        }
-        i = i + 1
+    if (loader.struct_names[s.name] ?? 0) != 0 {
+        let d = diag_new("E0201", s.file, s.line, s.col)
+        diag_msg(d, s.end_col, "duplicate type '" + s.name + "'")
+        diag_push(bag, d)
+        ret 1
     }
     ret 0
 }
-fun check_duplicate_enum(out: AstProgram, en: AstEnumDef, bag: DiagBag): i64 {
+fun check_duplicate_enum(loader: PkgLoader, en: AstEnumDef, bag: DiagBag): i64 {
     if is_float_type(sema_display_name(en.name)) == 1 {
         let d = diag_new("E0201", en.file, en.line, en.col)
         diag_msg(d, en.end_col, "enum name is a built-in floating type")
         diag_push(bag, d)
         ret 1
     }
-    let i = 0
-    for i < out.enums.len {
-        if out.enums.data[i].name == en.name {
-            let d = diag_new("E0201", en.file, en.line, en.col)
-            diag_msg(d, en.end_col, "duplicate enum '" + en.name + "'")
-            diag_push(bag, d)
-            ret 1
-        }
-        i = i + 1
+    if (loader.enum_names[en.name] ?? 0) != 0 {
+        let d = diag_new("E0201", en.file, en.line, en.col)
+        diag_msg(d, en.end_col, "duplicate enum '" + en.name + "'")
+        diag_push(bag, d)
+        ret 1
     }
     ret 0
 }
-fun check_duplicate_func(out: AstProgram, f: AstFunDef, bag: DiagBag): i64 {
+fun check_duplicate_func(loader: PkgLoader, f: AstFunDef, bag: DiagBag): i64 {
     if f.recv_type == "" && is_float_builtin(sema_display_name(f.name)) == 1 {
         let d = diag_new("E0201", f.file, f.line, f.col)
         diag_msg(d, f.end_col, "function name conflicts with a floating builtin")
         diag_push(bag, d)
         ret 1
     }
-    let i = 0
-    for i < out.funcs.len {
-        let existing = out.funcs.data[i]
-        if existing.is_ignored_main == 0 && existing.recv_type == f.recv_type && existing.name == f.name {
+    if f.recv_type.len > 0 {
+        if (loader.method_names[sema_sym_key(f.recv_type, f.name)] ?? 0) != 0 {
             let d = diag_new("E0201", f.file, f.line, f.col)
-            if f.recv_type.len > 0 {
-                diag_msg(d, f.end_col, "duplicate method '" + f.recv_type + "." + f.name + "'")
-            } else {
-                diag_msg(d, f.end_col, "duplicate function '" + f.name + "'")
-            }
+            diag_msg(d, f.end_col, "duplicate method '" + f.recv_type + "." + f.name + "'")
             diag_push(bag, d)
             ret 1
         }
-        i = i + 1
+    } else if (loader.func_names[f.name] ?? 0) != 0 {
+        let d = diag_new("E0201", f.file, f.line, f.col)
+        diag_msg(d, f.end_col, "duplicate function '" + f.name + "'")
+        diag_push(bag, d)
+        ret 1
     }
     ret 0
 }
@@ -573,7 +580,8 @@ fun extern_abi_equal(a: AstExternDef, b: AstExternDef): bool {
     }
     ret true
 }
-fun merge_one_diags(out: AstProgram, ast: AstProgram, is_main_file: i64, bag: DiagBag): i64 {
+fun merge_one_diags(loader: PkgLoader, ast: AstProgram, is_main_file: i64, bag: DiagBag): i64 {
+    let out = loader.out
     extend(out.globals, ast.globals)
     let i = 0
     for i < ast.externs.len {
@@ -585,44 +593,50 @@ fun merge_one_diags(out: AstProgram, ast: AstProgram, is_main_file: i64, bag: Di
             diag_push(bag, d)
             dup = 1
         }
-        let j = 0
-        for j < out.externs.len {
-            let existing = out.externs.data[j]
-            if existing.name == decl.name {
-                if existing.pkg == decl.pkg {
-                    let d = diag_new("E0201", decl.file, decl.line, decl.col)
-                    diag_msg(d, decl.end_col, "duplicate extern function '" + decl.name + "' in package '" + decl.pkg + "'")
-                    diag_push(bag, d)
-                    dup = 1
-                } else if !extern_abi_equal(existing, decl) {
-                    let d = diag_new("E0201", decl.file, decl.line, decl.col)
-                    diag_msg(d, decl.end_col, "conflicting extern ABI for '" + decl.name + "': DLL, return type or parameters differ")
-                    diag_push(bag, d)
-                    dup = 1
-                }
+        let pkg_key = sema_sym_key(decl.pkg, decl.name)
+        if (loader.extern_pkg_names[pkg_key] ?? 0) != 0 {
+            let d = diag_new("E0201", decl.file, decl.line, decl.col)
+            diag_msg(d, decl.end_col, "duplicate extern function '" + decl.name + "' in package '" + decl.pkg + "'")
+            diag_push(bag, d)
+            dup = 1
+        } else {
+            let first = loader.extern_first[decl.name] ?? 0
+            if first > 0 && !extern_abi_equal(out.externs.data[first - 1], decl) {
+                let d = diag_new("E0201", decl.file, decl.line, decl.col)
+                diag_msg(d, decl.end_col, "conflicting extern ABI for '" + decl.name + "': DLL, return type or parameters differ")
+                diag_push(bag, d)
+                dup = 1
             }
-            j = j + 1
         }
         if dup == 0 {
             # Keep one declaration per package for correct package-local name
             # resolution. PE imports and emitted extern directives dedup by name.
+            let idx = out.externs.len
             push(out.externs, decl)
+            loader.extern_pkg_names[pkg_key] = idx + 1
+            if (loader.extern_first[decl.name] ?? 0) == 0 {
+                loader.extern_first[decl.name] = idx + 1
+            }
         }
         i = i + 1
     }
     i = 0
     for i < ast.structs.len {
         let s = ast.structs.data[i]
-        if check_duplicate_struct(out, s, bag) == 0 {
+        if check_duplicate_struct(loader, s, bag) == 0 {
+            let idx = out.structs.len
             push(out.structs, s)
+            loader.struct_names[s.name] = idx + 1
         }
         i = i + 1
     }
     i = 0
     for i < ast.enums.len {
         let en = ast.enums.data[i]
-        if check_duplicate_enum(out, en, bag) == 0 {
+        if check_duplicate_enum(loader, en, bag) == 0 {
+            let idx = out.enums.len
             push(out.enums, en)
+            loader.enum_names[en.name] = idx + 1
         }
         i = i + 1
     }
@@ -635,8 +649,14 @@ fun merge_one_diags(out: AstProgram, ast: AstProgram, is_main_file: i64, bag: Di
             i = i + 1
         } else {
             f.is_ignored_main = 0
-            if check_duplicate_func(out, f, bag) == 0 {
+            if check_duplicate_func(loader, f, bag) == 0 {
+                let idx = out.funcs.len
                 push(out.funcs, f)
+                if f.recv_type.len > 0 {
+                    loader.method_names[sema_sym_key(f.recv_type, f.name)] = idx + 1
+                } else {
+                    loader.func_names[f.name] = idx + 1
+                }
             }
             i = i + 1
         }
@@ -1007,12 +1027,21 @@ type PkgLoader {
     pkg_cache: str
     cwd: str
     file_keys: str[]
+    file_key_set: map[str, i64]
     pkg_paths: str[]
+    pkg_path_map: map[str, i64]
     pkg_ids: str[]
     pkg_syms: str[]
     pkg_states: i64[]
     stack_paths: str[]
     stack_ids: str[]
+    struct_names: map[str, i64]
+    enum_names: map[str, i64]
+    func_names: map[str, i64]
+    method_names: map[str, i64]
+    extern_pkg_names: map[str, i64]
+    extern_first: map[str, i64]
+    import_aliases: map[str, str]
 }
 fun make_pkg_loader(bag: DiagBag, root_dir: str, options: DriverOptions): PkgLoader {
     let project_dir = dp_project_root(root_dir)
@@ -1023,6 +1052,7 @@ fun make_pkg_loader(bag: DiagBag, root_dir: str, options: DriverOptions): PkgLoa
     ret PkgLoader {
         cwd: path_normalize(cwd),
         file_keys: [],
+        file_key_set: {},
         out: ast_program(),
         bag: bag,
         root_dir: path_normalize(root_dir),
@@ -1034,11 +1064,19 @@ fun make_pkg_loader(bag: DiagBag, root_dir: str, options: DriverOptions): PkgLoa
         dep_roots: [project_dir],
         pkg_cache: cache,
         pkg_paths: [],
+        pkg_path_map: {},
         pkg_ids: [],
         pkg_syms: [],
         pkg_states: [],
         stack_paths: [],
         stack_ids: [],
+        struct_names: {},
+        enum_names: {},
+        func_names: {},
+        method_names: {},
+        extern_pkg_names: {},
+        extern_first: {},
+        import_aliases: {},
     }
 }
 # The root and every cached repository own their own short-name namespace.
@@ -1079,27 +1117,20 @@ fun dp_register_scope(loader: PkgLoader, dir: str): i64 {
     ret 0
 }
 fun pkg_find_path(loader: PkgLoader, key: str): i64 {
-    let i = 0
-    for i < loader.pkg_paths.len {
-        if path_key_eq(loader.pkg_paths.data[i], key) == 1 {
-            ret i
-        }
-        i = i + 1
-    }
-    ret 0 - 1
+    ret (loader.pkg_path_map[path_norm_key(key)] ?? 0) - 1
 }
 fun pkg_register_file(loader: PkgLoader, file: str, pkg_id: str): bool {
     let key = path_join(loader.cwd, file)
-    for prior in loader.file_keys {
-        if path_key_eq(prior, key) == 1 {
-            let d = diag_new("E0505", file, 1, 1)
-            diag_msg(d, 1, "source file belongs to more than one module or was supplied twice: '" + file + "'")
-            diag_detail(d, "one module per source file", file, "build the entry file instead of its containing directory, or move the imported module outside the directory module")
-            diag_push(loader.bag, d)
-            ret false
-        }
+    let norm = path_norm_key(key)
+    if (loader.file_key_set[norm] ?? 0) != 0 {
+        let d = diag_new("E0505", file, 1, 1)
+        diag_msg(d, 1, "source file belongs to more than one module or was supplied twice: '" + file + "'")
+        diag_detail(d, "one module per source file", file, "build the entry file instead of its containing directory, or move the imported module outside the directory module")
+        diag_push(loader.bag, d)
+        ret false
     }
     push(loader.file_keys, key)
+    loader.file_key_set[norm] = loader.file_keys.len
     push(loader.out.file_pkgs, AstFilePkg { file: file, pkg: pkg_id })
     ret true
 }
@@ -1226,6 +1257,7 @@ fun pkg_load_imported_module(loader: PkgLoader, path: str, kind: i64, imp: AstIm
     }
     let pkg_sym = "$p" + str(idx) + "$"
     push(loader.pkg_paths, key)
+    loader.pkg_path_map[path_norm_key(key)] = idx + 1
     push(loader.pkg_ids, pkg_id)
     push(loader.pkg_syms, pkg_sym)
     push(loader.pkg_states, 1)
@@ -1242,7 +1274,7 @@ fun pkg_load_imported_module(loader: PkgLoader, path: str, kind: i64, imp: AstIm
         let ast = parse_file_diags(fpath, loader.bag)
         pkg_tag_ast(ast, pkg_id, pkg_sym)
         ast.tests = []
-        merge_one_diags(loader.out, ast, 0, loader.bag)
+        merge_one_diags(loader, ast, 0, loader.bag)
         let k = 0
         for k < ast.imports.len {
             push(pending_imports, ast.imports.data[k])
@@ -1261,17 +1293,13 @@ fun pkg_process_imports(loader: PkgLoader, imps: AstImport[]): i64 {
     for i < imps.len {
         let imp = imps.data[i]
         let dup = 0
-        let j = 0
-        for j < loader.out.imports.len {
-            let prev = loader.out.imports.data[j]
-            if prev.file == imp.file && prev.alias == imp.alias {
-                let d = diag_new("E0503", imp.file, imp.line, imp.col)
-                diag_msg(d, imp.end_col, "duplicate import alias '" + imp.alias + "' in same file")
-                diag_detail(d, "unique alias", imp.alias, "use 'import \"" + imp.path + "\" as <other_name>'")
-                diag_push(loader.bag, d)
-                dup = 1
-            }
-            j = j + 1
+        let imp_key = sema_sym_key(imp.file, imp.alias)
+        if (loader.import_aliases[imp_key] ?? "") != "" {
+            let d = diag_new("E0503", imp.file, imp.line, imp.col)
+            diag_msg(d, imp.end_col, "duplicate import alias '" + imp.alias + "' in same file")
+            diag_detail(d, "unique alias", imp.alias, "use 'import \"" + imp.path + "\" as <other_name>'")
+            diag_push(loader.bag, d)
+            dup = 1
         }
         if dup == 0 && imp.path.len > 0 {
             let cand = ""
@@ -1341,6 +1369,7 @@ fun pkg_process_imports(loader: PkgLoader, imps: AstImport[]): i64 {
                 if target_pkg.len > 0 {
                     imp.target_pkg = target_pkg
                     push(loader.out.imports, imp)
+                    loader.import_aliases[imp_key] = target_pkg
                 }
             }
         }
@@ -1378,6 +1407,7 @@ fun load_program_packages(inputs: str[], options: DriverOptions, bag: DiagBag): 
         root_key = path_join(loader.cwd, root_files[0])
     }
     push(loader.pkg_paths, root_key)
+    loader.pkg_path_map[path_norm_key(root_key)] = 1
     push(loader.pkg_ids, "")
     push(loader.pkg_syms, "")
     push(loader.pkg_states, 1)
@@ -1396,7 +1426,7 @@ fun load_program_packages(inputs: str[], options: DriverOptions, bag: DiagBag): 
         if root_is_dir == 1 || i == 0 {
             is_main = 1
         }
-        merge_one_diags(loader.out, ast, is_main, bag)
+        merge_one_diags(loader, ast, is_main, bag)
         let k = 0
         for k < ast.imports.len {
             push(root_imports, ast.imports.data[k])
@@ -1869,9 +1899,9 @@ fun doc_one(input: str, options: DriverOptions): str {
     }
     let api = doc_text(ast, bag)
     if ast.globals.len > 0 {
-        mono_expand_program(ast, bag)
-        sema_resolve_all_decl_types(ast)
-        let ctx = sema_new_context(ast, bag)
+        let syms = mono_expand_program(ast, bag)
+        sema_resolve_all_decl_types(ast, syms)
+        let ctx = sema_new_context(ast, syms, bag)
         sema_check_globals(ctx)
         if diag_has_errors(bag) == 1 {
             print_diags_and_exit(bag, options.error_format)

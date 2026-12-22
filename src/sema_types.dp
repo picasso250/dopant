@@ -14,8 +14,115 @@ type SemaCapFrame {
     min_depth: i64
     index: i64
 }
+type SemaSymbolTable {
+    structs: map[str, i64]
+    enums: map[str, i64]
+    funcs: map[str, i64]
+    methods: map[str, i64]
+    externs: map[str, i64]
+    globals: map[str, i64]
+    file_pkgs: map[str, str]
+    imports: map[str, str]
+}
+fun sema_sym_key(a: str, b: str): str {
+    ret a + "\n" + b
+}
+fun sema_symtab_new(): SemaSymbolTable {
+    ret SemaSymbolTable {
+        structs: {},
+        enums: {},
+        funcs: {},
+        methods: {},
+        externs: {},
+        globals: {},
+        file_pkgs: {},
+        imports: {},
+    }
+}
+fun sema_symtab_add_struct(syms: SemaSymbolTable, name: str, idx: i64): void {
+    if (syms.structs[name] ?? 0) == 0 {
+        syms.structs[name] = idx + 1
+    }
+}
+fun sema_symtab_add_enum(syms: SemaSymbolTable, name: str, idx: i64): void {
+    if (syms.enums[name] ?? 0) == 0 {
+        syms.enums[name] = idx + 1
+    }
+}
+fun sema_symtab_add_func(syms: SemaSymbolTable, fn: AstFunDef, idx: i64): void {
+    if fn.recv_type.len == 0 {
+        if fn.is_ignored_main == 0 && (syms.funcs[fn.name] ?? 0) == 0 {
+            syms.funcs[fn.name] = idx + 1
+        }
+    } else {
+        let key = sema_sym_key(fn.recv_type, fn.name)
+        if (syms.methods[key] ?? 0) == 0 {
+            syms.methods[key] = idx + 1
+        }
+    }
+}
+fun sema_symtab_types(structs: AstStructDef[], enums: AstEnumDef[]): SemaSymbolTable {
+    let syms = sema_symtab_new()
+    let i = 0
+    for i < structs.len {
+        sema_symtab_add_struct(syms, structs.data[i].name, i)
+        i = i + 1
+    }
+    i = 0
+    for i < enums.len {
+        sema_symtab_add_enum(syms, enums.data[i].name, i)
+        i = i + 1
+    }
+    ret syms
+}
+fun sema_symtab_build(program: AstProgram): SemaSymbolTable {
+    let syms = sema_symtab_types(program.structs, program.enums)
+    let i = 0
+    for i < program.funcs.len {
+        sema_symtab_add_func(syms, program.funcs.data[i], i)
+        i = i + 1
+    }
+    i = 0
+    for i < program.externs.len {
+        let ex = program.externs.data[i]
+        let key = sema_sym_key(ex.pkg, ex.name)
+        if (syms.externs[key] ?? 0) == 0 {
+            syms.externs[key] = i + 1
+        }
+        i = i + 1
+    }
+    i = 0
+    for i < program.globals.len {
+        let g = program.globals.data[i]
+        if (syms.globals[g.name] ?? 0) == 0 {
+            syms.globals[g.name] = i + 1
+        }
+        i = i + 1
+    }
+    i = 0
+    for i < program.file_pkgs.len {
+        let fp = program.file_pkgs.data[i]
+        if fp.pkg.len > 0 && (syms.file_pkgs[fp.file] ?? "") == "" {
+            syms.file_pkgs[fp.file] = fp.pkg
+        }
+        i = i + 1
+    }
+    i = 0
+    for i < program.imports.len {
+        let imp = program.imports.data[i]
+        if imp.target_pkg.len > 0 {
+            let key = sema_sym_key(imp.file, imp.alias)
+            if (syms.imports[key] ?? "") == "" {
+                syms.imports[key] = imp.target_pkg
+            }
+        }
+        i = i + 1
+    }
+    ret syms
+}
 type SemaCtx {
     program: AstProgram
+    syms: SemaSymbolTable
     bag: DiagBag
     locals: SemaLocal[]
     depth: i64
@@ -388,26 +495,11 @@ fun sema_fmt_type(t: str): str {
     }
     ret sema_display_name(t)
 }
-fun sema_file_pkg(program: AstProgram, file: str): str {
-    let i = 0
-    for i < program.file_pkgs.len {
-        if program.file_pkgs.data[i].file == file {
-            ret program.file_pkgs.data[i].pkg
-        }
-        i = i + 1
-    }
-    ret ""
+fun sema_file_pkg(syms: SemaSymbolTable, file: str): str {
+    ret syms.file_pkgs[file] ?? ""
 }
-fun sema_find_import_pkg(program: AstProgram, file: str, alias: str): str {
-    let i = 0
-    for i < program.imports.len {
-        let imp = program.imports.data[i]
-        if imp.file == file && imp.alias == alias {
-            ret imp.target_pkg
-        }
-        i = i + 1
-    }
-    ret ""
+fun sema_find_import_pkg(syms: SemaSymbolTable, file: str, alias: str): str {
+    ret syms.imports[sema_sym_key(file, alias)] ?? ""
 }
 fun sema_qualify_name(pkg: str, name: str): str {
     if pkg.len == 0 {
@@ -425,17 +517,17 @@ fun sema_find_dot(s: str): i64 {
     }
     ret 0 - 1
 }
-fun sema_resolve_type(program: AstProgram, file: str, raw: str): str {
+fun sema_resolve_type(syms: SemaSymbolTable, file: str, raw: str): str {
     if raw.len == 0 || sema_is_err(raw) == 1 {
         ret raw
     }
     # Internal monomorphization marker for a type in the root package.
     if raw.len > 2 && raw.data[0] == 58 && raw.data[1] == 58 {
         # Also normalize nested root-package arguments in ::Box[::Record].
-        ret sema_resolve_type(program, "", __str_new(raw.data + 2, raw.len - 2))
+        ret sema_resolve_type(syms, "", __str_new(raw.data + 2, raw.len - 2))
     }
     if raw.data[0] == 33 {
-        let inner = sema_resolve_type(program, file, __str_new(raw.data + 1, raw.len - 1))
+        let inner = sema_resolve_type(syms, file, __str_new(raw.data + 1, raw.len - 1))
         ret "result[" + inner + ",error]"
     }
     if sema_is_int(raw) == 1 || raw == "bool" || raw == "str" || raw == "error" || raw == "void" || is_float_type(raw) == 1 {
@@ -446,25 +538,25 @@ fun sema_resolve_type(program: AstProgram, file: str, raw: str): str {
         let resolved: list[str] = []
         let fi = 0
         for fi < parts.len {
-            push(resolved, sema_resolve_type(program, file, parts.data[fi]))
+            push(resolved, sema_resolve_type(syms, file, parts.data[fi]))
             fi = fi + 1
         }
-        ret sema_fn_join(resolved, sema_resolve_type(program, file, sema_fn_ret(raw)))
+        ret sema_fn_join(resolved, sema_resolve_type(syms, file, sema_fn_ret(raw)))
     }
     if sema_is_slice(raw) == 1 {
-        ret "view[" + sema_resolve_type(program, file, sema_slice_elem(raw)) + "]"
+        ret "view[" + sema_resolve_type(syms, file, sema_slice_elem(raw)) + "]"
     }
     if sema_is_array(raw) == 1 {
-        ret sema_list_type(sema_resolve_type(program, file, sema_array_elem(raw)))
+        ret sema_list_type(sema_resolve_type(syms, file, sema_array_elem(raw)))
     }
     if sema_is_option(raw) == 1 {
-        ret "option[" + sema_resolve_type(program, file, sema_option_inner(raw)) + "]"
+        ret "option[" + sema_resolve_type(syms, file, sema_option_inner(raw)) + "]"
     }
     if sema_is_result(raw) == 1 {
-        ret "result[" + sema_resolve_type(program, file, sema_result_ok(raw)) + "," + sema_resolve_type(program, file, sema_result_err(raw)) + "]"
+        ret "result[" + sema_resolve_type(syms, file, sema_result_ok(raw)) + "," + sema_resolve_type(syms, file, sema_result_err(raw)) + "]"
     }
     if sema_is_map(raw) == 1 {
-        ret "map[" + sema_resolve_type(program, file, sema_map_key(raw)) + "," + sema_resolve_type(program, file, sema_map_val(raw)) + "]"
+        ret "map[" + sema_resolve_type(syms, file, sema_map_key(raw)) + "," + sema_resolve_type(syms, file, sema_map_val(raw)) + "]"
     }
     # User-defined generic names are represented as Name[ConcreteTypes...].
     # Resolve arguments in the *caller's* package before specializing.
@@ -472,12 +564,12 @@ fun sema_resolve_type(program: AstProgram, file: str, raw: str): str {
     if bracket > 0 && raw.data[raw.len - 1] == 93 {
         let head = __str_new(raw.data, bracket)
         let parts = mono_args(raw)
-        let name = sema_resolve_type(program, file, head)
+        let name = sema_resolve_type(syms, file, head)
         let text = name + "["
         let i = 0
         for i < parts.len {
             if i > 0 { text = text + "," }
-            text = text + sema_resolve_type(program, file, parts.data[i])
+            text = text + sema_resolve_type(syms, file, parts.data[i])
             i = i + 1
         }
         ret text + "]"
@@ -493,13 +585,13 @@ fun sema_resolve_type(program: AstProgram, file: str, raw: str): str {
     if dot >= 0 {
         let alias = __str_new(raw.data, dot)
         let sub = __str_new(raw.data + dot + 1, raw.len - dot - 1)
-        let target_pkg = sema_find_import_pkg(program, file, alias)
+        let target_pkg = sema_find_import_pkg(syms, file, alias)
         if target_pkg.len > 0 {
             ret sema_qualify_name(target_pkg, sub)
         }
         ret raw
     }
-    let cur_pkg = sema_file_pkg(program, file)
+    let cur_pkg = sema_file_pkg(syms, file)
     if cur_pkg.len > 0 {
         ret sema_qualify_name(cur_pkg, raw)
     }
@@ -507,18 +599,18 @@ fun sema_resolve_type(program: AstProgram, file: str, raw: str): str {
 }
 # Generic function names use the caller's scope for their type arguments,
 # not the package that defines the generic function.
-fun sema_resolve_generic_name(program: AstProgram, file: str, raw: str): str {
+fun sema_resolve_generic_name(syms: SemaSymbolTable, file: str, raw: str): str {
     if mono_bracket(raw) < 0 { ret raw }
     let args = mono_args(raw)
     let resolved: list[str] = []
     let i = 0
     for i < args.len {
-        push(resolved, sema_resolve_type(program, file, args.data[i]))
+        push(resolved, sema_resolve_type(syms, file, args.data[i]))
         i = i + 1
     }
     ret mono_head(raw) + mono_suffix(resolved)
 }
-fun sema_first_private_type(program: AstProgram, cur_pkg: str, typ: str): str {
+fun sema_first_private_type(program: AstProgram, syms: SemaSymbolTable, cur_pkg: str, typ: str): str {
     if sema_is_err(typ) == 1 {
         ret ""
     }
@@ -526,38 +618,38 @@ fun sema_first_private_type(program: AstProgram, cur_pkg: str, typ: str): str {
         let parts = sema_fn_params(typ)
         let fi = 0
         for fi < parts.len {
-            let p = sema_first_private_type(program, cur_pkg, parts.data[fi])
+            let p = sema_first_private_type(program, syms, cur_pkg, parts.data[fi])
             if p.len > 0 {
                 ret p
             }
             fi = fi + 1
         }
-        ret sema_first_private_type(program, cur_pkg, sema_fn_ret(typ))
+        ret sema_first_private_type(program, syms, cur_pkg, sema_fn_ret(typ))
     }
     if sema_is_slice(typ) == 1 {
-        ret sema_first_private_type(program, cur_pkg, sema_slice_elem(typ))
+        ret sema_first_private_type(program, syms, cur_pkg, sema_slice_elem(typ))
     }
     if sema_is_array(typ) == 1 {
-        ret sema_first_private_type(program, cur_pkg, sema_array_elem(typ))
+        ret sema_first_private_type(program, syms, cur_pkg, sema_array_elem(typ))
     }
     if sema_is_option(typ) == 1 {
-        ret sema_first_private_type(program, cur_pkg, sema_option_inner(typ))
+        ret sema_first_private_type(program, syms, cur_pkg, sema_option_inner(typ))
     }
     if sema_is_result(typ) == 1 {
-        let p1 = sema_first_private_type(program, cur_pkg, sema_result_ok(typ))
+        let p1 = sema_first_private_type(program, syms, cur_pkg, sema_result_ok(typ))
         if p1.len > 0 {
             ret p1
         }
-        ret sema_first_private_type(program, cur_pkg, sema_result_err(typ))
+        ret sema_first_private_type(program, syms, cur_pkg, sema_result_err(typ))
     }
     if sema_is_map(typ) == 1 {
-        let p1 = sema_first_private_type(program, cur_pkg, sema_map_key(typ))
+        let p1 = sema_first_private_type(program, syms, cur_pkg, sema_map_key(typ))
         if p1.len > 0 {
             ret p1
         }
-        ret sema_first_private_type(program, cur_pkg, sema_map_val(typ))
+        ret sema_first_private_type(program, syms, cur_pkg, sema_map_val(typ))
     }
-    let sidx = sema_find_struct(program, typ)
+    let sidx = sema_find_struct(syms, typ)
     if sidx >= 0 {
         let st = program.structs.data[sidx]
         if st.pkg != cur_pkg && st.is_pub == 0 {
@@ -565,7 +657,7 @@ fun sema_first_private_type(program: AstProgram, cur_pkg: str, typ: str): str {
         }
         ret ""
     }
-    let eidx = sema_find_enum(program, typ)
+    let eidx = sema_find_enum(syms, typ)
     if eidx >= 0 {
         let en = program.enums.data[eidx]
         if en.pkg != cur_pkg && en.is_pub == 0 {
@@ -583,14 +675,14 @@ fun sema_check_generic_arg_visibility(ctx: SemaCtx, expr: AstExpr, raw: str): i6
     let args = mono_args(raw)
     let i = 0
     for i < args.len {
-        let concrete = sema_resolve_type(ctx.program, ctx.current_file, args.data[i])
-        let priv = sema_first_private_type(ctx.program, ctx.current_pkg, concrete)
+        let concrete = sema_resolve_type(ctx.syms, ctx.current_file, args.data[i])
+        let priv = sema_first_private_type(ctx.program, ctx.syms, ctx.current_pkg, concrete)
         if priv.len > 0 {
             let inherited = 0
             let j = 0
             for j < ctx.current_mono_args.len {
                 let parent = ctx.current_mono_args.data[j]
-                if parent == priv || sema_first_private_type(ctx.program, ctx.current_pkg, parent) == priv {
+                if parent == priv || sema_first_private_type(ctx.program, ctx.syms, ctx.current_pkg, parent) == priv {
                     inherited = 1
                 }
                 j = j + 1
@@ -604,13 +696,13 @@ fun sema_check_generic_arg_visibility(ctx: SemaCtx, expr: AstExpr, raw: str): i6
     }
     ret 0
 }
-fun sema_resolve_all_decl_types(program: AstProgram): i64 {
+fun sema_resolve_all_decl_types(program: AstProgram, syms: SemaSymbolTable): i64 {
     let i = 0
     for i < program.structs.len {
         let s = program.structs.data[i]
         let j = 0
         for j < s.fields.len {
-            s.fields.data[j].type_name = sema_resolve_type(program, s.file, s.fields.data[j].type_name)
+            s.fields.data[j].type_name = sema_resolve_type(syms, s.file, s.fields.data[j].type_name)
             j = j + 1
         }
         i = i + 1
@@ -622,11 +714,11 @@ fun sema_resolve_all_decl_types(program: AstProgram): i64 {
         for j < en.variants.len {
             let v = en.variants.data[j]
             if v.kind == "Tuple" {
-                v.payload_type = sema_resolve_type(program, en.file, v.payload_type)
+                v.payload_type = sema_resolve_type(syms, en.file, v.payload_type)
             } else if v.kind == "Struct" {
                 let k = 0
                 for k < v.fields.len {
-                    v.fields.data[k].type_name = sema_resolve_type(program, en.file, v.fields.data[k].type_name)
+                    v.fields.data[k].type_name = sema_resolve_type(syms, en.file, v.fields.data[k].type_name)
                     k = k + 1
                 }
             }
@@ -637,41 +729,21 @@ fun sema_resolve_all_decl_types(program: AstProgram): i64 {
     i = 0
     for i < program.funcs.len {
         let fn = program.funcs.data[i]
-        fn.type_name = sema_resolve_type(program, fn.file, fn.type_name)
+        fn.type_name = sema_resolve_type(syms, fn.file, fn.type_name)
         let j = 0
         for j < fn.params.len {
-            fn.params.data[j].type_name = sema_resolve_type(program, fn.file, fn.params.data[j].type_name)
+            fn.params.data[j].type_name = sema_resolve_type(syms, fn.file, fn.params.data[j].type_name)
             j = j + 1
         }
         i = i + 1
     }
     ret 0
 }
-fun find_struct_decl(decls: AstStructDef[], name: str): i64 {
-    let i = 0
-    for i < decls.len {
-        if decls.data[i].name == name {
-            ret i
-        }
-        i = i + 1
-    }
-    ret 0 - 1
+fun sema_find_struct(syms: SemaSymbolTable, name: str): i64 {
+    ret (syms.structs[name] ?? 0) - 1
 }
-fun sema_find_struct(program: AstProgram, name: str): i64 {
-    ret find_struct_decl(program.structs, name)
-}
-fun find_enum_decl(decls: AstEnumDef[], name: str): i64 {
-    let i = 0
-    for i < decls.len {
-        if decls.data[i].name == name {
-            ret i
-        }
-        i = i + 1
-    }
-    ret 0 - 1
-}
-fun sema_find_enum(program: AstProgram, name: str): i64 {
-    ret find_enum_decl(program.enums, name)
+fun sema_find_enum(syms: SemaSymbolTable, name: str): i64 {
+    ret (syms.enums[name] ?? 0) - 1
 }
 fun sema_find_variant(en: AstEnumDef, vname: str): i64 {
     let i = 0
@@ -683,41 +755,17 @@ fun sema_find_variant(en: AstEnumDef, vname: str): i64 {
     }
     ret 0 - 1
 }
-fun sema_find_func(program: AstProgram, name: str): i64 {
-    let i = 0
-    for i < program.funcs.len {
-        let fn = program.funcs.data[i]
-        if fn.recv_type.len == 0 && fn.name == name && fn.is_ignored_main == 0 {
-            ret i
-        }
-        i = i + 1
-    }
-    ret 0 - 1
+fun sema_find_func(syms: SemaSymbolTable, name: str): i64 {
+    ret (syms.funcs[name] ?? 0) - 1
 }
-fun sema_find_method(program: AstProgram, recv_type: str, name: str): i64 {
-    let i = 0
-    for i < program.funcs.len {
-        let fn = program.funcs.data[i]
-        if fn.recv_type == recv_type && fn.name == name {
-            ret i
-        }
-        i = i + 1
-    }
-    ret 0 - 1
+fun sema_find_method(syms: SemaSymbolTable, recv_type: str, name: str): i64 {
+    ret (syms.methods[sema_sym_key(recv_type, name)] ?? 0) - 1
 }
-fun sema_find_extern(program: AstProgram, pkg: str, name: str): i64 {
-    let i = 0
-    for i < program.externs.len {
-        let ex = program.externs.data[i]
-        if ex.pkg == pkg && ex.name == name {
-            ret i
-        }
-        i = i + 1
-    }
-    ret 0 - 1
+fun sema_find_extern(syms: SemaSymbolTable, pkg: str, name: str): i64 {
+    ret (syms.externs[sema_sym_key(pkg, name)] ?? 0) - 1
 }
 fun sema_bind_extern_call(ctx: SemaCtx, expr: AstExpr, pkg: str): str {
-    let eidx = sema_find_extern(ctx.program, pkg, expr.name)
+    let eidx = sema_find_extern(ctx.syms, pkg, expr.name)
     if eidx < 0 {
         ret ""
     }
@@ -753,7 +801,7 @@ fun sema_bind_extern_call(ctx: SemaCtx, expr: AstExpr, pkg: str): str {
 fun sema_is_open_result(typ: str): bool {
     ret sema_is_result(typ) == 1 && sema_result_err(typ) == "error"
 }
-fun sema_type_exists(program: AstProgram, typ: str, allow_void: i64): i64 {
+fun sema_type_exists(syms: SemaSymbolTable, typ: str, allow_void: i64): i64 {
     if sema_is_err(typ) == 1 {
         ret 1
     }
@@ -767,21 +815,21 @@ fun sema_type_exists(program: AstProgram, typ: str, allow_void: i64): i64 {
         let parts = sema_fn_params(typ)
         let fi = 0
         for fi < parts.len {
-            if sema_type_exists(program, parts.data[fi], 0) == 0 {
+            if sema_type_exists(syms, parts.data[fi], 0) == 0 {
                 ret 0
             }
             fi = fi + 1
         }
-        ret sema_type_exists(program, sema_fn_ret(typ), 1)
+        ret sema_type_exists(syms, sema_fn_ret(typ), 1)
     }
     if sema_is_slice(typ) == 1 {
-        ret sema_type_exists(program, sema_slice_elem(typ), 0)
+        ret sema_type_exists(syms, sema_slice_elem(typ), 0)
     }
     if sema_is_array(typ) == 1 {
-        ret sema_type_exists(program, sema_array_elem(typ), 0)
+        ret sema_type_exists(syms, sema_array_elem(typ), 0)
     }
     if sema_is_option(typ) == 1 {
-        ret sema_type_exists(program, sema_option_inner(typ), 0)
+        ret sema_type_exists(syms, sema_option_inner(typ), 0)
     }
     if sema_is_result(typ) == 1 {
         let ok_t = sema_result_ok(typ)
@@ -789,7 +837,7 @@ fun sema_type_exists(program: AstProgram, typ: str, allow_void: i64): i64 {
         if err_t != "error" || allow_void == 0 || sema_is_open_result(ok_t) {
             ret 0
         }
-        if sema_type_exists(program, ok_t, 1) == 1 && sema_type_exists(program, err_t, 0) == 1 {
+        if sema_type_exists(syms, ok_t, 1) == 1 && sema_type_exists(syms, err_t, 0) == 1 {
             ret 1
         }
         ret 0
@@ -797,15 +845,15 @@ fun sema_type_exists(program: AstProgram, typ: str, allow_void: i64): i64 {
     if sema_is_map(typ) == 1 {
         let kt = sema_map_key(typ)
         let vt = sema_map_val(typ)
-        if sema_type_exists(program, kt, 0) == 1 && sema_type_exists(program, vt, 0) == 1 {
+        if sema_type_exists(syms, kt, 0) == 1 && sema_type_exists(syms, vt, 0) == 1 {
             ret 1
         }
         ret 0
     }
-    if sema_find_struct(program, typ) >= 0 {
+    if sema_find_struct(syms, typ) >= 0 {
         ret 1
     }
-    if sema_find_enum(program, typ) >= 0 {
+    if sema_find_enum(syms, typ) >= 0 {
         ret 1
     }
     ret 0
@@ -820,7 +868,7 @@ fun sema_visited_has(visited: str[], name: str): i64 {
     }
     ret 0
 }
-fun sema_is_hashable_rec(program: AstProgram, typ: str, visited: str[]): i64 {
+fun sema_is_hashable_rec(program: AstProgram, syms: SemaSymbolTable, typ: str, visited: str[]): i64 {
     if sema_is_err(typ) == 1 {
         ret 1
     }
@@ -834,10 +882,10 @@ fun sema_is_hashable_rec(program: AstProgram, typ: str, visited: str[]): i64 {
         ret 0
     }
     if sema_is_option(typ) == 1 {
-        ret sema_is_hashable_rec(program, sema_option_inner(typ), visited)
+        ret sema_is_hashable_rec(program, syms, sema_option_inner(typ), visited)
     }
     if sema_is_result(typ) == 1 { ret 0 }
-    let eidx = sema_find_enum(program, typ)
+    let eidx = sema_find_enum(syms, typ)
     if eidx >= 0 {
         if sema_visited_has(visited, typ) == 1 {
             ret 1
@@ -849,13 +897,13 @@ fun sema_is_hashable_rec(program: AstProgram, typ: str, visited: str[]): i64 {
         for i < en.variants.len {
             let v = en.variants.data[i]
             if v.kind == "Tuple" {
-                if sema_is_hashable_rec(program, v.payload_type, visited) == 0 {
+                if sema_is_hashable_rec(program, syms, v.payload_type, visited) == 0 {
                     ok = 0
                 }
             } else if v.kind == "Struct" {
                 let j = 0
                 for j < v.fields.len {
-                    if sema_is_hashable_rec(program, v.fields.data[j].type_name, visited) == 0 {
+                    if sema_is_hashable_rec(program, syms, v.fields.data[j].type_name, visited) == 0 {
                         ok = 0
                     }
                     j = j + 1
@@ -868,45 +916,45 @@ fun sema_is_hashable_rec(program: AstProgram, typ: str, visited: str[]): i64 {
     }
     ret 0
 }
-fun sema_first_bad_map_key(program: AstProgram, typ: str): str {
+fun sema_first_bad_map_key(program: AstProgram, syms: SemaSymbolTable, typ: str): str {
     if sema_is_fn(typ) == 1 {
         let parts = sema_fn_params(typ)
         let fi = 0
         for fi < parts.len {
-            let b = sema_first_bad_map_key(program, parts.data[fi])
+            let b = sema_first_bad_map_key(program, syms, parts.data[fi])
             if b.len > 0 {
                 ret b
             }
             fi = fi + 1
         }
-        ret sema_first_bad_map_key(program, sema_fn_ret(typ))
+        ret sema_first_bad_map_key(program, syms, sema_fn_ret(typ))
     }
     if sema_is_slice(typ) == 1 {
-        ret sema_first_bad_map_key(program, sema_slice_elem(typ))
+        ret sema_first_bad_map_key(program, syms, sema_slice_elem(typ))
     }
     if sema_is_array(typ) == 1 {
-        ret sema_first_bad_map_key(program, sema_array_elem(typ))
+        ret sema_first_bad_map_key(program, syms, sema_array_elem(typ))
     }
     if sema_is_option(typ) == 1 {
-        ret sema_first_bad_map_key(program, sema_option_inner(typ))
+        ret sema_first_bad_map_key(program, syms, sema_option_inner(typ))
     }
     if sema_is_result(typ) == 1 {
-        let b1 = sema_first_bad_map_key(program, sema_result_ok(typ))
+        let b1 = sema_first_bad_map_key(program, syms, sema_result_ok(typ))
         if b1.len > 0 {
             ret b1
         }
-        ret sema_first_bad_map_key(program, sema_result_err(typ))
+        ret sema_first_bad_map_key(program, syms, sema_result_err(typ))
     }
     if sema_is_map(typ) == 1 {
         let kt = sema_map_key(typ)
-        if sema_is_hashable_rec(program, kt, []) == 0 {
+        if sema_is_hashable_rec(program, syms, kt, []) == 0 {
             ret kt
         }
-        let b1 = sema_first_bad_map_key(program, kt)
+        let b1 = sema_first_bad_map_key(program, syms, kt)
         if b1.len > 0 {
             ret b1
         }
-        ret sema_first_bad_map_key(program, sema_map_val(typ))
+        ret sema_first_bad_map_key(program, syms, sema_map_val(typ))
     }
     ret ""
 }
@@ -1086,7 +1134,7 @@ fun sema_fmt_func_def(fn: AstFunDef): str {
     extend(buf, sema_fmt_loc(fn.file, fn.line))
     ret __str_new(buf.data, buf.len)
 }
-fun sema_fmt_type_methods_or_def(program: AstProgram, typ: str): str {
+fun sema_fmt_type_methods_or_def(program: AstProgram, syms: SemaSymbolTable, typ: str): str {
     let buf: list[u8] = []
     let count = 0
     let i = 0
@@ -1117,11 +1165,11 @@ fun sema_fmt_type_methods_or_def(program: AstProgram, typ: str): str {
     if count > 0 {
         ret __str_new(buf.data, buf.len)
     }
-    let sidx = sema_find_struct(program, typ)
+    let sidx = sema_find_struct(syms, typ)
     if sidx >= 0 {
         ret sema_fmt_struct_def(program.structs.data[sidx])
     }
-    let eidx = sema_find_enum(program, typ)
+    let eidx = sema_find_enum(syms, typ)
     if eidx >= 0 {
         ret sema_fmt_enum_def(program.enums.data[eidx])
     }
@@ -1171,7 +1219,7 @@ fun sema_lookup_field(ctx: SemaCtx, obj_type: str, field_name: str, expr: AstExp
         diag_detail(d, "data | len", field_name, "available fields on view: data, len")
         ret "<error>"
     }
-    let sidx = sema_find_struct(ctx.program, obj_type)
+    let sidx = sema_find_struct(ctx.syms, obj_type)
     if sidx < 0 {
         let d = sema_err_expr(ctx, "E0309", expr, "cannot access field '" + field_name + "' on non-struct type '" + sema_fmt_type(obj_type) + "'")
         diag_detail(d, "struct | str | list", sema_fmt_type(obj_type), "")
@@ -1273,17 +1321,17 @@ fun natural_struct_layout(fields: AstStructField[]): NaturalLayout {
 # The parser stores the type operand in type_name, so the existing generic
 # substitution and instantiation pass handles layout-only specializations.
 fun sema_layout_query(ctx: SemaCtx, expr: AstExpr): str {
-    let typ = sema_resolve_type(ctx.program, ctx.current_file, expr.type_name)
+    let typ = sema_resolve_type(ctx.syms, ctx.current_file, expr.type_name)
     let value = 0
-    let idx = sema_find_struct(ctx.program, typ)
+    let idx = sema_find_struct(ctx.syms, typ)
     if idx >= 0 {
         sema_check_generic_arg_visibility(ctx, expr, expr.type_name)
         let st = ctx.program.structs[idx]
-        let hidden = sema_first_private_type(ctx.program, ctx.current_pkg, typ)
+        let hidden = sema_first_private_type(ctx.program, ctx.syms, ctx.current_pkg, typ)
         if hidden.len > 0 {
             let inherited = 0
             for arg in ctx.current_mono_args {
-                if arg == hidden || sema_first_private_type(ctx.program, ctx.current_pkg, arg) == hidden { inherited = 1 }
+                if arg == hidden || sema_first_private_type(ctx.program, ctx.syms, ctx.current_pkg, arg) == hidden { inherited = 1 }
             }
             if inherited == 0 {
                 sema_err_expr(ctx, "E0504", expr, "layout query of private type '" + sema_display_name(hidden) + "'")
