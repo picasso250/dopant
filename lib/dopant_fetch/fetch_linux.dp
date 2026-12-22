@@ -13,7 +13,7 @@ fun git_quote_sh(s: str): str {
     }
     ret output + "'"
 }
-fun git_native(arguments: list[str]): i64 {
+fun git_native(arguments: list[str], offline: i64): i64 {
     let exe = "/usr/bin/git"
     if __fs_exists(exe) == 0 { exe = "/bin/git" }
     if __fs_exists(exe) == 0 { ret -1 }
@@ -23,7 +23,11 @@ fun git_native(arguments: list[str]): i64 {
     for b in random { suffix = suffix + str(i64(b)) + "_" }
     let file = ".dopant_git_" + str(__os_pid()) + "_" + suffix + ".sh"
     if __fs_exists(file) == 1 { ret -1 }
-    let script = "#!/bin/sh\nexec " + git_quote_sh(exe)
+    let script = "#!/bin/sh\n"
+    if offline == 1 {
+        script = script + "export GIT_NO_LAZY_FETCH=1\nexport GIT_ALLOW_PROTOCOL=\n"
+    }
+    script = script + "exec " + git_quote_sh(exe)
     for arg in arguments {
         let q = git_quote_sh(arg)
         if q.len == 0 { ret -1 }

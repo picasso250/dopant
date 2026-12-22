@@ -2031,12 +2031,22 @@ fun dp_fetch_hooks_path(): str {
     if __os_platform() == "windows" { ret "NUL" }
     ret "/dev/null"
 }
-fun dp_fetch_git(args: str[], what: str): i64 {
+fun dp_fetch_git_exec(args: str[], what: str, offline: i64): i64 {
     let full: list[str] = []
     push(full, "-c")
     push(full, "protocol.allow=never")
     push(full, "-c")
-    push(full, "protocol.https.allow=always")
+    if offline == 1 {
+        push(full, "protocol.https.allow=never")
+        push(full, "-c")
+        push(full, "protocol.file.allow=never")
+    } else {
+        push(full, "protocol.https.allow=always")
+    }
+    push(full, "-c")
+    push(full, "protocol.http.allow=never")
+    push(full, "-c")
+    push(full, "protocol.git.allow=never")
     push(full, "-c")
     push(full, "protocol.ssh.allow=never")
     push(full, "-c")
@@ -2046,28 +2056,50 @@ fun dp_fetch_git(args: str[], what: str): i64 {
     push(full, "-c")
     push(full, "core.sshCommand=false")
     push(full, "-c")
+    push(full, "core.gitProxy=")
+    push(full, "-c")
+    push(full, "core.askPass=false")
+    push(full, "-c")
     push(full, "core.pager=cat")
     push(full, "-c")
     push(full, "credential.helper=")
     push(full, "-c")
     push(full, "core.hooksPath=" + dp_fetch_hooks_path())
     for arg in args { push(full, arg) }
-    let code = dopant_fetch.run(full)
+    let code = 0
+    if offline == 1 {
+        code = dopant_fetch.run_offline(full)
+    } else {
+        code = dopant_fetch.run(full)
+    }
     if code < 0 { die_driver("cannot launch Git for " + what + " (install Git on PATH)") }
     ret code
+}
+fun dp_fetch_git(args: str[], what: str): i64 {
+    ret dp_fetch_git_exec(args, what, 0)
 }
 fun dp_fetch_git_ok(args: str[], what: str): void {
     let code = dp_fetch_git(args, what)
     if code != 0 { die_driver("Git failed during " + what + " (exit " + str(code) + ")") }
 }
+fun dp_fetch_git_offline_ok(args: str[], what: str): void {
+    let code = dp_fetch_git_exec(args, what, 1)
+    if code != 0 { die_driver("Git failed during " + what + " (exit " + str(code) + ")") }
+}
 fun dp_fetch_verify_head(directory: str, rev: str): void {
-    dp_fetch_git_ok(["-C", directory, "merge-base", "--is-ancestor", rev, "HEAD"], "revision verification")
-    dp_fetch_git_ok(["-C", directory, "merge-base", "--is-ancestor", "HEAD", rev], "revision verification")
+    dp_fetch_git_offline_ok(["-C", directory, "merge-base", "--is-ancestor", rev, "HEAD"], "revision verification")
+    dp_fetch_git_offline_ok(["-C", directory, "merge-base", "--is-ancestor", "HEAD", rev], "revision verification")
+}
+fun dp_fetch_path_is_abs(p: str): i64 {
+    if p.len >= 2 && p.data[1] == 58 { ret 1 }
+    if p.len > 0 && (p.data[0] == 47 || p.data[0] == 92) { ret 1 }
+    ret 0
 }
 fun dp_fetch_reject_symlinks(cache: str, target: str): void {
     let stop = path_normalize(cache)
+    if dp_fetch_path_is_abs(stop) == 0 { stop = "." }
     let cur = path_normalize(target)
-    for attempt in 0..64 {
+    for true {
         if dopant_fetch.is_symlink(cur) == 1 {
             die_driver("refusing symlinked cache path: " + cur)
         }

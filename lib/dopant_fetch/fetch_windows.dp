@@ -7,6 +7,8 @@ extern "kernel32.dll" fun GetExitCodeProcess(handle: i64, result: i64): i64
 extern "kernel32.dll" fun TerminateProcess(handle: i64, code: i64): i64
 extern "kernel32.dll" fun CloseHandle(handle: i64): i64
 extern "kernel32.dll" fun GetLastError(): i64
+extern "kernel32.dll" fun GetEnvironmentVariableW(name: i64, buf: i64, size: i64): i64
+extern "kernel32.dll" fun SetEnvironmentVariableW(name: i64, value: i64): i64
 extern "kernel32.dll" fun GetFileAttributesExW(path: i64, level: i64, info: i64): i64
 extern "kernel32.dll" fun SetFileAttributesW(path: i64, attrs: i64): i64
 extern "kernel32.dll" fun DeleteFileW(path: i64): i64
@@ -45,7 +47,25 @@ fun git_handle_value(data: list[u8], offset: i64): i64 {
     for i in 0..8 { out = out | (i64(data[offset + i]) << (i * 8)) }
     ret out
 }
-fun git_native(arguments: list[str]): i64 {
+fun git_env_save(name: list[u8]): list[u8] {
+    let needed = GetEnvironmentVariableW(name.data, 0, 0)
+    if needed == 0 {
+        if GetLastError() == 203 { ret [] } # ERROR_ENVVAR_NOT_FOUND
+        ret [u8(0), u8(0)]
+    }
+    let buf = list_fill(needed * 2, u8(0))
+    let got = GetEnvironmentVariableW(name.data, buf.data, needed)
+    if got == 0 { ret [u8(0), u8(0)] }
+    ret buf
+}
+fun git_env_restore(name: list[u8], saved: list[u8]): void {
+    if saved.len == 0 {
+        SetEnvironmentVariableW(name.data, 0)
+    } else {
+        SetEnvironmentVariableW(name.data, saved.data)
+    }
+}
+fun git_native(arguments: list[str], offline: i64): i64 {
     let line = "\"git.exe\""
     for arg in arguments { line = line + " " + git_quote_windows(arg) }
     let cmd = git_to_utf16(line)
@@ -53,7 +73,25 @@ fun git_native(arguments: list[str]): i64 {
     let startup = list_fill(104, u8(0))
     startup[0] = u8(104)
     let process_info = list_fill(24, u8(0))
-    if CreateProcessW(0, cmd.data, 0, 0, 0, 0, 0, 0, startup.data, process_info.data) == 0 {
+    let created = 0
+    if offline == 1 {
+        let k_lazy = git_to_utf16("GIT_NO_LAZY_FETCH")
+        let v_one = git_to_utf16("1")
+        let k_proto = git_to_utf16("GIT_ALLOW_PROTOCOL")
+        let v_empty: list[u8] = [u8(0), u8(0)]
+        let saved_lazy = git_env_save(k_lazy)
+        let saved_proto = git_env_save(k_proto)
+        let ok1 = SetEnvironmentVariableW(k_lazy.data, v_one.data)
+        let ok2 = SetEnvironmentVariableW(k_proto.data, v_empty.data)
+        if ok1 != 0 && ok2 != 0 {
+            created = CreateProcessW(0, cmd.data, 0, 0, 0, 0, 0, 0, startup.data, process_info.data)
+        }
+        git_env_restore(k_lazy, saved_lazy)
+        git_env_restore(k_proto, saved_proto)
+    } else {
+        created = CreateProcessW(0, cmd.data, 0, 0, 0, 0, 0, 0, startup.data, process_info.data)
+    }
+    if created == 0 {
         ret -1
     }
     let process = git_handle_value(process_info, 0)
@@ -110,6 +148,7 @@ fun remove_tree_native(path: str): i64 {
     let is_reparse = (attrs & 1024) != 0
     if is_reparse {
         if is_dir {
+            if (attrs & 1) != 0 { SetFileAttributesW(wide.data, 16) }
             if RemoveDirectoryW(wide.data) == 0 { ret -1 }
             ret 0
         }
