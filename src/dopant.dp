@@ -2027,8 +2027,32 @@ fun main(): void {
 # The fetch command is deliberately isolated from compilation and uses Git
 # as a subprocess. Its in-progress marker makes interrupted downloads fail
 # closed for build/check/test instead of exposing an incomplete source tree.
+fun dp_fetch_hooks_path(): str {
+    if __os_platform() == "windows" { ret "NUL" }
+    ret "/dev/null"
+}
 fun dp_fetch_git(args: str[], what: str): i64 {
-    let code = dopant_fetch.run(args)
+    let full: list[str] = []
+    push(full, "-c")
+    push(full, "protocol.allow=never")
+    push(full, "-c")
+    push(full, "protocol.https.allow=always")
+    push(full, "-c")
+    push(full, "protocol.ssh.allow=never")
+    push(full, "-c")
+    push(full, "protocol.ext.allow=never")
+    push(full, "-c")
+    push(full, "core.fsmonitor=false")
+    push(full, "-c")
+    push(full, "core.sshCommand=false")
+    push(full, "-c")
+    push(full, "core.pager=cat")
+    push(full, "-c")
+    push(full, "credential.helper=")
+    push(full, "-c")
+    push(full, "core.hooksPath=" + dp_fetch_hooks_path())
+    for arg in args { push(full, arg) }
+    let code = dopant_fetch.run(full)
     if code < 0 { die_driver("cannot launch Git for " + what + " (install Git on PATH)") }
     ret code
 }
@@ -2040,17 +2064,41 @@ fun dp_fetch_verify_head(directory: str, rev: str): void {
     dp_fetch_git_ok(["-C", directory, "merge-base", "--is-ancestor", rev, "HEAD"], "revision verification")
     dp_fetch_git_ok(["-C", directory, "merge-base", "--is-ancestor", "HEAD", rev], "revision verification")
 }
+fun dp_fetch_reject_symlinks(cache: str, target: str): void {
+    let stop = path_normalize(cache)
+    let cur = path_normalize(target)
+    for attempt in 0..64 {
+        if dopant_fetch.is_symlink(cur) == 1 {
+            die_driver("refusing symlinked cache path: " + cur)
+        }
+        if cur == stop { break }
+        let parent = path_dirname(cur)
+        if parent == cur || cur == "." { break }
+        cur = parent
+    }
+    let git_dir = path_join(target, ".git")
+    if dopant_fetch.is_symlink(git_dir) == 1 {
+        die_driver("refusing symlinked Git directory: " + git_dir)
+    }
+}
 fun dp_fetch_one(cache: str, dep: Dep): str {
     let target = path_join(cache, dep.repo + "@" + dep.rev)
     let marker = path_join(target, ".dopant-incomplete")
+    let git_dir = path_join(target, ".git")
+    dp_fetch_reject_symlinks(cache, target)
     if __fs_is_dir(target) == 1 && __fs_exists(marker) == 0 {
         # Preserve manually populated offline caches. Git-managed caches must
         # still point to the requested immutable commit, not a moving branch.
-        if __fs_is_dir(path_join(target, ".git")) == 1 {
+        if __fs_is_dir(git_dir) == 1 {
             dp_fetch_verify_head(target, dep.rev)
         }
         print("cached " + dep.repo + "@" + dep.rev + "\n")
         ret target
+    }
+    if __fs_is_dir(target) == 1 && __fs_exists(marker) == 1 {
+        if dopant_fetch.remove_tree(target) != 0 {
+            die_driver("cannot reset incomplete cache directory: " + target)
+        }
     }
     if __fs_is_dir(target) == 0 {
         # git init creates missing parent directories as well.
@@ -2058,7 +2106,7 @@ fun dp_fetch_one(cache: str, dep: Dep): str {
         let written = __fs_write_file(marker, bytes("incomplete\n"))
         if written != 11 { die_driver("cannot write fetch marker: " + marker) }
     }
-    if __fs_is_dir(path_join(target, ".git")) == 0 {
+    if __fs_is_dir(git_dir) == 0 {
         die_driver("incomplete cache does not contain a Git repository: " + target)
     }
     let url = "https://" + dep.repo

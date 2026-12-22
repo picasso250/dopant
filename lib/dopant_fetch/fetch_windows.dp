@@ -6,6 +6,11 @@ extern "kernel32.dll" fun WaitForSingleObject(handle: i64, milliseconds: i64): i
 extern "kernel32.dll" fun GetExitCodeProcess(handle: i64, result: i64): i64
 extern "kernel32.dll" fun TerminateProcess(handle: i64, code: i64): i64
 extern "kernel32.dll" fun CloseHandle(handle: i64): i64
+extern "kernel32.dll" fun GetLastError(): i64
+extern "kernel32.dll" fun GetFileAttributesExW(path: i64, level: i64, info: i64): i64
+extern "kernel32.dll" fun SetFileAttributesW(path: i64, attrs: i64): i64
+extern "kernel32.dll" fun DeleteFileW(path: i64): i64
+extern "kernel32.dll" fun RemoveDirectoryW(path: i64): i64
 
 fun git_quote_windows(arg: str): str {
     let result = "\""
@@ -65,4 +70,69 @@ fun git_native(arguments: list[str]): i64 {
     CloseHandle(process)
     if got == 0 { ret -1 }
     ret git_handle_value(exit_code, 0) & 4294967295
+}
+
+fun git_read_u32(data: list[u8], offset: i64): i64 {
+    let out = 0
+    for i in 0..4 { out = out | (i64(data[offset + i]) << (i * 8)) }
+    ret out
+}
+
+fun git_path_utf16(path: str): list[u8] {
+    if path.len == 0 { ret [] }
+    for i in 0..path.len {
+        if path.data[i] == u8(0) { ret [] }
+    }
+    ret git_to_utf16(path)
+}
+
+fun is_symlink_native(path: str): i64 {
+    let wide = git_path_utf16(path)
+    if wide.len == 0 { ret 0 }
+    let info = list_fill(36, u8(0))
+    if GetFileAttributesExW(wide.data, 0, info.data) == 0 { ret 0 }
+    let attrs = git_read_u32(info, 0)
+    if (attrs & 1024) != 0 { ret 1 } # FILE_ATTRIBUTE_REPARSE_POINT
+    ret 0
+}
+
+fun remove_tree_native(path: str): i64 {
+    let wide = git_path_utf16(path)
+    if wide.len == 0 { ret -1 }
+    let info = list_fill(36, u8(0))
+    if GetFileAttributesExW(wide.data, 0, info.data) == 0 {
+        let code = GetLastError()
+        if code == 2 || code == 3 { ret 0 } # FILE/PATH NOT FOUND
+        ret -1
+    }
+    let attrs = git_read_u32(info, 0)
+    let is_dir = (attrs & 16) != 0
+    let is_reparse = (attrs & 1024) != 0
+    if is_reparse {
+        if is_dir {
+            if RemoveDirectoryW(wide.data) == 0 { ret -1 }
+            ret 0
+        }
+        if (attrs & 1) != 0 { SetFileAttributesW(wide.data, 128) }
+        if DeleteFileW(wide.data) == 0 { ret -1 }
+        ret 0
+    }
+    if !is_dir {
+        if (attrs & 1) != 0 { SetFileAttributesW(wide.data, 128) }
+        if DeleteFileW(wide.data) == 0 { ret -1 }
+        ret 0
+    }
+    if (attrs & 1) != 0 { SetFileAttributesW(wide.data, 16) }
+    let entries = __fs_list_dir_checked(path)
+    if entries.len < 0 { ret -1 }
+    for entry in entries {
+        if entry == "." || entry == ".." { continue }
+        let child = path + "/" + entry
+        if path.len > 0 && (path.data[path.len - 1] == 47 || path.data[path.len - 1] == 92) {
+            child = path + entry
+        }
+        if remove_tree_native(child) != 0 { ret -1 }
+    }
+    if RemoveDirectoryW(wide.data) == 0 { ret -1 }
+    ret 0
 }

@@ -3,3 +3,11 @@
 pub fun run(arguments: list[str]): i64 {
     ret git_native(arguments)
 }
+
+pub fun is_symlink(path: str): i64 {
+    ret is_symlink_native(path)
+}
+
+pub fun remove_tree(path: str): i64 {
+    ret remove_tree_native(path)
+}
