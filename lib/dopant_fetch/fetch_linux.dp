@@ -13,7 +13,7 @@ fun git_quote_sh(s: str): str {
     }
     ret output + "'"
 }
-fun git_native(arguments: list[str]): i64 {
+fun git_native(arguments: list[str], offline: i64): i64 {
     let exe = "/usr/bin/git"
     if __fs_exists(exe) == 0 { exe = "/bin/git" }
     if __fs_exists(exe) == 0 { ret -1 }
@@ -23,7 +23,11 @@ fun git_native(arguments: list[str]): i64 {
     for b in random { suffix = suffix + str(i64(b)) + "_" }
     let file = ".dopant_git_" + str(__os_pid()) + "_" + suffix + ".sh"
     if __fs_exists(file) == 1 { ret -1 }
-    let script = "#!/bin/sh\nexec " + git_quote_sh(exe)
+    let script = "#!/bin/sh\n"
+    if offline == 1 {
+        script = script + "export GIT_NO_LAZY_FETCH=1\nexport GIT_ALLOW_PROTOCOL=\n"
+    }
+    script = script + "exec " + git_quote_sh(exe)
     for arg in arguments {
         let q = git_quote_sh(arg)
         if q.len == 0 { ret -1 }
@@ -40,4 +44,57 @@ fun git_native(arguments: list[str]): i64 {
     let status = __os_run("./" + file)
     __fs_remove(file)
     ret status
+}
+
+fun fetch_cstr(path: str): list[u8] {
+    if path.len == 0 { ret [] }
+    let raw = bytes(path)
+    for b in raw {
+        if b == u8(0) { ret [] }
+    }
+    push(raw, u8(0))
+    ret raw
+}
+
+fun fetch_read_u32(buf: list[u8], offset: i64): i64 {
+    let out = 0
+    for i in 0..4 { out = out | (i64(buf[offset + i]) << (i * 8)) }
+    ret out
+}
+
+fun is_symlink_native(path: str): i64 {
+    let name = fetch_cstr(path)
+    if name.len == 0 { ret 0 }
+    let buf = list_fill(144, u8(0))
+    let rc = syscall(6, name.data, buf.data) # lstat
+    if rc == -40 { ret 1 } # ELOOP
+    if rc < 0 { ret 0 }
+    let kind = fetch_read_u32(buf, 24) & 61440
+    if kind == 40960 { ret 1 } # S_IFLNK
+    ret 0
+}
+
+fun remove_tree_native(path: str): i64 {
+    let name = fetch_cstr(path)
+    if name.len == 0 { ret -1 }
+    let buf = list_fill(144, u8(0))
+    let rc = syscall(6, name.data, buf.data) # lstat
+    if rc == -2 { ret 0 } # ENOENT
+    if rc < 0 { ret -1 }
+    let kind = fetch_read_u32(buf, 24) & 61440
+    if kind != 16384 { # not S_IFDIR (includes S_IFLNK and regular files)
+        if syscall(87, name.data) != 0 { ret -1 } # unlink
+        ret 0
+    }
+    syscall(90, name.data, 448) # best-effort chmod 0700 for read-only dirs
+    let entries = __fs_list_dir_checked(path)
+    if entries.len < 0 { ret -1 }
+    for entry in entries {
+        if entry == "." || entry == ".." { continue }
+        let child = path + "/" + entry
+        if path.len > 0 && path.data[path.len - 1] == 47 { child = path + entry }
+        if remove_tree_native(child) != 0 { ret -1 }
+    }
+    if syscall(84, name.data) != 0 { ret -1 } # rmdir
+    ret 0
 }
