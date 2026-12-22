@@ -158,19 +158,19 @@ fun sema_check_stmt(ctx: SemaCtx, stmt: AstStmt): i64 {
             ret 0
         }
         StmtKind.Let => {
-            let ann_t = sema_resolve_type(ctx.program, ctx.current_file, stmt.type_name)
-            if ann_t.len > 0 && sema_type_exists(ctx.program, ann_t, 0) == 0 {
+            let ann_t = sema_resolve_type(ctx.syms, ctx.current_file, stmt.type_name)
+            if ann_t.len > 0 && sema_type_exists(ctx.syms, ann_t, 0) == 0 {
                 let d = sema_err_stmt(ctx, "E0203", stmt, "unknown type '" + stmt.type_name + "' in let declaration")
                 diag_detail(d, "known type", stmt.type_name, "")
                 ann_t = "<error>"
             } else if ann_t.len > 0 {
-                let priv_t = sema_first_private_type(ctx.program, ctx.current_pkg, ann_t)
+                let priv_t = sema_first_private_type(ctx.program, ctx.syms, ctx.current_pkg, ann_t)
                 if priv_t.len > 0 {
                     let d = sema_err_stmt(ctx, "E0504", stmt, "type '" + sema_display_name(priv_t) + "' is private")
                     diag_detail(d, "pub type", sema_display_name(priv_t), "mark the type with 'pub' to export it")
                     ann_t = "<error>"
                 } else {
-                    let bad_k = sema_first_bad_map_key(ctx.program, ann_t)
+                    let bad_k = sema_first_bad_map_key(ctx.program, ctx.syms, ann_t)
                     if bad_k.len > 0 {
                         let d = sema_err_stmt(ctx, "E0316", stmt, "type '" + sema_fmt_type(bad_k) + "' cannot be used as map key")
                         sema_report_bad_map_key(d, bad_k)
@@ -217,7 +217,7 @@ fun sema_check_stmt(ctx: SemaCtx, stmt: AstStmt): i64 {
             let lidx = sema_resolve_var(ctx, stmt.name)
             if lidx < 0 {
                 sema_check_expr(ctx, stmt.value_expr)
-                if sema_find_global(ctx.program, sema_qualify_name(ctx.current_pkg, stmt.name)) >= 0 {
+                if sema_find_global(ctx.syms, sema_qualify_name(ctx.current_pkg, stmt.name)) >= 0 {
                     sema_err_stmt(ctx, "E0318", stmt, "cannot rebind global let '" + stmt.name + "'")
                     ret 0
                 }
@@ -462,7 +462,7 @@ fun sema_check_stmt(ctx: SemaCtx, stmt: AstStmt): i64 {
                     stmt.op = "effect_ok"
                     ret 1
                 }
-                if stmt.expr.kind == ExprKind.Call && stmt.expr.name == "fail" && sema_find_func(ctx.program, sema_qualify_name(ctx.current_pkg, "fail")) < 0 {
+                if stmt.expr.kind == ExprKind.Call && stmt.expr.name == "fail" && sema_find_func(ctx.syms, sema_qualify_name(ctx.current_pkg, "fail")) < 0 {
                     let d = sema_err_stmt(ctx, "E0114", stmt, "obsolete pseudo-call 'ret fail(...)'")
                     diag_detail(d, "err error_value", "ret fail(...) ", "use 'err value' to return a failure")
                     ret 1
@@ -550,20 +550,20 @@ fun sema_check_struct_decls(ctx: SemaCtx): i64 {
                 }
                 k = k + 1
             }
-            if sema_type_exists(ctx.program, f.type_name, 0) == 0 {
+            if sema_type_exists(ctx.syms, f.type_name, 0) == 0 {
                 let d = sema_err_at(ctx, "E0203", f.file, f.line)
                 d.col = f.col
                 diag_msg(d, f.end_col, "unknown field type '" + f.type_name + "' on '" + sema_display_name(s.name) + "." + f.name + "'")
                 diag_detail(d, "known type", f.type_name, "")
             } else {
-                let priv_t = sema_first_private_type(ctx.program, s.pkg, f.type_name)
+                let priv_t = sema_first_private_type(ctx.program, ctx.syms, s.pkg, f.type_name)
                 if priv_t.len > 0 && mono_bracket(s.name) < 0 {
                     let d = sema_err_at(ctx, "E0504", f.file, f.line)
                     d.col = f.col
                     diag_msg(d, f.end_col, "type '" + sema_display_name(priv_t) + "' is private")
                     diag_detail(d, "pub type", sema_display_name(priv_t), "mark the type with 'pub' to export it")
                 }
-                let bad_k = sema_first_bad_map_key(ctx.program, f.type_name)
+                let bad_k = sema_first_bad_map_key(ctx.program, ctx.syms, f.type_name)
                 if bad_k.len > 0 {
                     let d = sema_err_at(ctx, "E0316", f.file, f.line)
                     d.col = f.col
@@ -581,7 +581,7 @@ fun sema_check_enum_decls(ctx: SemaCtx): i64 {
     let i = 0
     for i < ctx.program.enums.len {
         let en = ctx.program.enums.data[i]
-        if sema_find_struct(ctx.program, en.name) >= 0 {
+        if sema_find_struct(ctx.syms, en.name) >= 0 {
             let d = sema_err_at(ctx, "E0201", en.file, en.line)
             d.col = en.col
             diag_msg(d, en.end_col, "enum '" + en.name + "' conflicts with struct of the same name")
@@ -599,20 +599,20 @@ fun sema_check_enum_decls(ctx: SemaCtx): i64 {
                 k = k + 1
             }
             if v.kind == "Tuple" {
-                if sema_type_exists(ctx.program, v.payload_type, 0) == 0 {
+                if sema_type_exists(ctx.syms, v.payload_type, 0) == 0 {
                     let d = sema_err_at(ctx, "E0203", v.file, v.line)
                     d.col = v.col
                     diag_msg(d, v.end_col, "unknown payload type '" + v.payload_type + "' on '" + sema_display_name(en.name) + "." + v.name + "'")
                     diag_detail(d, "known type", v.payload_type, "")
                 } else {
-                    let priv_t = sema_first_private_type(ctx.program, en.pkg, v.payload_type)
+                    let priv_t = sema_first_private_type(ctx.program, ctx.syms, en.pkg, v.payload_type)
                     if priv_t.len > 0 {
                         let d = sema_err_at(ctx, "E0504", v.file, v.line)
                         d.col = v.col
                         diag_msg(d, v.end_col, "type '" + sema_display_name(priv_t) + "' is private")
                         diag_detail(d, "pub type", sema_display_name(priv_t), "mark the type with 'pub' to export it")
                     }
-                    let bad_k = sema_first_bad_map_key(ctx.program, v.payload_type)
+                    let bad_k = sema_first_bad_map_key(ctx.program, ctx.syms, v.payload_type)
                     if bad_k.len > 0 {
                         let d = sema_err_at(ctx, "E0316", v.file, v.line)
                         d.col = v.col
@@ -633,20 +633,20 @@ fun sema_check_enum_decls(ctx: SemaCtx): i64 {
                         }
                         fk = fk + 1
                     }
-                    if sema_type_exists(ctx.program, f.type_name, 0) == 0 {
+                    if sema_type_exists(ctx.syms, f.type_name, 0) == 0 {
                         let d = sema_err_at(ctx, "E0203", f.file, f.line)
                         d.col = f.col
                         diag_msg(d, f.end_col, "unknown field type '" + f.type_name + "' on '" + sema_display_name(en.name) + "." + v.name + "." + f.name + "'")
                         diag_detail(d, "known type", f.type_name, "")
                     } else {
-                        let priv_t = sema_first_private_type(ctx.program, en.pkg, f.type_name)
+                        let priv_t = sema_first_private_type(ctx.program, ctx.syms, en.pkg, f.type_name)
                         if priv_t.len > 0 {
                             let d = sema_err_at(ctx, "E0504", f.file, f.line)
                             d.col = f.col
                             diag_msg(d, f.end_col, "type '" + sema_display_name(priv_t) + "' is private")
                             diag_detail(d, "pub type", sema_display_name(priv_t), "mark the type with 'pub' to export it")
                         }
-                        let bad_k = sema_first_bad_map_key(ctx.program, f.type_name)
+                        let bad_k = sema_first_bad_map_key(ctx.program, ctx.syms, f.type_name)
                         if bad_k.len > 0 {
                             let d = sema_err_at(ctx, "E0316", f.file, f.line)
                             d.col = f.col
@@ -675,7 +675,7 @@ fun sema_check_contracts(ctx: SemaCtx, fn: AstFunDef): i64 {
         i = i + 1
     }
     let added = 0
-    if fn.post_exprs.len > 0 && fn.type_name != "void" && sema_is_err(fn.type_name) == 0 && sema_type_exists(ctx.program, fn.type_name, 1) == 1 && sema_has_local_in_depth(ctx, "result", 0) == 0 {
+    if fn.post_exprs.len > 0 && fn.type_name != "void" && sema_is_err(fn.type_name) == 0 && sema_type_exists(ctx.syms, fn.type_name, 1) == 1 && sema_has_local_in_depth(ctx, "result", 0) == 0 {
         fn.result_binding_id = sema_add_local(ctx, "result", fn.type_name)
         added = 1
     }
@@ -698,20 +698,20 @@ fun sema_check_func_decls_and_bodies(ctx: SemaCtx, lower: option[IrLower], ir: I
     let i = 0
     for i < ctx.program.funcs.len {
         let fn = ctx.program.funcs.data[i]
-        if sema_type_exists(ctx.program, fn.type_name, 1) == 0 {
+        if sema_type_exists(ctx.syms, fn.type_name, 1) == 0 {
             let d = sema_err_at(ctx, "E0203", fn.file, fn.line)
             d.col = fn.col
             diag_msg(d, fn.end_col, "unknown return type '" + fn.type_name + "' on function '" + sema_display_name(fn.name) + "'")
             diag_detail(d, "known type or void", fn.type_name, "")
         } else {
-            let priv_t = sema_first_private_type(ctx.program, fn.pkg, fn.type_name)
+            let priv_t = sema_first_private_type(ctx.program, ctx.syms, fn.pkg, fn.type_name)
             if priv_t.len > 0 && mono_bracket(fn.name) < 0 {
                 let d = sema_err_at(ctx, "E0504", fn.file, fn.line)
                 d.col = fn.col
                 diag_msg(d, fn.end_col, "type '" + sema_display_name(priv_t) + "' is private")
                 diag_detail(d, "pub type", sema_display_name(priv_t), "mark the type with 'pub' to export it")
             }
-            let bad_k = sema_first_bad_map_key(ctx.program, fn.type_name)
+            let bad_k = sema_first_bad_map_key(ctx.program, ctx.syms, fn.type_name)
             if bad_k.len > 0 {
                 let d = sema_err_at(ctx, "E0316", fn.file, fn.line)
                 d.col = fn.col
@@ -732,8 +732,8 @@ fun sema_check_func_decls_and_bodies(ctx: SemaCtx, lower: option[IrLower], ir: I
         ctx.in_test = 0
         ctx.loop_depth = 0
         if fn.recv_type.len > 0 {
-            let sidx = sema_find_struct(ctx.program, fn.recv_type)
-            let eidx = sema_find_enum(ctx.program, fn.recv_type)
+            let sidx = sema_find_struct(ctx.syms, fn.recv_type)
+            let eidx = sema_find_enum(ctx.syms, fn.recv_type)
             if sidx < 0 && eidx < 0 {
                 let d = sema_err_at(ctx, "E0203", fn.file, fn.line)
                 d.col = fn.col
@@ -763,15 +763,15 @@ fun sema_check_func_decls_and_bodies(ctx: SemaCtx, lower: option[IrLower], ir: I
                 d.col = p.col
                 diag_msg(d, p.end_col, "duplicate parameter '" + p.name + "' in function '" + fn.name + "'")
             } else {
-                if sema_type_exists(ctx.program, p.type_name, 0) == 0 {
+                if sema_type_exists(ctx.syms, p.type_name, 0) == 0 {
                     let d = sema_err_at(ctx, "E0203", p.file, p.line)
                     d.col = p.col
                     diag_msg(d, p.end_col, "unknown parameter type '" + p.type_name + "' for '" + p.name + "'")
                     diag_detail(d, "known type", p.type_name, "")
                     p.binding_id = sema_add_local(ctx, p.name, "<error>")
                 } else {
-                    let priv_t = sema_first_private_type(ctx.program, fn.pkg, p.type_name)
-                    let bad_k = sema_first_bad_map_key(ctx.program, p.type_name)
+                    let priv_t = sema_first_private_type(ctx.program, ctx.syms, fn.pkg, p.type_name)
+                    let bad_k = sema_first_bad_map_key(ctx.program, ctx.syms, p.type_name)
                     if priv_t.len > 0 && mono_bracket(fn.name) < 0 {
                         let d = sema_err_at(ctx, "E0504", p.file, p.line)
                         d.col = p.col
@@ -793,7 +793,7 @@ fun sema_check_func_decls_and_bodies(ctx: SemaCtx, lower: option[IrLower], ir: I
         }
         sema_check_contracts(ctx, fn)
         let always_ret = sema_check_block(ctx, fn.body)
-        if fn.type_name != "void" && sema_is_err(fn.type_name) == 0 && sema_type_exists(ctx.program, fn.type_name, 1) == 1 && always_ret == 0 && fn.body.parse_errors == 0 {
+        if fn.type_name != "void" && sema_is_err(fn.type_name) == 0 && sema_type_exists(ctx.syms, fn.type_name, 1) == 1 && always_ret == 0 && fn.body.parse_errors == 0 {
             let d = sema_err_at(ctx, "E0205", fn.file, fn.line)
             d.col = fn.col
             diag_msg(d, fn.end_col, "function '" + fn.name + "' may exit without returning a value of type '" + sema_fmt_type(fn.type_name) + "'")
@@ -855,9 +855,10 @@ fun sema_check_tests(ctx: SemaCtx, lower: option[IrLower], ir: IrProgram, test_m
     }
     ret 0
 }
-fun sema_new_context(program: AstProgram, bag: DiagBag): SemaCtx {
+fun sema_new_context(program: AstProgram, syms: SemaSymbolTable, bag: DiagBag): SemaCtx {
     ret SemaCtx {
         program: program,
+        syms: syms,
         bag: bag,
         locals: [],
         depth: 0,
@@ -875,10 +876,10 @@ fun sema_new_context(program: AstProgram, bag: DiagBag): SemaCtx {
     }
 }
 fun sema_check_program(program: AstProgram, bag: DiagBag, require_main: i64, emit_ir: bool, test_mode: bool, filter: str): IrProgram {
-    mono_expand_program(program, bag)
-    sema_resolve_all_decl_types(program)
-    let ctx = sema_new_context(program, bag)
-    if require_main == 1 && sema_find_func(program, "main") < 0 {
+    let syms = mono_expand_program(program, bag)
+    sema_resolve_all_decl_types(program, syms)
+    let ctx = sema_new_context(program, syms, bag)
+    if require_main == 1 && sema_find_func(syms, "main") < 0 {
         let d = diag_new("E0204", "", 1, 1)
         diag_msg(d, 1, "program has no 'main' function")
         diag_detail(d, "fun main(): void", "none", "define 'fun main(): void { ... }'")

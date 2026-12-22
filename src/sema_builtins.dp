@@ -1,9 +1,6 @@
 # Package let declarations are compile-time literals, never runtime roots.
-fun sema_find_global(program: AstProgram, name: str): i64 {
-    for i in 0..program.globals.len {
-        if program.globals[i].name == name { ret i }
-    }
-    ret -1
+fun sema_find_global(syms: SemaSymbolTable, name: str): i64 {
+    ret (syms.globals[name] ?? 0) - 1
 }
 fun sema_global_scalar(t: str): bool {
     ret sema_is_int(t) == 1 || t == "bool" || t == "str" || is_float_type(t) == 1
@@ -196,7 +193,7 @@ fun sema_check_globals(ctx: SemaCtx): void {
     for i in 0..ctx.program.globals.len {
         let g = ctx.program.globals[i]
         let name = g.decl.name
-        if sema_find_global(ctx.program, g.name) != i || sema_find_func(ctx.program, g.name) >= 0 || sema_find_struct(ctx.program, g.name) >= 0 || sema_find_enum(ctx.program, g.name) >= 0 || sema_find_extern(ctx.program, g.pkg, name) >= 0 || sema_is_builtin_value(name) == 1 || name == "none" || name == "main" {
+        if sema_find_global(ctx.syms, g.name) != i || sema_find_func(ctx.syms, g.name) >= 0 || sema_find_struct(ctx.syms, g.name) >= 0 || sema_find_enum(ctx.syms, g.name) >= 0 || sema_find_extern(ctx.syms, g.pkg, name) >= 0 || sema_is_builtin_value(name) == 1 || name == "none" || name == "main" {
             sema_err_stmt(ctx, "E0201", g.decl, "duplicate or reserved global let name: " + name)
         }
     }
@@ -206,9 +203,9 @@ fun sema_check_globals(ctx: SemaCtx): void {
 # Builtin call typechecking (split from sema.dp).
 # Native callbacks may receive a borrowed scalar-only struct by address.
 # Its payload has no GC header, and matches the ordinary field layout.
-fun sema_native_callback_param(program: AstProgram, typ: str): i64 {
+fun sema_native_callback_param(program: AstProgram, syms: SemaSymbolTable, typ: str): i64 {
     if sema_is_int(typ) == 1 { ret 1 }
-    let idx = sema_find_struct(program, typ)
+    let idx = sema_find_struct(syms, typ)
     if idx < 0 { ret 0 }
     let fields = program.structs[idx].fields
     if fields.len == 0 { ret 0 }
@@ -246,7 +243,7 @@ fun sema_lower_str(ctx: SemaCtx, expr: AstExpr, value: AstExpr, typ: str): str {
         expr.args = []
         ret "str"
     }
-    let midx = sema_find_method(ctx.program, typ, "str")
+    let midx = sema_find_method(ctx.syms, typ, "str")
     if midx >= 0 {
         let fn = ctx.program.funcs.data[midx]
         if fn.params.len == 0 && fn.type_name == "str" {
@@ -382,17 +379,17 @@ fun sema_check_builtin_call(ctx: SemaCtx, expr: AstExpr, expected: str): str {
             sema_builtin_error(ctx, "ref", "E0312", expr, "ref expects one struct type argument and one i64 address")
             ret "<error>"
         }
-        let typ = sema_resolve_type(ctx.program, ctx.current_file, types[0])
-        if sema_find_struct(ctx.program, typ) < 0 || sema_native_callback_param(ctx.program, typ) == 0 {
+        let typ = sema_resolve_type(ctx.syms, ctx.current_file, types[0])
+        if sema_find_struct(ctx.syms, typ) < 0 || sema_native_callback_param(ctx.program, ctx.syms, typ) == 0 {
             sema_builtin_error(ctx, "ref", "E0312", expr, "ref requires a nonempty ordinary struct containing only scalar fields")
             ret "<error>"
         }
         sema_check_generic_arg_visibility(ctx, expr, name)
-        let hidden = sema_first_private_type(ctx.program, ctx.current_pkg, typ)
+        let hidden = sema_first_private_type(ctx.program, ctx.syms, ctx.current_pkg, typ)
         if hidden.len > 0 {
             let inherited = 0
             for arg in ctx.current_mono_args {
-                if arg == hidden || sema_first_private_type(ctx.program, ctx.current_pkg, arg) == hidden { inherited = 1 }
+                if arg == hidden || sema_first_private_type(ctx.program, ctx.syms, ctx.current_pkg, arg) == hidden { inherited = 1 }
             }
             if inherited == 0 {
                 sema_err_expr(ctx, "E0504", expr, "ref of private type '" + sema_display_name(hidden) + "'")
@@ -423,7 +420,7 @@ fun sema_check_builtin_call(ctx: SemaCtx, expr: AstExpr, expected: str): str {
         let target = expr.args.data[0]
         if target.kind == ExprKind.Var && sema_resolve_var(ctx, target.name) < 0 {
             let qname = sema_qualify_name(ctx.current_pkg, target.name)
-            let fidx = sema_find_func(ctx.program, qname)
+            let fidx = sema_find_func(ctx.syms, qname)
             if fidx >= 0 {
                 let fn = ctx.program.funcs.data[fidx]
                 if sema_is_main_fn(fn) == 1 || fn.recv_type.len > 0 {
@@ -437,7 +434,7 @@ fun sema_check_builtin_call(ctx: SemaCtx, expr: AstExpr, expected: str): str {
                 let i = 0
                 for i < fn.params.len {
                     let typ = fn.params.data[i].type_name
-                    if sema_native_callback_param(ctx.program, typ) == 0 {
+                    if sema_native_callback_param(ctx.program, ctx.syms, typ) == 0 {
                         sema_builtin_error(ctx, name, "E0312", expr, "ptr callback parameters must be integers or scalar-only struct references (Win64 ABI)")
                         ret "<error>"
                     }
@@ -455,7 +452,7 @@ fun sema_check_builtin_call(ctx: SemaCtx, expr: AstExpr, expected: str): str {
         # Raw .data pointers may also be converted to i64 for native ABI
         # structs. The caller must keep the backing allocation alive.
         let t = sema_check_expr(ctx, target)
-        if sema_is_any_ptr(t) == 1 || sema_find_struct(ctx.program, t) >= 0 {
+        if sema_is_any_ptr(t) == 1 || sema_find_struct(ctx.syms, t) >= 0 {
             expr.kind = ExprKind.RawPtrAddr
             expr_set_right(expr, target)
             expr.args = []

@@ -942,10 +942,14 @@ fun emit_eq_one_helper(e: EmitterState, id: i64, typ_str: str, reflexive: i64): 
     ret 0
 }
 fun emit_eq_helpers(e: EmitterState, ast: IrProgram): i64 {
+    if e.eq_types.len == 0 {
+        ret 0
+    }
+    let syms = sema_symtab_types(ast.structs, ast.enums)
     let i = 0
     for i < e.eq_types.len {
         let typ = e.eq_types.data[i]
-        let reflexive = sema_is_comparable_rec(ast.structs, ast.enums, typ, [], 0)
+        let reflexive = sema_is_comparable_rec(ast.structs, ast.enums, syms, typ, [], 0)
         emit_eq_one_helper(e, i, typ, reflexive)
         i = i + 1
     }

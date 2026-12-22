@@ -2,6 +2,7 @@
 # Same src/ compiler package; no new imports or public symbols.
 type MonoState {
     program: AstProgram
+    syms: SemaSymbolTable
     functions: AstFunDef[]
     structs: AstStructDef[]
     bag: DiagBag
@@ -212,7 +213,7 @@ fun mono_concrete_args(state: MonoState, file: str, raw: str): str[] {
     let parsed = mono_args(raw)
     let i = 0
     for i < parsed.len {
-        push(out, sema_resolve_type(state.program, file, parsed.data[i]))
+        push(out, sema_resolve_type(state.syms, file, parsed.data[i]))
         i = i + 1
     }
     ret out
@@ -221,7 +222,7 @@ fun mono_concrete_args(state: MonoState, file: str, raw: str): str[] {
 # source must retain the *caller's* root-package scope (::Record). Otherwise
 # sema would reinterpret T as library::Record in the template's source file.
 # The :: root marker exists only inside the compiler, never in Qi source.
-fun mono_guard_root_types(program: AstProgram, raw: str): str {
+fun mono_guard_root_types(syms: SemaSymbolTable, raw: str): str {
     let out: list[u8] = []
     let i = 0
     for i < raw.len {
@@ -255,7 +256,7 @@ fun mono_guard_root_types(program: AstProgram, raw: str): str {
             }
             let qualified = 0
             if start > 0 && (raw.data[start - 1] == 46 || raw.data[start - 1] == 58) { qualified = 1 }
-            if qualified == 0 && (sema_find_struct(program, candidate) >= 0 || sema_find_enum(program, candidate) >= 0) {
+            if qualified == 0 && (sema_find_struct(syms, candidate) >= 0 || sema_find_enum(syms, candidate) >= 0) {
                 push(out, 58)
                 push(out, 58)
             }
@@ -267,11 +268,11 @@ fun mono_guard_root_types(program: AstProgram, raw: str): str {
     }
     ret __str_new(out.data, out.len)
 }
-fun mono_scoped_args(program: AstProgram, args: str[]): str[] {
+fun mono_scoped_args(syms: SemaSymbolTable, args: str[]): str[] {
     let out: list[str] = []
     let i = 0
     for i < args.len {
-        push(out, mono_guard_root_types(program, args.data[i]))
+        push(out, mono_guard_root_types(syms, args.data[i]))
         i = i + 1
     }
     ret out
@@ -285,12 +286,12 @@ fun mono_instantiate_struct(state: MonoState, full: str, args: str[], file: str,
         ret mono_diagnostic(state, file, line, col, "generic type '" + head + "' expects " + str(src.type_params.len) + " type argument(s)")
     }
     let name = head + mono_suffix(args)
-    if sema_find_struct(state.program, name) >= 0 { ret 0 }
+    if sema_find_struct(state.syms, name) >= 0 { ret 0 }
     if state.instances >= 256 {
         ret mono_diagnostic(state, file, line, col, "generic monomorphization exceeds 256 instances")
     }
     state.instances = state.instances + 1
-    let scoped_args = mono_scoped_args(state.program, args)
+    let scoped_args = mono_scoped_args(state.syms, args)
     let fields: list[AstStructField] = []
     let i = 0
     for i < src.fields.len {
@@ -301,11 +302,13 @@ fun mono_instantiate_struct(state: MonoState, full: str, args: str[], file: str,
         })
         i = i + 1
     }
+    let new_idx = state.program.structs.len
     push(state.program.structs, AstStructDef {
         name: name, type_params: [], pkg: src.pkg, is_pub: src.is_pub,
         fields: fields, file: src.file, line: src.line, col: src.col,
         end_col: src.end_col,
     })
+    sema_symtab_add_struct(state.syms, name, new_idx)
     ret 0
 }
 fun mono_instantiate_fn(state: MonoState, full: str, args: str[], file: str, line: i64, col: i64): i64 {
@@ -317,12 +320,12 @@ fun mono_instantiate_fn(state: MonoState, full: str, args: str[], file: str, lin
         ret mono_diagnostic(state, file, line, col, "generic function '" + head + "' expects " + str(src.type_params.len) + " type argument(s)")
     }
     let name = head + mono_suffix(args)
-    if sema_find_func(state.program, name) >= 0 { ret 0 }
+    if sema_find_func(state.syms, name) >= 0 { ret 0 }
     if state.instances >= 256 {
         ret mono_diagnostic(state, file, line, col, "generic monomorphization exceeds 256 instances")
     }
     state.instances = state.instances + 1
-    let scoped_args = mono_scoped_args(state.program, args)
+    let scoped_args = mono_scoped_args(state.syms, args)
     let params: list[AstParam] = []
     let i = 0
     for i < src.params.len {
@@ -346,7 +349,8 @@ fun mono_instantiate_fn(state: MonoState, full: str, args: str[], file: str, lin
         push(posts, mono_clone_expr(src.post_exprs.data[i], src.type_params, scoped_args))
         i = i + 1
     }
-    push(state.program.funcs, AstFunDef {
+    let new_idx = state.program.funcs.len
+    let new_fn = AstFunDef {
         contract_spans: src.contract_spans,
         asm_choices: [],
         name: name, type_params: [], pkg: src.pkg, is_pub: src.is_pub,
@@ -357,7 +361,9 @@ fun mono_instantiate_fn(state: MonoState, full: str, args: str[], file: str, lin
         pre_exprs: pres, post_exprs: posts,
         result_binding_id: 0, is_ignored_main: 0,
         file: src.file, line: src.line, col: src.col, end_col: src.end_col,
-    })
+    }
+    push(state.program.funcs, new_fn)
+    sema_symtab_add_func(state.syms, new_fn, new_idx)
     ret 0
 }
 fun mono_visit_type(state: MonoState, file: str, raw: str, line: i64, col: i64): i64 {
@@ -383,7 +389,7 @@ fun mono_visit_type(state: MonoState, file: str, raw: str, line: i64, col: i64):
     if head == "list" || head == "map" || head == "result" || head == "option" || head == "view" {
         ret 0
     }
-    let full = sema_resolve_type(state.program, file, raw)
+    let full = sema_resolve_type(state.syms, file, raw)
     let args = mono_args(full)
     ret mono_instantiate_struct(state, full, args, file, line, col)
 }
@@ -391,7 +397,7 @@ fun mono_valid_type_args(state: MonoState, file: str, args: str[], line: i64, co
     let i = 0
     for i < args.len {
         mono_visit_type(state, file, args.data[i], line, col)
-        if sema_type_exists(state.program, args.data[i], 0) == 0 {
+        if sema_type_exists(state.syms, args.data[i], 0) == 0 {
             # A[i](x) may mean indexing a local list of callbacks. Do not
             # specialize a global generic merely because its name matches.
             ret 0
@@ -410,20 +416,20 @@ fun mono_scan_expr(state: MonoState, expr: AstExpr): i64 {
         mono_visit_type(state, expr.file, expr.name, expr.line, expr.col)
     }
     if expr.kind == ExprKind.EnumStructLit && mono_bracket(expr.name) >= 0 {
-        let pkg = sema_find_import_pkg(state.program, expr.file, expr.type_name)
+        let pkg = sema_find_import_pkg(state.syms, expr.file, expr.type_name)
         if pkg.len > 0 {
             mono_visit_type(state, expr.file, expr.type_name + "." + expr.name, expr.line, expr.col)
         }
     }
     if expr.kind == ExprKind.Call && mono_bracket(expr.name) >= 0 {
-        let full = sema_qualify_name(sema_file_pkg(state.program, expr.file), mono_head(expr.name))
+        let full = sema_qualify_name(sema_file_pkg(state.syms, expr.file), mono_head(expr.name))
         let args = mono_concrete_args(state, expr.file, expr.name)
         if mono_valid_type_args(state, expr.file, args, expr.line, expr.col) == 1 {
             mono_instantiate_fn(state, full, args, expr.file, expr.line, expr.col)
         }
     }
     if expr.kind == ExprKind.MethodCall && mono_bracket(expr.name) >= 0 && expr_object(expr).kind == ExprKind.Var {
-        let pkg = sema_find_import_pkg(state.program, expr.file, expr_object(expr).name)
+        let pkg = sema_find_import_pkg(state.syms, expr.file, expr_object(expr).name)
         if pkg.len > 0 {
             let full = sema_qualify_name(pkg, mono_head(expr.name))
             let args = mono_concrete_args(state, expr.file, expr.name)
@@ -479,9 +485,9 @@ fun mono_scan_block(state: MonoState, block: AstBlock): i64 {
     }
     ret 0
 }
-fun mono_expand_program(program: AstProgram, bag: DiagBag): i64 {
+fun mono_expand_program(program: AstProgram, bag: DiagBag): SemaSymbolTable {
     let state = MonoState {
-        program: program, functions: [], structs: [], bag: bag, instances: 0,
+        program: program, syms: sema_symtab_new(), functions: [], structs: [], bag: bag, instances: 0,
     }
     let concrete: list[AstFunDef] = []
     let i = 0
@@ -508,6 +514,7 @@ fun mono_expand_program(program: AstProgram, bag: DiagBag): i64 {
         i = i + 1
     }
     program.structs = types
+    state.syms = sema_symtab_build(program)
     i = 0
     for i < program.enums.len {
         let en = program.enums.data[i]
@@ -581,5 +588,5 @@ fun mono_expand_program(program: AstProgram, bag: DiagBag): i64 {
         mono_scan_block(state, program.tests.data[i].body)
         i = i + 1
     }
-    ret 0
+    ret state.syms
 }

@@ -141,7 +141,7 @@ fun sema_fn_value_error(ctx: SemaCtx, expr: AstExpr, pkg: str, name: str): str {
         diag_detail(d, "user function", name, "wrap the call in an explicit closure")
         ret "<error>"
     }
-    let eidx = sema_find_extern(ctx.program, pkg, name)
+    let eidx = sema_find_extern(ctx.syms, pkg, name)
     if eidx >= 0 {
         let d = sema_err_expr(ctx, "E0311", expr, "cannot use extern '" + name + "' as a function value")
         diag_detail(d, "dopant function", "extern " + name, "call the extern directly, or wrap it in a closure")
@@ -349,8 +349,8 @@ fun sema_check_call(ctx: SemaCtx, expr: AstExpr, expected: str): str {
     if ext_ret.len > 0 {
         ret ext_ret
     }
-    let qname = sema_qualify_name(ctx.current_pkg, sema_resolve_generic_name(ctx.program, ctx.current_file, expr.name))
-    let fidx = sema_find_func(ctx.program, qname)
+    let qname = sema_qualify_name(ctx.current_pkg, sema_resolve_generic_name(ctx.syms, ctx.current_file, expr.name))
+    let fidx = sema_find_func(ctx.syms, qname)
     if fidx < 0 {
         let i = 0
         for i < expr.args.len {
@@ -429,9 +429,9 @@ fun sema_check_enum_tuple_on(ctx: SemaCtx, en: AstEnumDef, expr: AstExpr): str {
 }
 fun sema_check_method_or_enum_tuple(ctx: SemaCtx, expr: AstExpr): str {
     if expr_object(expr).kind == ExprKind.Var && sema_lookup_local_index(ctx, expr_object(expr).name) < 0 {
-        let alias_pkg = sema_find_import_pkg(ctx.program, ctx.current_file, expr_object(expr).name)
+        let alias_pkg = sema_find_import_pkg(ctx.syms, ctx.current_file, expr_object(expr).name)
         if alias_pkg.len > 0 {
-            let fidx = sema_find_func(ctx.program, sema_qualify_name(alias_pkg, sema_resolve_generic_name(ctx.program, ctx.current_file, expr.name)))
+            let fidx = sema_find_func(ctx.syms, sema_qualify_name(alias_pkg, sema_resolve_generic_name(ctx.syms, ctx.current_file, expr.name)))
             if fidx < 0 {
                 let ext_ret = sema_bind_extern_call(ctx, expr, alias_pkg)
                 if ext_ret.len > 0 {
@@ -481,15 +481,15 @@ fun sema_check_method_or_enum_tuple(ctx: SemaCtx, expr: AstExpr): str {
             }
             ret fn.type_name
         }
-        let eidx = sema_find_enum(ctx.program, sema_qualify_name(ctx.current_pkg, expr_object(expr).name))
+        let eidx = sema_find_enum(ctx.syms, sema_qualify_name(ctx.current_pkg, expr_object(expr).name))
         if eidx >= 0 {
             ret sema_check_enum_tuple_on(ctx, ctx.program.enums.data[eidx], expr)
         }
     }
     if expr_object(expr).kind == ExprKind.FieldAccess && expr_object(expr_object(expr)).kind == ExprKind.Var && sema_lookup_local_index(ctx, expr_object(expr_object(expr)).name) < 0 {
-        let alias_pkg = sema_find_import_pkg(ctx.program, ctx.current_file, expr_object(expr_object(expr)).name)
+        let alias_pkg = sema_find_import_pkg(ctx.syms, ctx.current_file, expr_object(expr_object(expr)).name)
         if alias_pkg.len > 0 {
-            let eidx = sema_find_enum(ctx.program, sema_qualify_name(alias_pkg, expr_object(expr).name))
+            let eidx = sema_find_enum(ctx.syms, sema_qualify_name(alias_pkg, expr_object(expr).name))
             if eidx < 0 {
                 let i = 0
                 for i < expr.args.len {
@@ -527,13 +527,13 @@ fun sema_check_method_or_enum_tuple(ctx: SemaCtx, expr: AstExpr): str {
             } else if arg.kind == ExprKind.FieldAccess && expr_object(arg).kind == ExprKind.Var {
                 raw = expr_object(arg).name + "." + arg.name
             }
-            let typ = sema_resolve_type(ctx.program, ctx.current_file, raw)
-            if raw.len == 0 || sema_type_exists(ctx.program, typ, 0) == 0 || typ == "error" || typ == "void" {
+            let typ = sema_resolve_type(ctx.syms, ctx.current_file, raw)
+            if raw.len == 0 || sema_type_exists(ctx.syms, typ, 0) == 0 || typ == "error" || typ == "void" {
                 let d = sema_err_expr(ctx, "E0203", arg, "error." + expr.name + " requires a named, concrete type")
                 diag_detail(d, "ErrorType", raw, "pass a type name, not an expression")
                 ret "<error>"
             }
-            let hidden = sema_first_private_type(ctx.program, ctx.current_pkg, typ)
+            let hidden = sema_first_private_type(ctx.program, ctx.syms, ctx.current_pkg, typ)
             if hidden.len > 0 {
                 let d = sema_err_expr(ctx, "E0504", arg, "error type '" + sema_display_name(hidden) + "' is private")
                 diag_detail(d, "public type", sema_display_name(hidden), "")
@@ -596,7 +596,7 @@ fun sema_check_method_or_enum_tuple(ctx: SemaCtx, expr: AstExpr): str {
         diag_def(d, mdef)
         ret "<error>"
     }
-    let sidx_fn = sema_find_struct(ctx.program, obj_t)
+    let sidx_fn = sema_find_struct(ctx.syms, obj_t)
     if sidx_fn >= 0 {
         let st_fn = ctx.program.structs.data[sidx_fn]
         let ffi = 0
@@ -615,7 +615,7 @@ fun sema_check_method_or_enum_tuple(ctx: SemaCtx, expr: AstExpr): str {
             ffi = ffi + 1
         }
     }
-    let midx = sema_find_method(ctx.program, obj_t, expr.name)
+    let midx = sema_find_method(ctx.syms, obj_t, expr.name)
     if midx < 0 {
         let i = 0
         for i < expr.args.len {
@@ -624,7 +624,7 @@ fun sema_check_method_or_enum_tuple(ctx: SemaCtx, expr: AstExpr): str {
         }
         let d = sema_err_expr(ctx, "E0311", expr, "type '" + sema_fmt_type(obj_t) + "' has no method '" + expr.name + "'")
         diag_detail(d, "method of " + sema_fmt_type(obj_t), expr.name, "")
-        diag_def(d, sema_fmt_type_methods_or_def(ctx.program, obj_t))
+        diag_def(d, sema_fmt_type_methods_or_def(ctx.program, ctx.syms, obj_t))
         ret "<error>"
     }
     let fn = ctx.program.funcs.data[midx]
@@ -671,7 +671,7 @@ fun sema_check_match(ctx: SemaCtx, expr: AstExpr, expected: str, discard: i64): 
         ret "<error>"
     }
     let kind = ""
-    let eidx = sema_find_enum(ctx.program, scrut_t)
+    let eidx = sema_find_enum(ctx.syms, scrut_t)
     let total_cases = 0
     if eidx >= 0 {
         kind = "enum"
@@ -753,17 +753,17 @@ fun sema_check_match(ctx: SemaCtx, expr: AstExpr, expected: str, discard: i64): 
             let ok_t = sema_result_ok(scrut_t)
             let err_t = sema_result_err(scrut_t)
             if arm.pat_kind == "TypedErr" {
-                let typ = sema_resolve_type(ctx.program, ctx.current_file, arm.enum_name)
+                let typ = sema_resolve_type(ctx.syms, ctx.current_file, arm.enum_name)
                 if err_t != "error" {
                     let d = diag_new("E0401", arm.file, arm.line, arm.col)
                     diag_msg(d, arm.end_col, "typed error patterns require open !T")
                     diag_push(ctx.bag, d)
-                } else if typ == "error" || sema_type_exists(ctx.program, typ, 0) == 0 {
+                } else if typ == "error" || sema_type_exists(ctx.syms, typ, 0) == 0 {
                     let d = diag_new("E0401", arm.file, arm.line, arm.col)
                     diag_msg(d, arm.end_col, "typed error pattern requires a concrete non-void error type")
                     diag_push(ctx.bag, d)
                 } else {
-                    let hidden = sema_first_private_type(ctx.program, ctx.current_pkg, typ)
+                    let hidden = sema_first_private_type(ctx.program, ctx.syms, ctx.current_pkg, typ)
                     if hidden.len > 0 {
                         let d = diag_new("E0504", arm.file, arm.line, arm.col)
                         diag_msg(d, arm.end_col, "error type '" + sema_display_name(hidden) + "' is private")
@@ -824,7 +824,7 @@ fun sema_check_match(ctx: SemaCtx, expr: AstExpr, expected: str, discard: i64): 
                 diag_def(d, sema_fmt_enum_def(en))
                 diag_push(ctx.bag, d)
             }
-            let arm_en = sema_resolve_type(ctx.program, ctx.current_file, arm.enum_name)
+            let arm_en = sema_resolve_type(ctx.syms, ctx.current_file, arm.enum_name)
             if arm.pat_kind != "Enum" || arm_en != en.name {
                 let d = diag_new("E0401", arm.file, arm.line, arm.col)
                 diag_msg(d, arm.end_col, "expected pattern for enum '" + sema_display_name(en.name) + "'")
@@ -854,7 +854,7 @@ fun sema_check_match(ctx: SemaCtx, expr: AstExpr, expected: str, discard: i64): 
                         let ai = 0
                         for ai < arm.alternatives.len {
                             let alt = arm.alternatives.data[ai]
-                            let alt_en = sema_resolve_type(ctx.program, ctx.current_file, alt.enum_name)
+                            let alt_en = sema_resolve_type(ctx.syms, ctx.current_file, alt.enum_name)
                             let vi = sema_find_variant(en, alt.variant_name)
                             if alt_en != en.name || vi < 0 {
                                 let d = diag_new("E0401", arm.file, alt.line, alt.col)
@@ -1050,10 +1050,10 @@ fun sema_check_match(ctx: SemaCtx, expr: AstExpr, expected: str, discard: i64): 
     }
     ret result_t
 }
-fun sema_is_comparable(program: AstProgram, t: str): i64 {
-    ret sema_is_comparable_rec(program.structs, program.enums, t, [], 1)
+fun sema_is_comparable(ctx: SemaCtx, t: str): i64 {
+    ret sema_is_comparable_rec(ctx.program.structs, ctx.program.enums, ctx.syms, t, [], 1)
 }
-fun sema_is_comparable_rec(structs: AstStructDef[], enums: AstEnumDef[], t: str, visited: str[], allow_float: i64): i64 {
+fun sema_is_comparable_rec(structs: AstStructDef[], enums: AstEnumDef[], syms: SemaSymbolTable, t: str, visited: str[], allow_float: i64): i64 {
     if sema_is_err(t) == 1 {
         ret 1
     }
@@ -1073,20 +1073,20 @@ fun sema_is_comparable_rec(structs: AstStructDef[], enums: AstEnumDef[], t: str,
         ret 0
     }
     if sema_is_option(t) == 1 {
-        ret sema_is_comparable_rec(structs, enums, sema_option_inner(t), visited, allow_float)
+        ret sema_is_comparable_rec(structs, enums, syms, sema_option_inner(t), visited, allow_float)
     }
     if sema_is_result(t) == 1 { ret 0 }
     if sema_visited_has(visited, t) == 1 {
         ret 1
     }
-    let sidx = find_struct_decl(structs, t)
+    let sidx = sema_find_struct(syms, t)
     if sidx >= 0 {
         push(visited, t)
         let st = structs.data[sidx]
         let ok = 1
         let i = 0
         for i < st.fields.len {
-            if sema_is_comparable_rec(structs, enums, st.fields.data[i].type_name, visited, allow_float) == 0 {
+            if sema_is_comparable_rec(structs, enums, syms, st.fields.data[i].type_name, visited, allow_float) == 0 {
                 ok = 0
             }
             i = i + 1
@@ -1094,7 +1094,7 @@ fun sema_is_comparable_rec(structs: AstStructDef[], enums: AstEnumDef[], t: str,
         visited.len = visited.len - 1
         ret ok
     }
-    let eidx = find_enum_decl(enums, t)
+    let eidx = sema_find_enum(syms, t)
     if eidx >= 0 {
         push(visited, t)
         let en = enums.data[eidx]
@@ -1103,13 +1103,13 @@ fun sema_is_comparable_rec(structs: AstStructDef[], enums: AstEnumDef[], t: str,
         for i < en.variants.len {
             let v = en.variants.data[i]
             if v.kind == "Tuple" {
-                if sema_is_comparable_rec(structs, enums, v.payload_type, visited, allow_float) == 0 {
+                if sema_is_comparable_rec(structs, enums, syms, v.payload_type, visited, allow_float) == 0 {
                     ok = 0
                 }
             } else if v.kind == "Struct" {
                 let j = 0
                 for j < v.fields.len {
-                    if sema_is_comparable_rec(structs, enums, v.fields.data[j].type_name, visited, allow_float) == 0 {
+                    if sema_is_comparable_rec(structs, enums, syms, v.fields.data[j].type_name, visited, allow_float) == 0 {
                         ok = 0
                     }
                     j = j + 1
@@ -1164,7 +1164,7 @@ fun sema_check_binary(ctx: SemaCtx, expr: AstExpr, expected: str): str {
         ret "<error>"
     }
     if op == "==" || op == "!=" {
-        if sema_is_comparable(ctx.program, lt) == 0 || sema_is_comparable(ctx.program, rt) == 0 {
+        if sema_is_comparable(ctx, lt) == 0 || sema_is_comparable(ctx, rt) == 0 {
             let d = sema_err_expr(ctx, "E0313", expr, "cannot compare non-comparable value with '" + op + "'")
             diag_detail(d, "comparable value", sema_fmt_type(lt) + " " + op + " " + sema_fmt_type(rt), "")
             ret "bool"
@@ -1266,18 +1266,18 @@ fun sema_check_closure(ctx: SemaCtx, expr: AstExpr): str {
     if cl.mode == "wrap" {
         ret cl.fn_type
     }
-    cl.ret_type = sema_resolve_type(ctx.program, ctx.current_file, cl.ret_type)
-    if sema_is_err(cl.ret_type) == 0 && sema_type_exists(ctx.program, cl.ret_type, 1) == 0 {
+    cl.ret_type = sema_resolve_type(ctx.syms, ctx.current_file, cl.ret_type)
+    if sema_is_err(cl.ret_type) == 0 && sema_type_exists(ctx.syms, cl.ret_type, 1) == 0 {
         let d = sema_err_expr(ctx, "E0203", expr, "unknown return type '" + cl.ret_type + "' on closure")
         diag_detail(d, "known type or void", cl.ret_type, "")
         cl.ret_type = "<error>"
     } else if sema_is_err(cl.ret_type) == 0 {
-        let priv_t = sema_first_private_type(ctx.program, ctx.current_pkg, cl.ret_type)
+        let priv_t = sema_first_private_type(ctx.program, ctx.syms, ctx.current_pkg, cl.ret_type)
         if priv_t.len > 0 {
             let d = sema_err_expr(ctx, "E0504", expr, "type '" + sema_display_name(priv_t) + "' is private")
             diag_detail(d, "pub type", sema_display_name(priv_t), "mark the type with 'pub' to export it")
         }
-        let bad_k = sema_first_bad_map_key(ctx.program, cl.ret_type)
+        let bad_k = sema_first_bad_map_key(ctx.program, ctx.syms, cl.ret_type)
         if bad_k.len > 0 {
             let d = sema_err_expr(ctx, "E0316", expr, "type '" + sema_fmt_type(bad_k) + "' cannot be used as map key")
             sema_report_bad_map_key(d, bad_k)
@@ -1296,20 +1296,20 @@ fun sema_check_closure(ctx: SemaCtx, expr: AstExpr): str {
     let pi = 0
     for pi < cl.params.len {
         let p = cl.params.data[pi]
-        p.type_name = sema_resolve_type(ctx.program, ctx.current_file, p.type_name)
+        p.type_name = sema_resolve_type(ctx.syms, ctx.current_file, p.type_name)
         if sema_has_local_in_depth(ctx, p.name, ctx.depth) == 1 {
             let d = sema_err_at(ctx, "E0202", p.file, p.line)
             d.col = p.col
             diag_msg(d, p.end_col, "duplicate parameter '" + p.name + "' in closure")
-        } else if sema_type_exists(ctx.program, p.type_name, 0) == 0 {
+        } else if sema_type_exists(ctx.syms, p.type_name, 0) == 0 {
             let d = sema_err_at(ctx, "E0203", p.file, p.line)
             d.col = p.col
             diag_msg(d, p.end_col, "unknown parameter type '" + p.type_name + "' for '" + p.name + "'")
             diag_detail(d, "known type", p.type_name, "")
             p.binding_id = sema_add_local(ctx, p.name, "<error>")
         } else {
-            let priv_t = sema_first_private_type(ctx.program, ctx.current_pkg, p.type_name)
-            let bad_k = sema_first_bad_map_key(ctx.program, p.type_name)
+            let priv_t = sema_first_private_type(ctx.program, ctx.syms, ctx.current_pkg, p.type_name)
+            let bad_k = sema_first_bad_map_key(ctx.program, ctx.syms, p.type_name)
             if priv_t.len > 0 {
                 let d = sema_err_at(ctx, "E0504", p.file, p.line)
                 d.col = p.col
@@ -1337,7 +1337,7 @@ fun sema_check_closure(ctx: SemaCtx, expr: AstExpr): str {
     ctx.current_fn_name = "closure"
     ctx.current_fn_def = sema_fmt_type(cl.fn_type)
     let always = sema_check_block(ctx, cl.body)
-    if cl.ret_type != "void" && sema_is_err(cl.ret_type) == 0 && sema_type_exists(ctx.program, cl.ret_type, 1) == 1 && always == 0 && cl.body.parse_errors == 0 {
+    if cl.ret_type != "void" && sema_is_err(cl.ret_type) == 0 && sema_type_exists(ctx.syms, cl.ret_type, 1) == 1 && always == 0 && cl.body.parse_errors == 0 {
         let d = sema_err_at(ctx, "E0205", cl.file, cl.line)
         d.col = cl.col
         diag_msg(d, cl.end_col, "closure may exit without returning a value of type '" + sema_fmt_type(cl.ret_type) + "'")
@@ -1416,8 +1416,8 @@ fun sema_check_selective_try(ctx: SemaCtx, expr: AstExpr): str {
             diag_detail(d, "ErrorType.Variant", arm.variant_name, "all unhandled errors propagate automatically")
             diag_push(ctx.bag, d)
         } else {
-            let resolved = sema_resolve_type(ctx.program, ctx.current_file, arm.enum_name)
-            let eidx = sema_find_enum(ctx.program, resolved)
+            let resolved = sema_resolve_type(ctx.syms, ctx.current_file, arm.enum_name)
+            let eidx = sema_find_enum(ctx.syms, resolved)
             if eidx < 0 {
                 let d = diag_new("E0401", arm.file, arm.line, arm.col)
                 diag_msg(d, arm.end_col, "unknown error enum '" + arm.enum_name + "' in selective '?'")
@@ -1598,7 +1598,7 @@ fun sema_container_literal(ctx: SemaCtx, expr: AstExpr, expected: str): str {
         ret "<error>"
     }
     if expr.kind == ExprKind.MapLit {
-        if sema_is_hashable_rec(ctx.program, key, []) == 0 {
+        if sema_is_hashable_rec(ctx.program, ctx.syms, key, []) == 0 {
             let d = sema_err_expr(ctx, "E0316", expr.args.data[0], "invalid map literal key type")
             sema_report_bad_map_key(d, key)
             ret "<error>"
@@ -1745,7 +1745,7 @@ fun sema_check_expr_expect_inner(ctx: SemaCtx, expr: AstExpr, expected: str): st
         ExprKind.Var => {
             let lidx = sema_resolve_var(ctx, expr.name)
             if lidx < 0 {
-                let gi = sema_find_global(ctx.program, sema_qualify_name(ctx.current_pkg, expr.name))
+                let gi = sema_find_global(ctx.syms, sema_qualify_name(ctx.current_pkg, expr.name))
                 if gi >= 0 { ret sema_use_global(ctx, expr, gi) }
             }
             if lidx < 0 && expr.name == "none" {
@@ -1767,7 +1767,7 @@ fun sema_check_expr_expect_inner(ctx: SemaCtx, expr: AstExpr, expected: str): st
                     ret sema_set_type(expr, "<error>")
                 }
                 let qname = sema_qualify_name(ctx.current_pkg, expr.name)
-                let fidx = sema_find_func(ctx.program, qname)
+                let fidx = sema_find_func(ctx.syms, qname)
                 if fidx >= 0 {
                     ret sema_set_type(expr, sema_use_func_value(ctx, expr, ctx.program.funcs.data[fidx], 0))
                 }
@@ -1784,8 +1784,8 @@ fun sema_check_expr_expect_inner(ctx: SemaCtx, expr: AstExpr, expected: str): st
             ret sema_set_type(expr, loc.typ)
         }
         ExprKind.StructLit => {
-            let qname = sema_resolve_type(ctx.program, ctx.current_file, expr.name)
-            let sidx = sema_find_struct(ctx.program, qname)
+            let qname = sema_resolve_type(ctx.syms, ctx.current_file, expr.name)
+            let sidx = sema_find_struct(ctx.syms, qname)
             if sidx < 0 {
                 let d = sema_err_expr(ctx, "E0203", expr, "unknown struct type '" + expr.name + "'")
                 diag_detail(d, "declared type", expr.name, "")
@@ -1802,9 +1802,9 @@ fun sema_check_expr_expect_inner(ctx: SemaCtx, expr: AstExpr, expected: str): st
         }
         ExprKind.EnumStructLit => {
             if sema_find_dot(expr.type_name) < 0 {
-                let alias_pkg = sema_find_import_pkg(ctx.program, ctx.current_file, expr.type_name)
+                let alias_pkg = sema_find_import_pkg(ctx.syms, ctx.current_file, expr.type_name)
                 if alias_pkg.len > 0 {
-                    let sidx = sema_find_struct(ctx.program, sema_resolve_type(ctx.program, ctx.current_file, expr.type_name + "." + expr.name))
+                    let sidx = sema_find_struct(ctx.syms, sema_resolve_type(ctx.syms, ctx.current_file, expr.type_name + "." + expr.name))
                     if sidx < 0 {
                         let d = sema_err_expr(ctx, "E0203", expr, "unknown struct type '" + expr.type_name + "." + expr.name + "'")
                         diag_detail(d, "declared type in " + alias_pkg, expr.name, "")
@@ -1826,8 +1826,8 @@ fun sema_check_expr_expect_inner(ctx: SemaCtx, expr: AstExpr, expected: str): st
                     ret sema_set_type(expr, st.name)
                 }
             }
-            let en_q = sema_resolve_type(ctx.program, ctx.current_file, expr.type_name)
-            let eidx = sema_find_enum(ctx.program, en_q)
+            let en_q = sema_resolve_type(ctx.syms, ctx.current_file, expr.type_name)
+            let eidx = sema_find_enum(ctx.syms, en_q)
             if eidx < 0 {
                 let d = sema_err_expr(ctx, "E0203", expr, "unknown enum type '" + expr.type_name + "'")
                 diag_detail(d, "declared enum", expr.type_name, "")
@@ -1927,9 +1927,9 @@ fun sema_check_expr_expect_inner(ctx: SemaCtx, expr: AstExpr, expected: str): st
         }
         ExprKind.FieldAccess => {
             if expr_object(expr).kind == ExprKind.FieldAccess && expr_object(expr_object(expr)).kind == ExprKind.Var && sema_lookup_local_index(ctx, expr_object(expr_object(expr)).name) < 0 {
-                let alias_pkg = sema_find_import_pkg(ctx.program, ctx.current_file, expr_object(expr_object(expr)).name)
+                let alias_pkg = sema_find_import_pkg(ctx.syms, ctx.current_file, expr_object(expr_object(expr)).name)
                 if alias_pkg.len > 0 {
-                    let eidx = sema_find_enum(ctx.program, sema_qualify_name(alias_pkg, expr_object(expr).name))
+                    let eidx = sema_find_enum(ctx.syms, sema_qualify_name(alias_pkg, expr_object(expr).name))
                     if eidx < 0 {
                         let d = sema_err_expr(ctx, "E0203", expr, "unknown enum '" + expr_object(expr_object(expr)).name + "." + expr_object(expr).name + "'")
                         diag_detail(d, "declared enum in " + alias_pkg, expr_object(expr).name, "")
@@ -1962,11 +1962,11 @@ fun sema_check_expr_expect_inner(ctx: SemaCtx, expr: AstExpr, expected: str): st
                 }
             }
             if expr_object(expr).kind == ExprKind.Var && sema_lookup_local_index(ctx, expr_object(expr).name) < 0 {
-                let alias_pkg = sema_find_import_pkg(ctx.program, ctx.current_file, expr_object(expr).name)
+                let alias_pkg = sema_find_import_pkg(ctx.syms, ctx.current_file, expr_object(expr).name)
                 if alias_pkg.len > 0 {
-                    let gi = sema_find_global(ctx.program, sema_qualify_name(alias_pkg, expr.name))
+                    let gi = sema_find_global(ctx.syms, sema_qualify_name(alias_pkg, expr.name))
                     if gi >= 0 { ret sema_use_global(ctx, expr, gi) }
-                    let fidx = sema_find_func(ctx.program, sema_qualify_name(alias_pkg, sema_resolve_generic_name(ctx.program, ctx.current_file, expr.name)))
+                    let fidx = sema_find_func(ctx.syms, sema_qualify_name(alias_pkg, sema_resolve_generic_name(ctx.syms, ctx.current_file, expr.name)))
                     if fidx >= 0 {
                         ret sema_set_type(expr, sema_use_func_value(ctx, expr, ctx.program.funcs.data[fidx], 1))
                     }
@@ -1978,7 +1978,7 @@ fun sema_check_expr_expect_inner(ctx: SemaCtx, expr: AstExpr, expected: str): st
                     diag_detail(d, "function in package " + alias_pkg, expr.name, "")
                     ret sema_set_type(expr, "<error>")
                 }
-                let eidx = sema_find_enum(ctx.program, sema_qualify_name(ctx.current_pkg, expr_object(expr).name))
+                let eidx = sema_find_enum(ctx.syms, sema_qualify_name(ctx.current_pkg, expr_object(expr).name))
                 if eidx >= 0 {
                     let en = ctx.program.enums.data[eidx]
                     let vidx = sema_find_variant(en, expr.name)
