@@ -864,6 +864,9 @@ fun asm_emit_group(image: ExeImage, opcode: i64, ext: i64, target: AsmOperand): 
     ret 0
 }
 fun asm_jump_code(name: str): i64 {
+    if name == "jo" {
+        ret 128
+    }
     if name == "jb" {
         ret 130
     }

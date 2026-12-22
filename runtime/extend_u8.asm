@@ -28,6 +28,7 @@ _extend_list_owner_ready:
     mov rax, [rcx+8]
     mov [rbp-48], rax
     add rax, [rbp-32]
+    jo _extend_list_fail
     mov [rbp-56], rax
     mov rdx, rax
     call _arr_reserve
@@ -75,3 +76,6 @@ _extend_list_done:
     mov rsp, rbp
     pop rbp
     ret
+_extend_list_fail:
+    mov ecx, 1
+    call _rt_exit

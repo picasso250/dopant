@@ -20,7 +20,7 @@ CORE_SUITES = (
     "m1", "m2", "m3", "m4", "m5", "m5_2", "m5_3", "m6_1", "m6_2", "m8", "m9", "m9_2", "m10",
     "floats", "fstrings", "bitops", "compound_assign", "view", "extend", "core_closure", "str_order", "generics", "open_error", "contracts", "map_pairs",
     "defer", "implicit_void", "import_fmt", "extern_dedup", "ffi_callback", "ref_native", "argv_scope",
-    "asm_functions", "asm_dispatch", "dce", "symbol_isolation", "natural_layout", "unsigned_widths", "signed_widths", "pe_aslr", "lazyguard_etw", "global_let", "sema_symtab",
+    "asm_functions", "asm_dispatch", "dce", "symbol_isolation", "natural_layout", "unsigned_widths", "signed_widths", "pe_aslr", "lazyguard_etw", "global_let", "sema_symtab", "alloc_overflow",
 )
 STD_AND_TOOL_SUITES = (
     "stdlib", "stdlib_extra", "bytes", "sha256", "sha256_asm", "process", "os_capture",
