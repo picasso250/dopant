@@ -1,6 +1,8 @@
 ; ── _arr_reserve: ensure dynamic array { data, len, cap } has cap >= needed ──
 ; rcx = &arr, rdx = needed, r8 = elem_size (1, 2, 4 or 8)
 _arr_reserve:
+    test rdx, rdx
+    jl _arr_reserve_fail_entry
     cmp [rcx+16], rdx
     jge _arr_reserve_ret
     push rbp
@@ -12,17 +14,21 @@ _arr_reserve:
 
     mov rax, [rcx+16]       ; cap
     test rax, rax
-    jnz _arr_reserve_grow
+    jg _arr_reserve_grow
     mov rax, 2
 _arr_reserve_grow:
     cmp rax, [rbp-16]
     jge _arr_reserve_alloc
     add rax, rax
+    jo _arr_reserve_clamp
     jmp _arr_reserve_grow
+_arr_reserve_clamp:
+    mov rax, [rbp-16]
 _arr_reserve_alloc:
     mov [rbp-32], rax       ; new cap
     mov rcx, rax
     imul rcx, [rbp-24]      ; new_cap * elem_size
+    jo _arr_reserve_fail
     call _rt_alloc
 
     mov rcx, [rbp-8]
@@ -47,6 +53,13 @@ _arr_reserve_swap:
     pop rbp
 _arr_reserve_ret:
     ret
+_arr_reserve_fail_entry:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 32
+_arr_reserve_fail:
+    mov ecx, 1
+    call _rt_exit
 
 ; ── _arr_push: append one element to dynamic array { data, len, cap } ──
 ; rcx = &arr, rdx = value, r8 = elem_size (1, 2, 4 or 8)
@@ -61,6 +74,7 @@ _arr_push:
 
     mov rdx, [rcx+8]        ; len
     inc rdx                 ; needed = len + 1
+    jo _arr_reserve_fail
     cmp [rcx+16], rdx
     jge _arr_push_store
     call _arr_reserve
@@ -100,27 +114,29 @@ _arr_push_done:
 _arr_fill:
     push rbp
     mov rbp, rsp
-    sub rsp, 64
+    sub rsp, 80
     test rcx, rcx
-    jge _arr_fill_nonneg
-    mov ecx, 1
-    call _rt_exit
-_arr_fill_nonneg:
+    jl _arr_fill_fail
     mov [rbp-8], rcx        ; count
     mov [rbp-16], rdx       ; value (GC root if pointer)
     mov [rbp-24], r8        ; elem_size
+    cmp rcx, 1
+    jge _arr_fill_cap_ok
+    mov rcx, 1
+_arr_fill_cap_ok:
+    mov [rbp-40], rcx       ; cap = max(count, 1)
+    imul rcx, r8            ; cap * elem_size
+    jo _arr_fill_fail
+    mov [rbp-48], rcx       ; byte_size
 
     mov rcx, 24
     call _rt_alloc
     mov [rbp-32], rax       ; arr header (GC root)
     mov rcx, [rbp-8]        ; count
     mov [rax+8], rcx        ; len = count
-    cmp rcx, 1
-    jge _arr_fill_cap_ok
-    mov rcx, 1
-_arr_fill_cap_ok:
+    mov rcx, [rbp-40]       ; cap
     mov [rax+16], rcx       ; cap = max(count, 1)
-    imul rcx, [rbp-24]      ; cap * elem_size
+    mov rcx, [rbp-48]       ; byte_size
     call _rt_alloc
     mov rcx, [rbp-32]       ; arr header
     mov [rcx], rax          ; data = buf
@@ -167,6 +183,9 @@ _arr_fill_done:
     mov rsp, rbp
     pop rbp
     ret
+_arr_fill_fail:
+    mov ecx, 1
+    call _rt_exit
 
 ; rcx=list, rdx=element width. Allocate the option before removing
 ; the element so the source still roots the payload across allocation.

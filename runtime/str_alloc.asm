@@ -6,6 +6,11 @@ _str_alloc:
     push rbp
     mov rbp, rsp
     sub rsp, 32           ; 3 save slots (24) + alignment
+    test rdx, rdx
+    jl _str_alloc_fail
+    mov r8, rdx
+    inc r8
+    jo _str_alloc_fail
     mov [rbp-8], rcx      ; save src
     mov [rbp-16], rdx     ; save len
     ; Allocate header (16 bytes)
@@ -40,3 +45,6 @@ _str_alloc_null:
     mov rsp, rbp
     pop rbp
     ret
+_str_alloc_fail:
+    mov ecx, 1
+    call _rt_exit

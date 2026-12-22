@@ -9,7 +9,13 @@ _str_cat:
     mov [rbp-16], rdx
     mov r8, [rcx+8]
     add r8, [rdx+8]
+    jo _str_cat_fail
+    test r8, r8
+    jl _str_cat_fail
     mov [rbp-24], r8
+    mov rcx, r8
+    inc rcx
+    jo _str_cat_fail
 
     mov rcx, 16
     call _rt_alloc
@@ -59,3 +65,6 @@ _str_cat_done:
     mov rsp, rbp
     pop rbp
     ret
+_str_cat_fail:
+    mov ecx, 1
+    call _rt_exit

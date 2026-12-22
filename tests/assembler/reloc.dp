@@ -51,4 +51,6 @@ fun check_word_encodings(): void {
     let reloc = assemble_text("section .data\nvalue:\n    dq 0\nsection .text\n    mov word [value], 0xabcd\n    cmp word [value], 0x1234\n    cmp word [value], 0\n    movzx eax, word [value]\n")
     assert(reloc.relocs.len == 4)
     assert(reloc.relocs[0].addend == -2 && reloc.relocs[1].addend == -2 && reloc.relocs[2].addend == -1 && reloc.relocs[3].addend == 0)
+    let jcc = assemble_text("section .text\n    jo done\ndone:\n    ret\n")
+    assert(jcc.text.len == 7 && jcc.text[0] == u8(0x0f) && jcc.text[1] == u8(0x80) && jcc.relocs.len == 1)
 }
