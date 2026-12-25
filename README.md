@@ -36,7 +36,7 @@ Every metric below is measured on commodity hardware (AMD Ryzen 5 6600H, Go 1.25
 ### Install (Linux x86-64)
 
 ~~~sh
-curl -fsSL https://raw.githubusercontent.com/picasso250/dopant/master/tools/install.sh | sh
+curl -fsSL https://dopant.pages.dev/install.sh | sh
 export PATH="$HOME/.dopant:$PATH"
 dopant doc std
 ~~~
@@ -44,7 +44,7 @@ dopant doc std
 ### Install (Windows x86-64 PowerShell)
 
 ~~~powershell
-irm https://raw.githubusercontent.com/picasso250/dopant/master/tools/install.ps1 | iex
+irm https://dopant.pages.dev/install.ps1 | iex
 ~~~
 
 Or download standalone archives (`dopant-linux-amd64.tar.gz` / `dopant-windows-amd64.zip` + `SHA256SUMS`) from [GitHub Releases](https://github.com/picasso250/dopant/releases). Keep the bundled `std/` directory next to `dopant` / `dopant.exe`.
