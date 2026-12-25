@@ -27,7 +27,8 @@ def main() -> None:
     dest.mkdir(parents=True, exist_ok=True)
     files = {name: git_bytes("show", "HEAD:" + name)
              for name in git_bytes("ls-files", "std").decode().splitlines()}
-    for source, name in [("docs/AI_SPEC.md", "AI_SPEC.md"),
+    for source, name in [("SKILL.md", "SKILL.md"),
+                         ("docs/AI_SPEC.md", "AI_SPEC.md"),
                          ("docs/UNSAFE_FFI.md", "docs/UNSAFE_FFI.md"),
                          ("LICENSE", "LICENSE")]:
         files[name] = git_bytes("show", "HEAD:" + source)

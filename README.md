@@ -10,7 +10,7 @@ Dopant includes its own lexer, parser, type checker, monomorphizer, IR, code gen
 
 > **Scope & status:** Experimental pre-1.0 compiler targeting **x86-64 Linux** (static zero-libc ELF64) and **x86-64 Windows** (PE32+). No macOS or ARM64 backend yet. Self-hosting is continuously verified to a byte-identical fixed point (`Gen 2 == Gen 3`). Cryptography modules are not audited for production.
 
-**Website & docs:** [dopant.pages.dev](https://dopant.pages.dev/) · [AI Quick Spec](https://dopant.pages.dev/AI_SPEC.md) · [Standard Library](https://dopant.pages.dev/stdlib.html) · [Releases](https://github.com/picasso250/dopant/releases)
+**Website & docs:** [dopant.pages.dev](https://dopant.pages.dev/) · [Agent Skill (`SKILL.md`)](https://dopant.pages.dev/SKILL.md) · [Standard Library](https://dopant.pages.dev/stdlib.html) · [Releases](https://github.com/picasso250/dopant/releases)
 
 ---
 
@@ -52,7 +52,7 @@ Or download standalone archives (`dopant-linux-amd64.tar.gz` / `dopant-windows-a
 ### Or hand it to a coding agent
 
 ~~~text
-Install Dopant from https://github.com/picasso250/dopant, read https://dopant.pages.dev/AI_SPEC.md, and build and test a small program with a companion .asm function.
+Set up Dopant from https://github.com/picasso250/dopant and read its SKILL.md.
 ~~~
 
 ### Build and cross-compile
@@ -165,7 +165,7 @@ dopant doc std/net                                # extract API docs from live s
 dopant lint path/to/module                        # advisory duplicate-structure detector
 ~~~
 
-The workflow is **write → check → test → inspect concrete failures → revise**. Agents read the compact [AI Quick Spec](docs/AI_SPEC.md) first and query APIs with `dopant doc` instead of scanning the whole repo.
+The workflow is **write → check → test → inspect concrete failures → revise**. Agents read [SKILL.md](SKILL.md) (or the compact [AI Quick Spec](docs/AI_SPEC.md)) first and query APIs with `dopant doc` instead of scanning the whole repo.
 
 ---
 
@@ -230,7 +230,7 @@ Companion experimental packages (`http`, `httpclient`, `coophttp`, `netpoll`, `k
 
 ## Documentation
 
-- [AI Quick Spec](docs/AI_SPEC.md) · [Native Interfaces & Unsafe FFI](docs/UNSAFE_FFI.md) · [Standard Library Reference](docs/stdlib.html) · [Design](DESIGN.md) · [Structured ASM](docs/STRUCTURED_ASM.md) · [Stage 2](docs/STAGE2.md)
+- [Agent Skill (`SKILL.md`)](SKILL.md) · [AI Quick Spec](docs/AI_SPEC.md) · [Native Interfaces & Unsafe FFI](docs/UNSAFE_FFI.md) · [Standard Library Reference](docs/stdlib.html) · [Design](DESIGN.md) · [Structured ASM](docs/STRUCTURED_ASM.md) · [Stage 2](docs/STAGE2.md)
 
 ## License
 
