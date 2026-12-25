@@ -230,7 +230,7 @@ Companion experimental packages (`http`, `httpclient`, `coophttp`, `netpoll`, `k
 
 ## Documentation
 
-- [AI Quick Spec](docs/AI_SPEC.md) · [Native Interfaces & Unsafe FFI](docs/UNSAFE_FFI.md) · [Standard Library Reference](docs/stdlib.html) · [Showcase](docs/showcase.html) · [Design](DESIGN.md) · [Structured ASM](docs/STRUCTURED_ASM.md) · [Stage 2](docs/STAGE2.md)
+- [AI Quick Spec](docs/AI_SPEC.md) · [Native Interfaces & Unsafe FFI](docs/UNSAFE_FFI.md) · [Standard Library Reference](docs/stdlib.html) · [Design](DESIGN.md) · [Structured ASM](docs/STRUCTURED_ASM.md) · [Stage 2](docs/STAGE2.md)
 
 ## License
 

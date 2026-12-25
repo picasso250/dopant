@@ -37,7 +37,7 @@ def main() -> None:
     expected = gen_stdlib.build_html()
     assert source == expected, 'docs/stdlib.html is out of sync; run `python docs/gen_stdlib.py`'
     assert '<script src=' not in source and '<link rel="stylesheet"' not in source
-    assert '<meta name="viewport"' in source and '<html lang="zh-CN">' in source
+    assert '<meta name="viewport"' in source and '<html lang="en">' in source
     doc = Document()
     doc.feed(source)
     assert not doc.duplicate_ids, doc.duplicate_ids

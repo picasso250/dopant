@@ -15,46 +15,46 @@ GH_BASE = "https://github.com/picasso250/dopant/tree/master/"
 
 # (group_title, [(pkg_path, short_label, tagline, note)])
 GROUPS = [
-    ("系统与运行时", [
-        ("std/fs", "fs", "持久文件句柄与目录操作", "支持 File 持久句柄（open/read/write/seek/truncate/sync/close）以及 read_all、read_to_string、write_all、copy（不覆盖）、create_dir_all、create_temp、mkdir_temp、remove_dir、append、list_names、stat、rename。"),
-        ("std/path", "path", "目标平台词法路径处理", "纯词法操作（clean/join/dir/base/ext/is_absolute），不访问文件系统或解析符号链接。"),
-        ("std/io", "io", "同步字节流 Reader / Writer", "基于一等函数值的流适配器（内存、文件、TCP、stdin），支持 read_into、read_exact、read_all、write_all 与 copy。"),
-        ("std/os", "os", "进程、环境与子进程捕获", "提供 platform、pid、args、getenv、cwd、chdir、mkdir、sleep_ms、stdin，以及显式区分平台的 capture_argv / capture_command_line。"),
-        ("std/process", "process", "同步执行与可轮询子进程管理", "run 继承标准流并等待退出；capture 跨平台捕获 stdout；spawn、try_wait、kill 与 close 支持非阻塞子进程生命周期。"),
-        ("std/gc", "gc", "显式 GC 控制与堆指标", "显式触发回收 collect()、单布尔开关 set_auto(bool): bool（配合 defer 恢复）以及堆计数器快照 stats()。"),
-        ("std/ffi", "ffi", "原生内存与 C / Win32 字符串边界", "cstr/wstr 拒绝嵌入 NUL，load/store 提供不安全的定宽裸内存访问。"),
+    ("System & Runtime", [
+        ("std/fs", "fs", "Files, handles, and directories", "Explicit-lifetime File handles (open/read/write/seek/truncate/sync/close) plus read_all, read_to_string, write_all, copy (no overwrite), create_dir_all, create_temp, mkdir_temp, remove_dir, append, list_names, stat, and rename."),
+        ("std/path", "path", "Lexical path manipulation", "Pure lexical operations (clean/join/dir/base/ext/is_absolute) without touching the filesystem or resolving symlinks."),
+        ("std/io", "io", "Synchronous byte streams", "First-class function adapters for memory, files, TCP, and stdin supporting read_into, read_exact, read_all, write_all, and copy."),
+        ("std/os", "os", "Process, environment, and capture", "Provides platform, pid, args, getenv, cwd, chdir, mkdir, sleep_ms, stdin, plus target-explicit capture_argv / capture_command_line."),
+        ("std/process", "process", "Sync and pollable child processes", "run inherits stdio and waits; capture collects bounded stdout across targets; spawn, try_wait, kill, and close manage non-blocking child lifecycles."),
+        ("std/gc", "gc", "Explicit GC control and heap stats", "Manual collect(), boolean toggle set_auto(bool): bool (pair with defer), and heap counter snapshot stats()."),
+        ("std/ffi", "ffi", "Raw memory and C / Win32 strings", "cstr/wstr reject embedded NUL bytes; load/store provide explicit unsafe fixed-width raw memory access."),
     ]),
-    ("数据与工具", [
-        ("std/bytes", "bytes", "纯 Dopant 可增长字节缓冲区", "轻量 growable Buffer，支持 append(view[u8])、append_byte、to_text、snapshot、clear。"),
-        ("std/strings", "strings", "字节字符串搜索、拆分与 ASCII 大小写", "普通 Dopant 函数：compare、contains、starts_with、ends_with、find、trim、split、join、replace_all、repeat、lower_ascii、upper_ascii；find 返回 option[i64]，空分隔符与空替换模式均按字节边界处理。"),
-        ("std/time", "time", "UTC 毫秒时钟、单调纳秒时钟与 RFC 3339", "墙上时钟 now_ms()、单调计时 monotonic_ns()，以及有界公元 0001..9999 年 RFC 3339 解析与格式化。"),
-        ("std/random", "random", "显式种子的非密码学伪随机数", "Park-Miller 算法，状态独立、序列可复现，intn 使用拒绝采样，不适合安全用途。"),
-        ("std/math", "math", "Binary64 数学基础函数", "pi、e、abs、min、max、trunc、floor、ceil、is_nan、is_inf、sqrt；sqrt 使用 x86-64 基线 SSE2 指令。"),
-        ("std/sort", "sort", "原地堆排序（泛型 + 常用特化）", "O(n log n) 最坏复杂度、O(1) 额外空间、零递归：by[T](xs, less)（bool 比较器）、i64s 与 strs。"),
-        ("std/flag", "flag", "无全局状态命令行参数解析", "先注册 .bool / .i64 / .str，再 .parse(os.args()[1..]) 或 .parse_or_exit，无反射与隐藏全局状态。"),
+    ("Data & Utilities", [
+        ("std/bytes", "bytes", "Growable byte buffer", "Lightweight pure-Dopant Buffer with append(view[u8]), append_byte, to_text, snapshot, and clear."),
+        ("std/strings", "strings", "Byte-oriented string utilities", "compare, contains, starts_with, ends_with, find (returns option[i64]), trim, split, join, replace_all, repeat, lower_ascii, and upper_ascii."),
+        ("std/time", "time", "Wall clock, monotonic clock, RFC 3339", "UTC millisecond now_ms(), monotonic_ns(), and bounded RFC 3339 parsing and formatting (years 0001..9999)."),
+        ("std/random", "random", "Seeded non-cryptographic PRNG", "Reproducible Park-Miller generator with rejection-sampled intn; not for cryptographic use."),
+        ("std/math", "math", "Binary64 math primitives", "pi, e, abs, min, max, trunc, floor, ceil, is_nan, is_inf, and baseline SSE2 sqrt."),
+        ("std/sort", "sort", "In-place heapsort", "O(n log n) worst-case, O(1) extra space, zero recursion: generic by[T](xs, less) plus i64s and strs."),
+        ("std/flag", "flag", "Stateless CLI flag parser", "Register .bool / .i64 / .str, then call .parse(os.args()[1..]) or .parse_or_exit with no hidden globals."),
     ]),
-    ("网络", [
-        ("std/net/url", "url", "URL 组件解析与字节转义", "parse 保留原始组件，分离 authority、userinfo、host、port；区分路径片段、完整路径和表单查询参数转义。"),
-        ("std/net", "net", "同步 IPv4 TCP 与显式域名解析", "connect 仍仅接受数字 IPv4；resolve_ipv4 返回去重地址列表。Windows 使用系统解析器，Linux 使用 hosts 和有界 UDP DNS。"),
+    ("Networking", [
+        ("std/net/url", "url", "URL parsing and escaping", "Preserves raw components (authority, userinfo, host, port) with separate path-segment, path, and form-query escaping."),
+        ("std/net", "net", "Blocking IPv4 TCP and DNS", "connect accepts numeric IPv4; resolve_ipv4 returns deduplicated addresses via system resolver on Windows or hosts + bounded UDP DNS on Linux."),
     ]),
-    ("编码与哈希", [
-        ("std/encoding/json", "json", "RFC 8259 JSON 解析与生成", "严格 UTF-8、无尾随内容、深度限制、保留原始数字文本，带精确行/列/偏移错误定位。"),
-        ("std/encoding/csv", "csv", "RFC 4180 CSV 读写", "严格引号转义与行/列错误定位，支持 parse 与 stringify。"),
-        ("std/encoding/base64", "base64", "RFC 4648 严格 Base64", "标准与 URL-safe 字母表，分别支持 padded/raw；拒绝混用字母表、非法填充和非规范尾位。"),
-        ("std/encoding/hex", "hex", "严格十六进制编解码", "encode 输出小写，decode 接受大小写、拒绝奇数长度及非法字符；decode_text 保留原始字节。"),
-        ("std/encoding/utf8", "utf8", "严格 UTF-8 标量编解码", "保留字节索引，支持 valid、decode、encode、count、sequence_width、append；JSON 与 UTF-16 复用。"),
-        ("std/encoding/utf16", "utf16", "严格 UTF-8 与 UTF-16 字节转换", "显式 LE/BE，验证代理对与 Unicode 标量，不隐式处理 BOM 或 NUL。"),
-        ("std/encoding/binary", "binary", "显式大小端定长整数编解码", "显式 _le / _be 读写 u16 / u32 / i64，所有读取接收 view[u8] 并做边界检查。"),
-        ("std/crypto/rand", "rand", "操作系统安全随机数", "Linux getrandom，Windows BCryptGenRandom；fill 不改变长度，random_bytes 分配指定长度，无可预测回退。"),
-        ("std/crypto/hmac", "hmac", "HMAC-SHA256 消息认证码", "复用 sha256，支持任意长度密钥与消息，输出 32 字节或 64 位小写十六进制字符；不承诺抗侧信道。"),
-        ("std/crypto/sha256", "sha256", "FIPS 180-4 SHA-256（含 SHA-NI）", "启动期 CPUID 自动分发原生 SHA-NI 汇编与纯 Dopant 回退，输入统一为 view[u8]。"),
-        ("std/hash/crc32", "crc32", "IEEE CRC-32 / ISO-HDLC", "纯 Dopant 256 项查表实现，支持流式 update(crc, view[u8]) 与单次 checksum(view[u8])。"),
+    ("Encoding & Hashing", [
+        ("std/encoding/json", "json", "RFC 8259 JSON parser & emitter", "Strict UTF-8, no trailing data, depth limits, exact raw number preservation, and line/column/offset diagnostics."),
+        ("std/encoding/csv", "csv", "RFC 4180 CSV parser & writer", "Strict quoting with line/column diagnostics for parse and stringify."),
+        ("std/encoding/base64", "base64", "Strict RFC 4648 Base64", "Standard and URL-safe alphabets (padded and raw); rejects mixed alphabets, invalid padding, and non-canonical trailing bits."),
+        ("std/encoding/hex", "hex", "Strict hexadecimal encoding", "Lowercase encode; decode accepts upper/lower case and rejects odd lengths or invalid digits."),
+        ("std/encoding/utf8", "utf8", "Strict UTF-8 scalar codec", "Byte-indexed valid, decode, encode, count, sequence_width, and append; shared by JSON and UTF-16."),
+        ("std/encoding/utf16", "utf16", "Strict UTF-8 / UTF-16 conversion", "Explicit LE/BE byte order with surrogate-pair validation and no implicit BOM or NUL handling."),
+        ("std/encoding/binary", "binary", "Fixed-width endian codecs", "Explicit _le / _be helpers for u16, u32, and i64 over bounds-checked view[u8]."),
+        ("std/crypto/rand", "rand", "OS cryptographic randomness", "Linux getrandom and Windows BCryptGenRandom with no weak fallback."),
+        ("std/crypto/hmac", "hmac", "HMAC-SHA256 (RFC 2104)", "Built on std/crypto/sha256 for arbitrary key/message lengths; unaudited, no constant-time guarantee."),
+        ("std/crypto/sha256", "sha256", "FIPS 180-4 SHA-256 (SHA-NI)", "Startup CPUID dispatch between native SHA-NI assembly and portable pure-Dopant fallback over view[u8]."),
+        ("std/hash/crc32", "crc32", "IEEE CRC-32 / ISO-HDLC", "Streaming update(crc, view[u8]) and one-shot checksum(view[u8]) with portable fallback."),
     ]),
-    ("压缩与归档", [
-        ("std/compress/flate", "flate", "RFC 1951 原始 DEFLATE", "9-bit 前缀表 + 批量 LZ77 解码，强制 max_output 上界防解压炸弹。"),
-        ("std/compress/gzip", "gzip", "RFC 1952 Gzip 封装与校验", "确定性单成员压缩与带 CRC32 / ISIZE 校验的有界解码。"),
-        ("std/archive/zip", "zip", "内存 ZIP 打包与有界解包", "支持 stored/DEFLATE、严格相对路径校验、防目录穿越与总输出/条目数上界。"),
-        ("std/archive/tar", "tar", "内存 POSIX ustar 归档", "与 zip 对称的 Entry / pack / unpack 接口，可与 std/compress/gzip 组合出 .tar.gz。"),
+    ("Compression & Archives", [
+        ("std/compress/flate", "flate", "RFC 1951 raw DEFLATE", "9-bit prefix tables + bulk LZ77 decoding with mandatory max_output cap against decompression bombs."),
+        ("std/compress/gzip", "gzip", "RFC 1952 Gzip framing", "Deterministic single-member compression and bounded decompression with CRC32 and ISIZE verification."),
+        ("std/archive/zip", "zip", "In-memory ZIP archives", "Stored/DEFLATE entries with strict relative-path validation and entry/output bounds."),
+        ("std/archive/tar", "tar", "In-memory POSIX ustar", "Symmetric Entry / pack / unpack API that composes cleanly with std/compress/gzip."),
     ]),
 ]
 
@@ -235,31 +235,31 @@ def build_html() -> str:
         nav_parts.append("</div>")
 
     return f"""<!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Dopant标准库 API 参考：由 dopant doc 从当前源码自动提取，覆盖全部 {total_pkgs} 个 std/ 包。">
-  <title>标准库 · Dopant Documentation</title>
+  <meta name="description" content="Dopant Standard Library API Reference: extracted directly from source by dopant doc across all {total_pkgs} std/ packages.">
+  <title>Standard Library · Dopant Documentation</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
   <style>
     :root {{
-      --paper: #F7F5F0; --paper-2: #EFECE4; --panel: #FDFBF7;
-      --ink: #17171A; --ink-soft: #4B4B52; --ink-muted: #76767F;
-      --seal: #C63B29; --seal-soft: rgba(198, 59, 41, 0.09);
-      --jade: #1F6E58; --jade-soft: rgba(31, 110, 88, 0.11);
-      --line: #DED9CE;
-      --code-bg: #141619; --code-surface: #1C1F24; --code-border: #2A2E36; --code-fg: #E6E8EC;
-      --syn-kw: #FF7B6B; --syn-type: #7DD3FC; --syn-str: #A7F3D0; --syn-fn: #C4B5FD;
-      --serif: "Songti SC", "Noto Serif SC", Georgia, serif;
-      --sans: "PingFang SC", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-      --mono: "JetBrains Mono", "Cascadia Code", Consolas, monospace;
+      --paper: #f1f0eb; --paper-2: #e7e6de; --panel: #faf9f5;
+      --ink: #171b1b; --ink-soft: #434b48; --ink-muted: #5a6360;
+      --accent: #6d9222; --accent-soft: rgba(183, 239, 72, 0.28);
+      --green: #b7ef48; --green-soft: rgba(109, 146, 34, 0.14);
+      --line: #d5d6ce;
+      --code-bg: #171d1d; --code-surface: #202827; --code-border: #303a36; --code-fg: #e7eee8;
+      --syn-kw: #d9a7fa; --syn-type: #9bc8ed; --syn-str: #b8dc83; --syn-fn: #f0b27d;
+      --sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      --mono: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
     }}
     html.dark {{
-      --paper: #111317; --paper-2: #181B21; --panel: #15181D;
-      --ink: #EEF0F4; --ink-soft: #B4BAC6; --ink-muted: #7D8596;
-      --seal: #FF7B6B; --seal-soft: rgba(255, 123, 107, 0.13);
-      --jade: #6EE7B7; --jade-soft: rgba(110, 231, 183, 0.12);
-      --line: #272B35; --code-bg: #0C0E12; --code-surface: #14171D; --code-border: #252A34;
+      --paper: #111515; --paper-2: #19201f; --panel: #151b1b;
+      --ink: #eef2ee; --ink-soft: #b6c0ba; --ink-muted: #828e88;
+      --accent: #b7ef48; --accent-soft: rgba(183, 239, 72, 0.16);
+      --green: #b7ef48; --green-soft: rgba(183, 239, 72, 0.14);
+      --line: #2a3330; --code-bg: #0c1010; --code-surface: #141a1a; --code-border: #26302d;
     }}
     * {{ box-sizing: border-box; margin: 0; padding: 0; }}
     html {{ scroll-behavior: smooth; scroll-padding-top: 84px; }}
@@ -268,6 +268,7 @@ def build_html() -> str:
       -webkit-font-smoothing: antialiased;
     }}
     a {{ color: inherit; text-decoration: none; }}
+    .topline {{ height: 4px; background: var(--ink); }}
     .topbar {{
       position: sticky; top: 0; z-index: 40; height: 64px;
       background: var(--panel); border-bottom: 1px solid var(--line);
@@ -276,41 +277,41 @@ def build_html() -> str:
       max-width: 1380px; height: 100%; margin: 0 auto; padding: 0 24px;
       display: flex; align-items: center; gap: 20px;
     }}
-    .brand {{ display: flex; align-items: center; gap: 11px; font-weight: 700; white-space: nowrap; }}
-    .seal {{
-      width: 30px; height: 30px; border: 1.8px solid var(--seal); color: var(--seal);
-      background: var(--seal-soft); border-radius: 5px; display: grid; place-items: center;
-      font: 700 16px var(--serif); transform: rotate(-2deg);
+    .brand {{ display: flex; align-items: center; gap: 11px; font-weight: 780; white-space: nowrap; letter-spacing: -0.04em; }}
+    .brand-mark {{
+      width: 29px; height: 29px; background: var(--green); border: 1.5px solid #171b1b;
+      display: grid; place-items: center;
     }}
-    .brand-name {{ font: 700 17px var(--mono); }}
-    .brand-sub {{ font: 400 12px var(--mono); color: var(--ink-muted); padding-left: 11px; border-left: 1px solid var(--line); }}
+    .brand-mark svg {{ width: 19px; height: 19px; }}
+    .brand-name {{ font: 800 17px var(--sans); }}
+    .brand-sub {{ font: 600 12px var(--mono); color: var(--ink-muted); padding-left: 11px; border-left: 1px solid var(--line); letter-spacing: 0; }}
     .search-shell {{ position: relative; flex: 1; max-width: 420px; }}
     .search {{
-      width: 100%; height: 36px; padding: 0 36px 0 14px; border-radius: 8px;
+      width: 100%; height: 36px; padding: 0 36px 0 14px;
       border: 1px solid var(--line); background: var(--paper-2); color: var(--ink);
-      font: 13px var(--sans); outline: 0;
+      font: 13px var(--mono); outline: 0;
     }}
-    .search:focus {{ border-color: var(--seal); }}
+    .search:focus {{ border-color: var(--ink); }}
     .search-kbd {{
       position: absolute; right: 10px; top: 8px; font: 11px var(--mono);
-      color: var(--ink-muted); border: 1px solid var(--line); border-radius: 4px; padding: 1px 6px;
+      color: var(--ink-muted); border: 1px solid var(--line); padding: 1px 6px;
     }}
     .search-results {{
-      position: absolute; top: 42px; left: 0; right: 0; max-height: 380px; overflow-y: auto;
-      background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
-      box-shadow: 0 16px 36px rgba(0,0,0,0.18); padding: 6px; z-index: 60;
+      position: absolute; top: 40px; left: 0; right: 0; max-height: 380px; overflow-y: auto;
+      background: var(--panel); border: 1.5px solid var(--ink);
+      box-shadow: 6px 6px 0 rgba(23,27,27,0.18); padding: 6px; z-index: 60;
     }}
     .search-results[hidden] {{ display: none; }}
-    .search-item {{ display: flex; justify-content: space-between; gap: 12px; padding: 9px 12px; border-radius: 7px; font-size: 13px; }}
-    .search-item:hover {{ background: var(--seal-soft); }}
-    .search-item strong {{ font: 600 13px var(--mono); color: var(--ink); }}
+    .search-item {{ display: flex; justify-content: space-between; gap: 12px; padding: 8px 11px; font-size: 13px; }}
+    .search-item:hover {{ background: var(--accent-soft); }}
+    .search-item strong {{ font: 700 13px var(--mono); color: var(--ink); }}
     .search-item span {{ font-size: 12px; color: var(--ink-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }}
-    .search-empty {{ padding: 12px; font-size: 13px; color: var(--ink-muted); }}
-    .top-links {{ display: flex; align-items: center; gap: 18px; margin-left: auto; font-size: 13px; color: var(--ink-soft); white-space: nowrap; }}
-    .top-links a:hover {{ color: var(--seal); }}
+    .search-empty {{ padding: 12px; font: 12.5px var(--mono); color: var(--ink-muted); }}
+    .top-links {{ display: flex; align-items: center; gap: 18px; margin-left: auto; font-size: 13px; font-weight: 650; color: var(--ink-soft); white-space: nowrap; }}
+    .top-links a:hover {{ color: var(--ink); }}
     .theme-btn {{
       border: 1px solid var(--line); background: var(--paper-2); color: var(--ink);
-      border-radius: 7px; padding: 5px 10px; cursor: pointer; font: 13px var(--mono);
+      padding: 5px 10px; cursor: pointer; font: 13px var(--mono);
     }}
     .layout {{
       max-width: 1380px; margin: 0 auto; padding: 0 24px;
@@ -327,62 +328,63 @@ def build_html() -> str:
     }}
     .pkg-link {{
       display: flex; align-items: center; justify-content: space-between;
-      padding: 6px 10px; border-radius: 7px; font: 500 13.5px var(--mono); color: var(--ink-soft);
+      padding: 6px 10px; font: 500 13px var(--mono); color: var(--ink-soft);
+      border-left: 2px solid transparent;
     }}
     .pkg-link:hover {{ background: var(--paper-2); color: var(--ink); }}
-    .pkg-link.active {{ background: var(--seal-soft); color: var(--seal); font-weight: 700; }}
+    .pkg-link.active {{ background: var(--accent-soft); color: var(--ink); font-weight: 700; border-left-color: var(--accent); }}
     .pkg-count {{ font-size: 11px; color: var(--ink-muted); }}
-    .pkg-link.active .pkg-count {{ color: var(--seal); }}
+    .pkg-link.active .pkg-count {{ color: var(--accent); }}
     .side-foot {{
       margin-top: 20px; padding: 14px 10px 0; border-top: 1px dashed var(--line);
-      font: 12px/1.7 var(--mono); color: var(--ink-muted);
+      font: 11.5px/1.7 var(--mono); color: var(--ink-muted);
     }}
     main {{ min-width: 0; padding: 32px 0 96px; }}
     .js-enabled .page {{ display: none; }}
     .js-enabled .page.active {{ display: block; }}
     .page-hero {{ padding-bottom: 24px; border-bottom: 1px solid var(--line); margin-bottom: 28px; }}
-    .eyebrow {{ font: 700 11.5px var(--mono); letter-spacing: 0.08em; text-transform: uppercase; color: var(--seal); margin-bottom: 8px; }}
-    .pkg-title {{ font: 700 clamp(26px, 3.6vw, 38px)/1.2 var(--mono); letter-spacing: -0.02em; margin-bottom: 10px; }}
-    .pkg-title small {{ font: 500 16px var(--sans); color: var(--ink-muted); margin-left: 10px; }}
-    .lead {{ font-size: 15.5px; color: var(--ink-soft); max-width: 780px; margin-bottom: 16px; }}
+    .eyebrow {{ font: 700 11px var(--mono); letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }}
+    .pkg-title {{ font: 800 clamp(26px, 3.6vw, 36px)/1.2 var(--mono); letter-spacing: -0.03em; margin-bottom: 10px; }}
+    .pkg-title small {{ font: 500 16px var(--sans); color: var(--ink-muted); margin-left: 10px; letter-spacing: 0; }}
+    .lead {{ font-size: 15px; color: var(--ink-soft); max-width: 780px; margin-bottom: 16px; }}
     .meta-bar {{ display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 16px; }}
     .import-pill, .cli-pill {{
-      font: 12.5px var(--mono); padding: 6px 11px; border-radius: 7px;
+      font: 12.5px var(--mono); padding: 6px 11px;
       border: 1px solid var(--line); background: var(--paper-2); color: var(--ink);
     }}
     .src-link {{
-      font: 600 12.5px var(--mono); color: var(--jade); padding: 6px 11px;
-      border-radius: 7px; background: var(--jade-soft);
+      font: 700 12px var(--mono); color: #171b1b; padding: 6px 11px;
+      background: var(--green); border: 1px solid #171b1b;
     }}
-    .src-link:hover {{ text-decoration: underline; }}
+    .src-link:hover {{ opacity: 0.9; }}
     .sym-index {{ display: flex; flex-wrap: wrap; gap: 6px; }}
     .sym-chip {{
-      font: 12px var(--mono); padding: 3px 9px; border-radius: 6px;
+      font: 12px var(--mono); padding: 3px 9px;
       border: 1px solid var(--line); background: var(--panel); color: var(--ink-soft);
     }}
-    .sym-chip:hover {{ border-color: var(--seal); color: var(--seal); }}
+    .sym-chip:hover {{ border-color: var(--ink); color: var(--ink); background: var(--accent-soft); }}
     .decl-group {{ margin-top: 28px; }}
     .decl-group h2 {{
-      font: 700 13px var(--mono); text-transform: uppercase; letter-spacing: 0.07em;
+      font: 700 12px var(--mono); text-transform: uppercase; letter-spacing: 0.08em;
       color: var(--ink-muted); margin-bottom: 14px;
     }}
     .api {{ margin-bottom: 16px; scroll-margin-top: 88px; }}
     .api-head {{ display: flex; align-items: center; gap: 10px; margin-bottom: 7px; }}
     .api-head h3 {{ font: 700 15.5px var(--mono); color: var(--ink); }}
-    .api-head h3 a:hover {{ color: var(--seal); }}
+    .api-head h3 a:hover {{ color: var(--accent); }}
     .kind {{
-      font: 700 10.5px var(--mono); text-transform: uppercase; padding: 2px 7px;
-      border-radius: 5px; letter-spacing: 0.04em;
+      font: 700 10px var(--mono); text-transform: uppercase; padding: 2px 7px;
+      letter-spacing: 0.05em; border: 1px solid var(--line);
     }}
-    .kind-type, .kind-enum {{ background: var(--seal-soft); color: var(--seal); }}
-    .kind-fun, .kind-method {{ background: var(--jade-soft); color: var(--jade); }}
+    .kind-type, .kind-enum {{ background: var(--accent-soft); color: var(--ink); border-color: var(--accent); }}
+    .kind-fun, .kind-method {{ background: var(--paper-2); color: var(--ink-soft); }}
     .plat-badge {{
-      font: 700 11px var(--mono); padding: 2px 8px; border-radius: 999px;
+      font: 700 10.5px var(--mono); padding: 2px 8px;
       border: 1px solid var(--line); background: var(--paper-2); color: var(--ink-soft);
     }}
     .sig {{
       background: var(--code-bg); color: var(--code-fg); border: 1px solid var(--code-border);
-      border-radius: 9px; padding: 13px 16px; font: 13px/1.68 var(--mono);
+      padding: 13px 16px; font: 13px/1.68 var(--mono);
       white-space: pre; overflow-x: auto;
     }}
     .kw {{ color: var(--syn-kw); }}
@@ -403,26 +405,27 @@ def build_html() -> str:
   </style>
 </head>
 <body>
+<div class="topline"></div>
 <header class="topbar">
   <div class="top-inner">
-    <a class="brand" href="showcase.html"><span class="seal">D</span><span class="brand-name">dopant</span><span class="brand-sub">std/ · {total_pkgs} packages</span></a>
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><path d="M5 3.5h6.4a8.5 8.5 0 1 1 0 17H5v-17Z" stroke="#171b1b" stroke-width="2.2"/><path d="M9 8v8" stroke="#171b1b" stroke-width="2.2"/></svg></span><span class="brand-name">DOPANT</span><span class="brand-sub">std/ · {total_pkgs} packages</span></a>
     <div class="search-shell">
-      <input id="search" class="search" type="search" placeholder="搜索全部 {total_pkgs} 个包、函数、类型…" aria-label="搜索标准库" autocomplete="off">
+      <input id="search" class="search" type="search" placeholder="Search {total_pkgs} packages, functions, types…" aria-label="Search standard library" autocomplete="off">
       <span class="search-kbd">/</span>
       <div id="search-results" class="search-results" hidden></div>
     </div>
     <nav class="top-links">
-      <a href="showcase.html">首页</a>
-      <a href="AI_SPEC.md">AI Spec</a>
+      <a href="/">Home</a>
+      <a href="/AI_SPEC.md">AI_SPEC.md</a>
       <a href="https://github.com/picasso250/dopant" target="_blank" rel="noopener">GitHub ↗</a>
-      <button id="theme" class="theme-btn" type="button" title="切换深浅色">◐</button>
+      <button id="theme" class="theme-btn" type="button" title="Toggle dark mode">◐</button>
     </nav>
   </div>
 </header>
 <div class="layout">
-  <aside class="sidebar" aria-label="标准库包列表">
+  <aside class="sidebar" aria-label="Standard library packages">
     {"".join(nav_parts)}
-    <div class="side-foot">由 <code>dopant doc</code> 自动生成<br>{total_pkgs} 个包 · {total_decls} 条公开声明<br>零漂移 · Win/Linux 双目标</div>
+    <div class="side-foot">Generated by <code>dopant doc</code><br>{total_pkgs} packages · {total_decls} declarations<br>Zero drift · Win &amp; Linux</div>
   </aside>
   <main id="content">
     {"".join(page_parts)}
@@ -476,7 +479,7 @@ def build_html() -> str:
     if (!hits.length) {{
       const div = document.createElement('div');
       div.className = 'search-empty';
-      div.textContent = '没有匹配的 API，试试 read_all、set_auto、unpack 或 view。';
+      div.textContent = 'No matching APIs. Try read_all, set_auto, unpack, or view.';
       results.append(div);
     }} else {{
       for (const hit of hits) {{
