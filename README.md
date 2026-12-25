@@ -6,7 +6,7 @@ Write Dopant for program structure. Drop companion `.asm` files beside `.dp` mod
 
 **No LLVM. No GCC. No NASM. No MSVC. No libc.**
 
-Dopant includes its own lexer, parser, type checker, monomorphizer, IR, code generator, x86-64 assembler, Windows PE32+ writer, static zero-libc Linux ELF64 writer, formatter, linter, test runner, and doc extractor — in **21,400 lines of Dopant** (`src/`).
+Dopant includes its own lexer, parser, type checker, monomorphizer, IR, code generator, x86-64 assembler (with AVX2, SHA-NI, AES-NI, PCLMUL), Windows PE32+ writer, static zero-libc Linux ELF64 writer, formatter, linter, test runner, and doc extractor — in **21,711 lines of Dopant** (`src/`).
 
 > **Scope & status:** Experimental pre-1.0 compiler targeting **x86-64 Linux** (static zero-libc ELF64) and **x86-64 Windows** (PE32+). No macOS or ARM64 backend yet. Self-hosting is continuously verified to a byte-identical fixed point (`Gen 2 == Gen 3`). Cryptography modules are not audited for production.
 
@@ -20,14 +20,14 @@ Every metric below is measured on commodity hardware (AMD Ryzen 5 6600H, Go 1.25
 
 | Metric | Measured result | How to reproduce |
 | --- | --- | --- |
-| Core compiler (`src/`) | **21,400 LOC** (23 `.dp` files) + 5,202 LOC `runtime/` | `src/` + `runtime/` |
-| Standalone compiler binary | **1.0 MB** (`1,040,384` bytes), zero external deps | `python verify.py` |
-| Self-hosting compile speed | **0.97 s** per gen (**3.06 s** full 3-gen byte-identical fixed point) | `python verify.py` |
+| Core compiler (`src/`) | **21,711 LOC** (23 `.dp` files) + 5,200 LOC `runtime/` | `src/` + `runtime/` |
+| Standalone compiler binary | **1.0 MB** (`1,047,552` bytes), zero external deps | `python verify.py` |
+| Self-hosting compile speed | **~1.0 s** per gen (**~3.1 s** full 3-gen byte-identical fixed point) | `python verify.py` |
 | Hello World binary size | **12.4 KB** static zero-libc Linux ELF64 · **13.5 KB** Windows PE32+ | `dopant build examples/00_hello_world.dp` |
-| SHA-256: pure vs built-in `.asm` | **16.6 MiB/s** pure Dopant → **2,119 MiB/s** (**127×**) via `requires("sha")` | `python tests/sha256_asm/bench_qpc.py` |
-| SHA-256 vs Go 1.25.6 stdlib | **2,119 MiB/s** vs **2,080 MiB/s** (`1.02×`, parity with Go) | `python tests/sha256_asm/bench_qpc.py` |
+| **`dgrep` vs `ripgrep 16.0.0 -F`** | **21.5 ms** vs **38.4 ms** (**1.78×**) on 50 MiB log (**25.5 KB** binary; **1.06×** steady-state on 200 MiB after subtracting startup) | `python experiments/dgrep/bench.py` |
+| SHA-256: pure vs built-in `.asm` | **16.6 MiB/s** pure Dopant → **2,119 MiB/s** (**127×**, matching Go 1.25.6 stdlib) | `python tests/sha256_asm/bench_qpc.py` |
 
-*(The SHA-NI instruction sequence in `std/crypto/sha256/sha256_shani.asm` is adapted from Go's BSD-licensed SHA-NI core—see [GO_LICENSE.txt](tests/sha256_asm/GO_LICENSE.txt). What this proves is that Dopant's own 21k-LOC toolchain can parse, assemble, dispatch, and link readable x86-64 SIMD/SHA-NI instructions at full hardware speed without LLVM, GCC, or NASM.)*
+*(Honest disclosures: `dgrep` is fixed-string single-file literal search only—not a general regex engine—using 100% original AVX2 assembly in `experiments/dgrep/scan_avx2.asm`; ~15 ms of the 50 MiB win is lower startup on a 25.5 KB binary, while 200 MiB net steady-state scan is 63.5 ms vs 67.5 ms. The SHA-NI instruction sequence in `std/crypto/sha256/sha256_shani.asm` is adapted from Go's BSD-licensed core—see [GO_LICENSE.txt](tests/sha256_asm/GO_LICENSE.txt).)*
 
 ---
 
@@ -129,15 +129,19 @@ Native `.asm` functions currently support `i64`/`i32` parameters and `i64`/`i32`
 
 ## Executable proofs (what has actually been built)
 
-### 1. Native SHA-NI acceleration — 127× faster than pure fallback, matching Go stdlib
+### 1. `dgrep` — 100% original AVX2 fixed-string search (`1.78×` vs `ripgrep 16.0.0 -F` on 50 MiB, 25.5 KB binary)
+
+[experiments/dgrep](experiments/dgrep/README.md) pairs a portable pure-Dopant fixed-string searcher (`117.3 ms` on a 50 MiB server log) with an original 64-byte/iteration AVX2 first+last-byte filter ([scan_avx2.asm](experiments/dgrep/scan_avx2.asm)) gated by `requires("avx2")`, using zero-copy `MapViewOfFile` / Linux `mmap` syscalls. Compiled to a **25.5 KB** Windows PE32+ (or **21.7 KB** static zero-libc Linux ELF64) with zero LLVM/GCC/NASM/libc, it reaches **21.5 ms** (`5.4×` over pure Dopant; `1.78×` vs `ripgrep 16.0.0 -F --mmap` at `38.4 ms`), and **63.5 ms vs 67.5 ms (`1.06×`, 3.15 GiB/s)** on a 200 MiB log after subtracting startup overhead — verified byte-for-byte identical to `rg -F` on 24 edge cases and every benchmark run. *(Scope: fixed-string literal search only, not a regex engine.)*
+
+### 2. Native SHA-NI acceleration — 127× faster than pure fallback, matching Go stdlib
 
 [std/crypto/sha256](std/crypto/sha256/sha256.dp) pairs a portable pure-Dopant SHA-256 implementation (`16.6 MiB/s`) with readable x86-64 SHA-NI assembly (`sha256rnds2`, `sha256msg1/2`, `pshufb`, `XMM8–11`) in [sha256_shani.asm](std/crypto/sha256/sha256_shani.asm), guarded by `requires("sha")`. Both paths are tested against identical vectors and reach **2,119 MiB/s** on an AMD Ryzen 5 6600H (Go 1.25.6 stdlib: **2,080 MiB/s**). See [tests/sha256_asm/README.md](tests/sha256_asm/README.md).
 
-### 2. Pure-Dopant NVIDIA SM89 GPU SASS assembler — no NVCC, no PTX, no LLVM
+### 3. Pure-Dopant NVIDIA SM89 GPU SASS assembler — no NVCC, no PTX, no LLVM
 
 [experiments/gpu_sm89](experiments/gpu_sm89/README.md) is a pure-Dopant program that parses SASS-like GPU kernel text ([vector_add.sass](experiments/gpu_sm89/vector_add.sass)), encodes 128-bit NVIDIA SM89 machine instructions, builds an ELF64 CUBIN in memory, and executes parallel vector addition directly on an RTX 4050 through `nvcuda.dll` — verified byte-for-byte against reference machine code across 10 scalar and 8 parallel vector lengths (`n=1` to `65537` with guard sentinels).
 
-### 3. More experiments (including honest partial & negative records)
+### 4. More experiments (including honest partial & negative records)
 
 Every experiment—including ones that fell short—is preserved under [experiments/README.md](experiments/README.md):
 

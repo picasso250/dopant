@@ -1,0 +1,62 @@
+import "std/ffi"
+
+type MappedFile {
+    base: i64
+    len: i64
+    handle: i64
+    mapping: i64
+}
+
+fun read_i64_le(buf: list[u8], off: i64): i64 {
+    let out = 0
+    for i in 0..8 {
+        out = out | (i64(buf[off + i]) << (i * 8))
+    }
+    ret out
+}
+
+fun map_file_readonly(path: str): MappedFile {
+    let cpath = ffi.cstr(path) ?? panic("invalid path")
+    let fd = syscall(2, cpath.data, 0, 0) # open(O_RDONLY)
+    if fd < 0 {
+        panic("cannot open file: " + path)
+    }
+    let st = list_fill(144, u8(0))
+    if syscall(5, fd, st.data) < 0 { # fstat
+        syscall(3, fd)
+        panic("fstat failed: " + path)
+    }
+    let sz = read_i64_le(st, 48) # struct stat.st_size on Linux x86-64
+    if sz <= 0 {
+        ret MappedFile { base: 0, len: 0, handle: fd, mapping: 0 }
+    }
+    # mmap(NULL, sz, PROT_READ=1, MAP_PRIVATE=2, fd, 0)
+    let ptr_addr = syscall(9, 0, sz, 1, 2, fd, 0)
+    if ptr_addr < 0 && ptr_addr > -4096 {
+        syscall(3, fd)
+        panic("mmap failed")
+    }
+    ret MappedFile { base: ptr_addr, len: sz, handle: fd, mapping: 0 }
+}
+
+fun unmap_file(mf: MappedFile): void {
+    if mf.base != 0 && mf.len > 0 {
+        syscall(11, mf.base, mf.len) # munmap
+    }
+    if mf.handle >= 0 {
+        syscall(3, mf.handle) # close
+    }
+}
+
+fun stdout_handle(): i64 {
+    ret 1
+}
+
+fun write_stdout_raw(handle: i64, data_ptr: i64, len: i64): void {
+    let off = 0
+    for off < len {
+        let rc = syscall(1, handle, data_ptr + off, len - off)
+        if rc <= 0 { ret }
+        off = off + rc
+    }
+}

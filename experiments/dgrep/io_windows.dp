@@ -1,0 +1,75 @@
+import "std/ffi"
+
+extern "kernel32.dll" fun CreateFileA(path: i64, access: i64, share: i64, sa: i64, disp: i64, flags: i64, tmpl: i64): i64
+extern "kernel32.dll" fun GetFileSizeEx(handle: i64, out_size: i64): i64
+extern "kernel32.dll" fun CreateFileMappingA(file: i64, sa: i64, protect: i64, max_hi: i64, max_lo: i64, name: i64): i64
+extern "kernel32.dll" fun MapViewOfFile(mapping: i64, access: i64, off_hi: i64, off_lo: i64, bytes: i64): i64
+extern "kernel32.dll" fun UnmapViewOfFile(addr: i64): i64
+extern "kernel32.dll" fun CloseHandle(handle: i64): i64
+extern "kernel32.dll" fun GetStdHandle(which: i64): i64
+extern "kernel32.dll" fun WriteFile(handle: i64, buf: i64, len: i64, written: i64, overlapped: i64): i64
+
+type MappedFile {
+    base: i64
+    len: i64
+    handle: i64
+    mapping: i64
+}
+
+fun map_file_readonly(path: str): MappedFile {
+    let cpath = ffi.cstr(path) ?? panic("invalid path")
+    # GENERIC_READ=0x80000000, FILE_SHARE_READ|WRITE|DELETE=7, OPEN_EXISTING=3, FILE_FLAG_SEQUENTIAL_SCAN=0x08000000
+    let h = CreateFileA(cpath.data, 2147483648, 7, 0, 3, 134217728, 0)
+    if h == -1 {
+        panic("cannot open file: " + path)
+    }
+    let size_box = list_fill(1, 0)
+    if GetFileSizeEx(h, size_box.data) == 0 {
+        CloseHandle(h)
+        panic("GetFileSizeEx failed: " + path)
+    }
+    let sz = size_box[0]
+    if sz == 0 {
+        ret MappedFile { base: 0, len: 0, handle: h, mapping: 0 }
+    }
+    # PAGE_READONLY=2
+    let m = CreateFileMappingA(h, 0, 2, 0, 0, 0)
+    if m == 0 {
+        CloseHandle(h)
+        panic("CreateFileMappingA failed")
+    }
+    # FILE_MAP_READ=4
+    let view_ptr = MapViewOfFile(m, 4, 0, 0, 0)
+    if view_ptr == 0 {
+        CloseHandle(m)
+        CloseHandle(h)
+        panic("MapViewOfFile failed")
+    }
+    ret MappedFile { base: view_ptr, len: sz, handle: h, mapping: m }
+}
+
+fun unmap_file(mf: MappedFile): void {
+    if mf.base != 0 { UnmapViewOfFile(mf.base) }
+    if mf.mapping != 0 { CloseHandle(mf.mapping) }
+    if mf.handle != 0 && mf.handle != -1 { CloseHandle(mf.handle) }
+}
+
+fun stdout_handle(): i64 {
+    ret GetStdHandle(-11)
+}
+
+fun write_stdout_raw(handle: i64, data_ptr: i64, len: i64): void {
+    if len <= 0 { ret }
+    let written = list_fill(1, 0)
+    let off = 0
+    for off < len {
+        let chunk = len - off
+        if chunk > 1048576 { chunk = 1048576 }
+        if WriteFile(handle, data_ptr + off, chunk, written.data, 0) == 0 {
+            ret
+        }
+        let n = written[0] & 4294967295
+        if n == 0 { ret }
+        off = off + n
+    }
+}

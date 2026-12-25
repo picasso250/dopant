@@ -27,6 +27,7 @@ fun main(): void {
         if imm.text.data[i] != expected.data[i] { exit(8) }
     }
     check_word_encodings()
+    check_avx2_encodings()
     exit(0)
 }
 
@@ -53,4 +54,39 @@ fun check_word_encodings(): void {
     assert(reloc.relocs[0].addend == -2 && reloc.relocs[1].addend == -2 && reloc.relocs[2].addend == -1 && reloc.relocs[3].addend == 0)
     let jcc = assemble_text("section .text\n    jo done\ndone:\n    ret\n")
     assert(jcc.text.len == 7 && jcc.text[0] == u8(0x0f) && jcc.text[1] == u8(0x80) && jcc.relocs.len == 1)
+}
+
+fun check_avx2_encodings(): void {
+    let source = "section .text\n    vmovdqu ymm0, [rcx]\n    vmovdqu ymm9, [r8+32]\n    vmovdqu [rcx], ymm0\n    vpbroadcastb ymm0, xmm1\n    vpbroadcastb ymm0, [rcx]\n    vpcmpeqb ymm2, ymm0, [rcx]\n    vpcmpeqb ymm2, ymm1, ymm3\n    vpand ymm2, ymm2, ymm3\n    vpor ymm2, ymm2, ymm3\n    vpxor ymm2, ymm2, ymm3\n    vpmovmskb eax, ymm2\n    vpmovmskb r10d, ymm9\n    tzcnt eax, ecx\n    bsf rax, rcx\n    vzeroupper\n"
+    let expected: list[u8] = list[u8] {
+        0xc4, 0xe1, 0x7e, 0x6f, 0x01,
+        0xc4, 0x41, 0x7e, 0x6f, 0x48, 0x20,
+        0xc4, 0xe1, 0x7e, 0x7f, 0x01,
+        0xc4, 0xe2, 0x7d, 0x78, 0xc1,
+        0xc4, 0xe2, 0x7d, 0x78, 0x01,
+        0xc4, 0xe1, 0x7d, 0x74, 0x11,
+        0xc4, 0xe1, 0x75, 0x74, 0xd3,
+        0xc4, 0xe1, 0x6d, 0xdb, 0xd3,
+        0xc4, 0xe1, 0x6d, 0xeb, 0xd3,
+        0xc4, 0xe1, 0x6d, 0xef, 0xd3,
+        0xc4, 0xe1, 0x7d, 0xd7, 0xc2,
+        0xc4, 0x41, 0x7d, 0xd7, 0xd1,
+        0xf3, 0x0f, 0xbc, 0xc1,
+        0x48, 0x0f, 0xbc, 0xc1,
+        0xc5, 0xf8, 0x77,
+    }
+    let legacy = assemble_text(source)
+    let program = asm_program_new()
+    let start = 0
+    for start < source.len {
+        let end = start
+        for end < source.len && source[end] != u8(10) { end += 1 }
+        asm_program_line(program, asm_slice(source, start, end))
+        start = end + 1
+    }
+    let structured = asm_program_encode(program)
+    assert(legacy.text.len == expected.len && structured.text.len == expected.len)
+    for i in 0..expected.len {
+        assert(legacy.text[i] == expected[i] && structured.text[i] == expected[i], "avx2 instruction encoding")
+    }
 }
