@@ -21,7 +21,7 @@ Every metric below is measured on commodity hardware (AMD Ryzen 5 6600H, Go 1.25
 | Metric | Measured result | How to reproduce |
 | --- | --- | --- |
 | Core compiler (`src/`) | **21,400 LOC** (23 `.dp` files) + 5,202 LOC `runtime/` | `src/` + `runtime/` |
-| Standalone compiler binary | **1.0 MB** (`1,025,536` bytes), zero external deps | `python verify.py` |
+| Standalone compiler binary | **1.0 MB** (`1,040,384` bytes), zero external deps | `python verify.py` |
 | Self-hosting compile speed | **0.97 s** per gen (**3.06 s** full 3-gen byte-identical fixed point) | `python verify.py` |
 | Hello World binary size | **12.4 KB** static zero-libc Linux ELF64 · **13.5 KB** Windows PE32+ | `dopant build examples/00_hello_world.dp` |
 | SHA-256: pure vs built-in `.asm` | **16.6 MiB/s** pure Dopant → **2,119 MiB/s** (**127×**) via `requires("sha")` | `python tests/sha256_asm/bench_qpc.py` |

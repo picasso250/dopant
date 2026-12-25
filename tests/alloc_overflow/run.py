@@ -249,8 +249,8 @@ def main() -> int:
                 'asm "./rt_overflow.asm"\n'
                 "fun trigger_overflow(mode: i64): i64\n"
                 "fun main(): void {\n"
-                '    let _keep_extend = [1, 2]\n'
-                '    extend(_keep_extend, [3])\n'
+                '    let _keep_extend = list[i64] { 1, 2 }\n'
+                '    extend(_keep_extend, list[i64] { 3 })\n'
                 '    let _keep_str = "a" + "b"\n'
                 "    let rc = trigger_overflow(" + str(case_id) + ")\n"
                 '    println("UNEXPECTED=" + str(rc) + _keep_str)\n'
