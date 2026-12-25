@@ -5,7 +5,7 @@ description: Write, build, test, and optimize native x86-64 programs in Dopant (
 
 # Dopant Agent Skill
 
-Read this file once, then start implementing. Prefer compiler feedback (`dopant check --error-format=json`) over speculation.
+Read this file once, then start implementing. Prefer compiler feedback (`dopant check`) over speculation.
 
 - **Targets:** x86-64 **Linux** (static zero-libc ELF64) and **Windows** (PE32+). No macOS/ARM64 backend yet.
 - **API discovery:** Run `dopant doc builtin`, `dopant doc std`, and `dopant doc std/<pkg>`. Do not scan the entire standard library before writing code.
@@ -31,7 +31,7 @@ Keep the bundled `std/` directory next to the `dopant` / `dopant.exe` binary.
 ## 2. Core Verification Loop
 
 ```sh
-dopant check --error-format=json path/to/pkg   # parse + type-check + JSON diagnostics
+dopant check path/to/pkg                       # parse + type-check + diagnostics
 dopant test path/to/pkg                        # run `test "name" { ... }` (incl. *_test.dp)
 dopant run path/to/main.dp -- arg1 arg2        # build & run temporary binary
 dopant build -o app path/to/pkg                # native executable

@@ -58,8 +58,8 @@ Set up Dopant from https://github.com/picasso250/dopant and read its SKILL.md.
 ### Build and cross-compile
 
 ~~~sh
-# Type-check with structured JSON diagnostics for agents
-dopant check --error-format=json examples/00_hello_world.dp
+# Type-check with source-pinned diagnostics
+dopant check examples/00_hello_world.dp
 
 # Run directly
 dopant run examples/00_hello_world.dp
@@ -158,7 +158,7 @@ Every experiment—including ones that fell short—is preserved under [experime
 ## A verification loop built for agents
 
 ~~~sh
-dopant check --error-format=json path/to/module   # parse + type-check + JSON diagnostics
+dopant check path/to/module                       # parse + type-check + diagnostics
 dopant test path/to/tests                         # native test runner
 dopant fmt --check path/to/source.dp              # lossless canonical formatting
 dopant doc std/net                                # extract API docs from live source

@@ -8,7 +8,7 @@ Build early, iterate on concrete errors, and verify behavior with end-to-end tes
 
 ## CLI
 
-Use `dopant --help` and `dopant <command> --help` for options. Check one compilation unit (one directory or explicit .dp files) with `dopant check --error-format=json INPUT`. `dopant build` / `dopant run` require `fun main()`; `dopant run INPUT -- args...` passes arguments to the program. `dopant test INPUT` runs `test "name" { ... }` (including `*_test.dp`; prefer cross-module E2E tests).
+Use `dopant --help` and `dopant <command> --help` for options. Check one compilation unit (one directory or explicit .dp files) with `dopant check INPUT`. `dopant build` / `dopant run` require `fun main()`; `dopant run INPUT -- args...` passes arguments to the program. `dopant test INPUT` runs `test "name" { ... }` (including `*_test.dp`; prefer cross-module E2E tests).
 
 - Optional root `dopant.json`: `{"deps":{"pkg":{"repo":"...","rev":"<40-hex>"}}}` (`dopant fetch` caches under `<root>/.dopant/pkg/`; `import "./pkg"` selects local).
 
