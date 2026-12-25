@@ -2,14 +2,21 @@ import "std/fs"
 import "std/os"
 import "std/crypto/sha256"
 
+asm "./force_caps.asm"
+fun force_caps(mask: i64): void
+
 extern "kernel32.dll" fun QueryPerformanceCounter(ptr: i64): i64
 extern "kernel32.dll" fun QueryPerformanceFrequency(ptr: i64): i64
 
 fun main(): void {
     let args = os.args()
-    if args.len != 3 { panic("usage <filename> <repetitions>") }
+    if args.len != 3 && args.len != 4 { panic("usage <filename> <repetitions> [--pure]") }
     let data = fs.read_all(args[1]) ?? panic("read failed")
     let n = parse_i64(args[2]) ?? panic("count not integer")
+    if args.len == 4 {
+        if args[3] != "--pure" { panic("unknown option: " + args[3]) }
+        force_caps(0)
+    }
     let frequency = list_fill(1, 0)
     let tick_start = list_fill(1, 0)
     let tick_end = list_fill(1, 0)

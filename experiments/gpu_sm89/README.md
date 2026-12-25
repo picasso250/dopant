@@ -1,8 +1,8 @@
-# Qi-native SM89 GPU text assembler (experiment)
+# Dopant-native SM89 GPU text assembler (experiment)
 
-Pure Qi reads `vector_add.sass`, encodes native NVIDIA SM89 SASS instructions, builds
+Pure Dopant reads `vector_add.sass`, encodes native NVIDIA SM89 SASS instructions, builds
 an ELF64 CUBIN in memory, then runs the code through the Windows NVIDIA driver.
-No PTX, NVCC, LLVM, Python, or external assembler is needed to build/run the Qi
+No PTX, NVCC, LLVM, Python, or external assembler is needed to build/run the Dopant
 program. Only an NVIDIA driver and an SM89 GPU (e.g. RTX 4050) are required.
 
 From the repository root:
@@ -14,7 +14,7 @@ From the repository root:
 ```
 
 The executable first checks 10 scalar additions, then assembles `vector_add.sass`
-with the pure-Qi `gpu_asm.dp` parser and checks **every machine-code byte**
+with the pure-Dopant `gpu_asm.dp` parser and checks **every machine-code byte**
 against the earlier hand-encoded reference in `vector.dp`. Finally, the GPU
 executes vector addition with lengths 1, 31, 32, 127, 128, 129, 1025 and 65537,
 verifying every word plus 128 untouched trailing sentinels. Thread blocks have

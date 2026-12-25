@@ -47,7 +47,7 @@ fun vector_tests(): void {
             let expected = if i < n { (0xffffffff - i + 3 * i + 17) & 0xffffffff } else { 0xdeadbeef }
             assert(got == expected, f"n={n} i={i} got={got} expected={expected}")
         }
-        for d in list[i64] { da, db, dc } { ck(cuMemFree_v2(read_word(d, 8)), "vector free") }
+        for d in list[list[u8]] { da, db, dc } { ck(cuMemFree_v2(read_word(d, 8)), "vector free") }
         println(f"vector n={n} blocks={blocks}: OK (128 guard words intact)")
     }
     ck(cuModuleUnload(mod), "vector unload")

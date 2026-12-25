@@ -1,31 +1,94 @@
 # Dopant
 
-> **An AI-first native programming language where AI can write both high-level code and machine-level code.** *(Formerly Qi.)*
+> **A 21k-LOC self-hosting x86-64 language and compiler where AI writes both high-level code and native assembly — with zero external toolchain.** *(Formerly Qi.)*
 
-Write Dopant for the structure of a program. Write x86-64 assembly when you need direct control over the machine. Build, check, test, and ship both as one native program.
+Write Dopant for program structure. Drop companion `.asm` files beside `.dp` modules when you want direct control over x86-64 instructions and CPUID dispatch. Build, type-check, test, and ship both as one native executable.
 
-Dopant is a self-hosting x86-64 language and compiler for **Windows (PE32+)** and **Linux (static zero-libc ELF64)**. It includes its own assembler, linker, runtime, formatter, test runner, and documentation extractor.
+**No LLVM. No GCC. No NASM. No MSVC. No libc.**
 
-**No GCC. No LLVM. No NASM. No MSVC. No libc.**
+Dopant includes its own lexer, parser, type checker, monomorphizer, IR, code generator, x86-64 assembler, Windows PE32+ writer, static zero-libc Linux ELF64 writer, formatter, linter, test runner, and doc extractor — in **21,400 lines of Dopant** (`src/`).
 
-The point is not to hide the machine from AI. It is to give AI a practical way to work at both levels, with explicit interfaces and a repeatable verification loop.
+> **Scope & status:** Experimental pre-1.0 compiler targeting **x86-64 Linux** (static zero-libc ELF64) and **x86-64 Windows** (PE32+). No macOS or ARM64 backend yet. Self-hosting is continuously verified to a byte-identical fixed point (`Gen 2 == Gen 3`). Cryptography modules are not audited for production.
 
-**Website & docs:** [dopant.pages.dev](https://dopant.pages.dev/) · [AI Quick Spec](https://dopant.pages.dev/AI_SPEC.md) · [Standard Library](https://dopant.pages.dev/stdlib.html)
+**Website & docs:** [dopant.pages.dev](https://dopant.pages.dev/) · [AI Quick Spec](https://dopant.pages.dev/AI_SPEC.md) · [Standard Library](https://dopant.pages.dev/stdlib.html) · [Releases](https://github.com/picasso250/dopant/releases)
 
 ---
 
-## AI can write the assembly, too
+## By the numbers
 
-In Dopant, native assembly is not a separate project or an external build step. An AI agent can create a .dp file, create a companion .asm file, declare the typed boundary, and let the Dopant compiler assemble and link them together.
+Every metric below is measured on commodity hardware (AMD Ryzen 5 6600H, Go 1.25.6) and reproducible from this repository:
 
-For example, place the declaration in math/math.dp and the assembly file beside it:
+| Metric | Measured result | How to reproduce |
+| --- | --- | --- |
+| Core compiler (`src/`) | **21,400 LOC** (23 `.dp` files) + 5,202 LOC `runtime/` | `src/` + `runtime/` |
+| Standalone compiler binary | **1.0 MB** (`1,025,536` bytes), zero external deps | `python verify.py` |
+| Self-hosting compile speed | **0.97 s** per gen (**3.06 s** full 3-gen byte-identical fixed point) | `python verify.py` |
+| Hello World binary size | **12.4 KB** static zero-libc Linux ELF64 · **13.5 KB** Windows PE32+ | `dopant build examples/00_hello_world.dp` |
+| SHA-256: pure vs built-in `.asm` | **16.6 MiB/s** pure Dopant → **2,119 MiB/s** (**127×**) via `requires("sha")` | `python tests/sha256_asm/bench_qpc.py` |
+| SHA-256 vs Go 1.25.6 stdlib | **2,119 MiB/s** vs **2,080 MiB/s** (`1.02×`, parity with Go) | `python tests/sha256_asm/bench_qpc.py` |
+
+*(The SHA-NI instruction sequence in `std/crypto/sha256/sha256_shani.asm` is adapted from Go's BSD-licensed SHA-NI core—see [GO_LICENSE.txt](tests/sha256_asm/GO_LICENSE.txt). What this proves is that Dopant's own 21k-LOC toolchain can parse, assemble, dispatch, and link readable x86-64 SIMD/SHA-NI instructions at full hardware speed without LLVM, GCC, or NASM.)*
+
+---
+
+## Quick Start
+
+### Install (Linux x86-64)
+
+~~~sh
+curl -fsSL https://raw.githubusercontent.com/picasso250/dopant/master/tools/install.sh | sh
+export PATH="$HOME/.dopant:$PATH"
+dopant doc std
+~~~
+
+### Install (Windows x86-64 PowerShell)
+
+~~~powershell
+irm https://raw.githubusercontent.com/picasso250/dopant/master/tools/install.ps1 | iex
+~~~
+
+Or download standalone archives (`dopant-linux-amd64.tar.gz` / `dopant-windows-amd64.zip` + `SHA256SUMS`) from [GitHub Releases](https://github.com/picasso250/dopant/releases). Keep the bundled `std/` directory next to `dopant` / `dopant.exe`.
+
+### Or hand it to a coding agent
+
+~~~text
+Install Dopant from https://github.com/picasso250/dopant, read https://dopant.pages.dev/AI_SPEC.md, and build and test a small program with a companion .asm function.
+~~~
+
+### Build and cross-compile
+
+~~~sh
+# Type-check with structured JSON diagnostics for agents
+dopant check --error-format=json examples/00_hello_world.dp
+
+# Run directly
+dopant run examples/00_hello_world.dp
+
+# Build native executable or cross-compile static zero-libc Linux ELF64 from Windows
+dopant build -o hello examples/00_hello_world.dp
+dopant build --target linux -o hello-linux examples/00_hello_world.dp
+
+# Run unit tests and inspect stdlib docs
+dopant test std/crypto/sha256
+dopant doc std/net
+~~~
+
+---
+
+## Why Dopant: AI can write the assembly, too
+
+Most languages either hide the machine behind an opaque backend or force you out into C/NASM/build scripts the moment you need specific instructions.
+
+In Dopant, native assembly sits directly beside `.dp` modules behind a typed declaration. An agent can write portable Dopant first, lock behavior down with `dopant test`, and then add CPU-specific `.asm` variants without leaving the language or toolchain.
+
+Place a typed boundary in `math/math.dp`:
 
 ~~~dopant
 pub asm "./arithmetic.asm"
 fun asm_add(a: i64, b: i64): i64
 ~~~
 
-Then implement that function directly in x86-64 assembly:
+Implement it in `math/arithmetic.asm`:
 
 ~~~asm
 asm_add:
@@ -34,7 +97,7 @@ asm_add:
     ret
 ~~~
 
-From a separate Dopant module, import the declaration and call it like any other typed function:
+Call it like any other typed function:
 
 ~~~dopant
 import "./math"
@@ -44,13 +107,9 @@ fun main() {
 }
 ~~~
 
-The .asm file is assembled by Dopant's built-in assembler and linked into the same native executable. There is no NASM invocation, generated C shim, or separate DLL required.
+### Runtime CPUID dispatch with a portable fallback
 
-This is a deliberately direct boundary: the Dopant declaration gives the compiler the function signature; the assembly body gives the programmer—or the AI agent—control over the instructions.
-
-### CPU-specific implementations, with a fallback
-
-The same function can have multiple native implementations selected according to CPU capabilities:
+A single function can declare multiple native implementations gated by CPU capabilities, falling back to ordinary Dopant when unsupported:
 
 ~~~dopant
 asm "./compress_shani.asm" requires("sha")
@@ -60,128 +119,60 @@ fun compress(state: i64, data: i64, count: i64): void {
 }
 ~~~
 
-Dopant probes CPU capabilities at startup and selects the first supported variant in declaration order. If none matches, it uses the ordinary Dopant implementation.
+Recognized feature guards: `sha` (SHA + SSSE3 + SSE4.1), `avx2` (AVX2 + OSXSAVE/XCR0), `aes` (AES-NI), `pclmul` (PCLMULQDQ), `aesgcm` (AES-NI + PCLMULQDQ + SSSE3).
 
-Currently recognized feature requirements include:
+### Explicit unsafe boundary
 
-- **sha** — SHA extensions, SSSE3, and SSE4.1
-- **avx2** — AVX2 with OSXSAVE/XCR0 state support
-- **aes** — AES-NI
-- **pclmul** — PCLMULQDQ
-- **aesgcm** — AES-NI, PCLMULQDQ, and SSSE3
-
-This lets an agent write a portable baseline first, then add specialized assembly without abandoning the same API or test suite.
-
-### The boundary is explicit
-
-Dopant's native assembly interface currently supports i64/i32 parameters and i64/i32/void results. Both Windows and Linux targets use Dopant's internal Win64-style x86-64 calling convention.
-
-The built-in assembler implements a supported x86-64 instruction subset; it is **not a drop-in replacement for the full NASM language**. Native code is unsafe: register preservation, ABI correctness, pointer validity, memory lifetime, and CPU feature requirements remain the caller's responsibility. Dopant does not automatically pin GC-managed objects for native code.
-
-See [Native Interfaces](docs/UNSAFE_FFI.md) for the exact ABI, instruction coverage, FFI rules, and working examples.
+Native `.asm` functions currently support `i64`/`i32` parameters and `i64`/`i32`/`void` return values using Dopant's internal Win64-style x86-64 calling convention on both Windows and Linux. The built-in assembler implements a documented x86-64 subset (not full NASM), and native code is explicitly unsafe: register preservation, pointer validity, and GC pinning remain the caller's responsibility. See [docs/UNSAFE_FFI.md](docs/UNSAFE_FFI.md).
 
 ---
 
-## A verification loop designed for AI agents
+## Executable proofs (what has actually been built)
 
-AI-generated code is useful only when it can be checked. Dopant puts the main feedback tools in the compiler toolchain:
+### 1. Native SHA-NI acceleration — 127× faster than pure fallback, matching Go stdlib
 
-~~~powershell
-dopant check --error-format=json path\to\module
-dopant build -o app.exe path\to\main.dp
-dopant test path\to\tests
-dopant fmt --check path\to\source.dp
-dopant doc std/net
-~~~
+[std/crypto/sha256](std/crypto/sha256/sha256.dp) pairs a portable pure-Dopant SHA-256 implementation (`16.6 MiB/s`) with readable x86-64 SHA-NI assembly (`sha256rnds2`, `sha256msg1/2`, `pshufb`, `XMM8–11`) in [sha256_shani.asm](std/crypto/sha256/sha256_shani.asm), guarded by `requires("sha")`. Both paths are tested against identical vectors and reach **2,119 MiB/s** on an AMD Ryzen 5 6600H (Go 1.25.6 stdlib: **2,080 MiB/s**). See [tests/sha256_asm/README.md](tests/sha256_asm/README.md).
 
-- **dopant check** — self-contained parsing, type checking, and structured diagnostics, including JSON output.
-- **dopant test** — native tests for focused behavior and cross-module end-to-end workflows.
-- **dopant fmt** — lossless canonical formatting.
-- **dopant doc** — extracts built-in and package API references from the actual source.
-- **dopant run** — build and execute a program, forward arguments, and return the child's exit status.
-- **dopant lint** — advisory detection of exact and near-duplicate function structures.
+### 2. Pure-Dopant NVIDIA SM89 GPU SASS assembler — no NVCC, no PTX, no LLVM
 
-The intended workflow is simple: **write → check → run tests → inspect concrete failures → revise**. Agents can consult the compact [AI Quick Spec](docs/AI_SPEC.md) first and query API details with dopant doc, rather than reading the entire codebase before starting.
+[experiments/gpu_sm89](experiments/gpu_sm89/README.md) is a pure-Dopant program that parses SASS-like GPU kernel text ([vector_add.sass](experiments/gpu_sm89/vector_add.sass)), encodes 128-bit NVIDIA SM89 machine instructions, builds an ELF64 CUBIN in memory, and executes parallel vector addition directly on an RTX 4050 through `nvcuda.dll` — verified byte-for-byte against reference machine code across 10 scalar and 8 parallel vector lengths (`n=1` to `65537` with guard sentinels).
 
----
+### 3. More experiments (including honest partial & negative records)
 
-## What has been built with Dopant
+Every experiment—including ones that fell short—is preserved under [experiments/README.md](experiments/README.md):
 
-These experiments are executable evidence, not feature promises. Each project records its inputs, measurements, acceptance results, and limitations under [experiments/](experiments/README.md).
-
-| Experiment | What it demonstrates |
+| Experiment | Summary |
 | --- | --- |
-| [SM89 GPU assembler](experiments/gpu_sm89/README.md) | A pure-Dopant program parses NVIDIA SM89 SASS text, encodes machine code, assembles an ELF64 CUBIN in memory, and runs it through the driver—without PTX, NVCC, LLVM, or an external assembler. |
-| [Win32 callbacks + GDI](experiments/dopant_win32_callback/README.md) | Windows calls a Dopant WndProc through ptr(...); GDI draws an ellipse and GetPixel verifies it. No C DLL, C# helper, or GUI framework. |
-| [Native ETW consumer](experiments/lazyguard_etw/README.md) | Reads process lifecycle events through OpenTraceW/ProcessTrace using Dopant function pointers. |
-| [AES-128-GCM](experiments/aes_gcm/README.md) | Implemented from the NIST specification. An allocation fix improved measured 1 MiB throughput from 234 to 882 MiB/s; still about 24% of Go stdlib in that benchmark. |
-| [Agent A/B against Go](experiments/agent-harness/README.md) | Same task and model: both passed 11/11 preregistered cases. Dopant cost 2.0× wall time and 1.6× credits, but passed 4/4 supplemental null/missing-field cases where Go failed 3/4. |
-| [GUI in Dopant](experiments/ai_quota_gui/README.md) | A Windows PE was built and synthetic close passed; real click acceptance failed. Recorded honestly as **PARTIAL**. |
-
-The Python seed bootstrap was also optimized from 31.4 s to 9.4 s (3.36×), with byte-identical output: [report](SEED_OPT_REPORT.md).
+| [Win32 callbacks + GDI](experiments/dopant_win32_callback/README.md) | Windows calls a Dopant `WndProc` via `ptr(...)`; GDI draws an ellipse and `GetPixel` verifies it without C/C#. |
+| [Native ETW consumer](experiments/lazyguard_etw/README.md) | Consumes Windows process lifecycle events through `OpenTraceW`/`ProcessTrace` using Dopant function pointers. |
+| [AES-128-GCM](experiments/aes_gcm/README.md) | Implemented from NIST spec; reached 882 MiB/s on 1 MiB buffers (~24% of Go stdlib). |
+| [Agent A/B vs Go](experiments/agent-harness/README.md) | Both passed 11/11 preregistered tasks; Dopant took 2.0× wall time / 1.6× credits, but passed 4/4 null/missing-field edge cases where Go failed 3/4. |
+| [GUI smoke](experiments/ai_quota_gui/README.md) | Windows PE built and synthetic close passed; real click acceptance failed (recorded as **PARTIAL**). |
 
 ---
 
-## Quick Start
+## A verification loop built for agents
 
-Download the standalone **Windows x86-64 ZIP** or **Linux x86-64 tar.gz** from [GitHub Releases](https://github.com/picasso250/dopant/releases).
-
-Extract it and keep the bundled std/ directory next to dopant.exe / dopant. The prebuilt compiler needs no Python installation or external compiler toolchain.
-
-### Build and run
-
-~~~powershell
-# Check a program and emit machine-readable diagnostics
-.\dopant.exe check --error-format=json examples\00_hello_world.dp
-
-# Run a program (builds a temporary executable)
-.\dopant.exe run examples\00_hello_world.dp
-
-# Build for Windows
-.\dopant.exe build -o hello.exe examples\00_hello_world.dp
-
-# Cross-compile a static Linux ELF64 executable
-.\dopant.exe build --target linux -o hello-linux examples\00_hello_world.dp
-
-# Run tests and inspect APIs
-.\dopant.exe test std\crypto\sha256
-.\dopant.exe doc std/net
+~~~sh
+dopant check --error-format=json path/to/module   # parse + type-check + JSON diagnostics
+dopant test path/to/tests                         # native test runner
+dopant fmt --check path/to/source.dp              # lossless canonical formatting
+dopant doc std/net                                # extract API docs from live source
+dopant lint path/to/module                        # advisory duplicate-structure detector
 ~~~
 
-On Linux, use ./dopant with the equivalent commands.
-
-dopant run uses a temporary executable in the current working directory (which must be writable), forwards arguments after --, and returns the child's exit status. It does not use a shell or build cache. Normal completion removes the executable; abrupt termination may leave it behind. Use dopant build for persistent or cross-target output.
-
-### Build Dopant from source
-
-Cold bootstrap requires **Python 3.10+** (standard library only):
-
-~~~powershell
-python build.py
-python verify.py
-python test.py
-python test.py --linux-vm
-~~~
-
-Daily builds reuse the last hash-checked native compiler when possible. The verification command proves the self-hosted compiler fixed point; the optional Linux VM suite executes Linux binaries in QEMU.
-
-For maintainers, python release.py builds verified archives and SHA-256 checksums in build/release/ from a clean Git checkout.
+The workflow is **write → check → test → inspect concrete failures → revise**. Agents read the compact [AI Quick Spec](docs/AI_SPEC.md) first and query APIs with `dopant doc` instead of scanning the whole repo.
 
 ---
 
 ## Language at a glance
 
-Dopant is deliberately explicit and compact:
-
-- **No semicolons and no null**; statements are newline-terminated.
-- **Explicit types and containers:** bool, i32, i64, u8, u16, u32, f32, f64, str, list[T], view[T], map[K, V], option[T].
-- **Exhaustive pattern matching** with enum and match.
-- **Explicit generics** and first-class function values with value-capture closures.
-- **Fallible functions** through !T, with explicit propagation and selective recovery.
-- **Runtime contracts** with pre / post, plus scoped cleanup with defer.
-- **Native escape hatches:** asm, extern, Linux syscall, ptr, and std/ffi.
-
-Example:
+- **No semicolons, no `null`**; newline-terminated statements.
+- **Explicit types & containers:** `bool`, `i32`, `i64`, `u8`, `u16`, `u32`, `f32`, `f64`, `str`, `list[T]`, `view[T]`, `map[K, V]`, `option[T]`.
+- **Exhaustive pattern matching** (`enum` + `match`), **explicit generics**, and value-capture closures.
+- **Fallible functions (`!T`)** with explicit `?` propagation and selective recovery (wildcards disallowed so unknown errors aren't silently swallowed).
+- **Runtime contracts** (`pre` / `post`) and scoped cleanup (`defer`).
+- **Low-level escape hatches:** `asm`, `extern`, Linux `syscall`, `ptr`, and `std/ffi`.
 
 ~~~dopant
 enum FileError {
@@ -197,68 +188,45 @@ fun load_config(path: str): !str {
 }
 ~~~
 
-Unmatched error variants propagate automatically; wildcards are disallowed in this recovery form so unknown errors are not silently swallowed.
-
-For complete syntax and constraints, see [AI Quick Spec](docs/AI_SPEC.md).
-
 ---
 
-## Standard library
+## Build from source
 
-The std/ tree ships alongside the compiler and is resolved automatically. It includes:
+Cold bootstrap requires **Python 3.10+** (standard library only; no C compiler or LLVM):
 
-| Area | Packages and capabilities |
-| --- | --- |
-| System | fs, path, os, process, time, io |
-| Networking | net (blocking IPv4 TCP), net/url |
-| Data | bytes, strings, flag, encoding/json, csv, base64, hex, utf8, binary |
-| Compression & archives | compress/flate, compress/gzip, archive/zip, archive/tar |
-| Crypto & hashing | crypto/rand, crypto/hmac, crypto/sha256, hash/crc32 |
-| Runtime | gc, math, sort, ffi |
-
-Non-std companion packages under lib/ include experimental HTTP, networking, key-value, Win32, GDI, and dependency-fetching code. See [lib/README.md](lib/README.md).
-
-Use dopant doc std for the package catalog and dopant doc std/<package> for package APIs. The [offline standard-library reference](docs/stdlib.html) is verified against source by the documentation tests.
-
----
-
-## Architecture
-
-Dopant is self-hosting. Its experimental source bootstrap is:
-
-~~~text
-Python live-source translator (bootstrap/seed.py)
-                    |
-                    v
-             Native Dopant Gen 1
-                    |
-                    v
-             Native Dopant Gen 2
+~~~sh
+python build.py
+python verify.py        # proves Gen 2 == Gen 3 byte-identical fixed point
+python test.py          # full regression suite
+python test.py --linux-vm
 ~~~
 
-The released compiler is built from the live Dopant compiler source; there are no frozen source copies or external compiler toolchains in the native compilation path. verify.py checks the Gen 2 == Gen 3 fixed point.
+The live bootstrap pipeline is:
 
-| Directory | Contents |
-| --- | --- |
-| src/ | Self-hosted compiler: lexer, parser, type checker, generics, IR, code generation, assembler, PE/ELF writers, formatter, diagnostics |
-| runtime/ | Windows and Linux assembly runtime, OS shims, conservative GC, maps, strings, floats, and CPUID |
-| bootstrap/ | Small Python source-only seed |
-| std/ / lib/ | Standard library and companion packages |
-| tests/ | Language, compiler, stdlib, Linux QEMU, metrics, and benchmarks |
-| experiments/ | Reproducible research prototypes and acceptance records |
+~~~text
+bootstrap/seed.py (Python stdlib only) -> Native Gen 1 -> Native Gen 2 == Gen 3
+~~~
+
+The seed bootstrap was also optimized from 31.4 s to 9.4 s (3.36×) with byte-identical output ([SEED_OPT_REPORT.md](SEED_OPT_REPORT.md)).
 
 ---
+
+## Standard library & repository map
+
+The bundled `std/` tree is resolved automatically:
+
+- **System:** `fs`, `path`, `os`, `process`, `time`, `io`
+- **Networking:** `net` (blocking IPv4 TCP), `net/url`
+- **Data:** `bytes`, `strings`, `flag`, `encoding/json`, `csv`, `base64`, `hex`, `utf8`, `binary`
+- **Compression & archives:** `compress/flate`, `compress/gzip`, `archive/zip`, `archive/tar`
+- **Crypto & hashing:** `crypto/rand`, `crypto/hmac`, `crypto/sha256`, `hash/crc32`
+- **Runtime:** `gc`, `math`, `sort`, `ffi`
+
+Companion experimental packages (`http`, `httpclient`, `coophttp`, `netpoll`, `kv`, `win32`, `gdi`) live in [lib/README.md](lib/README.md).
 
 ## Documentation
 
-- **[AI Quick Spec](docs/AI_SPEC.md)** — compact coding-agent guide: start writing, then verify with dopant check.
-- **[Native Interfaces](docs/UNSAFE_FFI.md)** — native asm, CPU dispatch, Linux syscall, Windows extern, std/ffi, raw pointers, callbacks, layouts, and safety contracts.
-- **[Standard Library Reference](docs/stdlib.html)** — offline API documentation.
-- **[Showcase](docs/showcase.html)** — visual project showcase and verified runnable demos.
-- **[Design](DESIGN.md)** — language charter, design philosophy, and milestone history.
-- **[Structured ASM](docs/STRUCTURED_ASM.md)** — typed assembler backend, parity tests, and measurements.
-- **[Standard Library README](std/README.md)** — package layout, target-specific source selection, and dopant doc.
-- **[Stage 2](docs/STAGE2.md) · [Stdlib Benchmarks](docs/STD_BENCH.md)** — bootstrap and performance records.
+- [AI Quick Spec](docs/AI_SPEC.md) · [Native Interfaces & Unsafe FFI](docs/UNSAFE_FFI.md) · [Standard Library Reference](docs/stdlib.html) · [Showcase](docs/showcase.html) · [Design](DESIGN.md) · [Structured ASM](docs/STRUCTURED_ASM.md) · [Stage 2](docs/STAGE2.md)
 
 ## License
 

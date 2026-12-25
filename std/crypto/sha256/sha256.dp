@@ -1,4 +1,4 @@
-# SHA-256 (FIPS 180-4) with Qi-native SHA-NI acceleration and pure-Qi fallback.
+# SHA-256 (FIPS 180-4) with Dopant-native SHA-NI acceleration and pure-Dopant fallback.
 
 # Bytes in, 32 digest bytes out.
 
