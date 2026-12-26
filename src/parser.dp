@@ -866,6 +866,9 @@ fun parse_params(p: Parser, max_params: i64): AstParam[] {
             done = 1
         } else {
             skip_newlines(p)
+            if peek_kind(p, TokenKind.RPAREN) == 1 {
+                done = 1
+            }
         }
     }
     ret params
@@ -1764,13 +1767,17 @@ fun parse_args(p: Parser): AstExpr[] {
     let args: list[AstExpr] = list[AstExpr] {}
     let saved = p.allow_struct_lit
     p.allow_struct_lit = 1
+    skip_newlines(p)
     if peek_kind(p, TokenKind.RPAREN) == 0 {
         push(args, parse_expr(p))
+        skip_newlines(p)
         for check(p, TokenKind.COMMA) == 1 {
+            skip_newlines(p)
             if peek_kind(p, TokenKind.RPAREN) == 1 {
                 break
             }
             push(args, parse_expr(p))
+            skip_newlines(p)
         }
     }
     p.allow_struct_lit = saved

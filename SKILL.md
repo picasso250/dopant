@@ -63,7 +63,7 @@ fun scan(buf: i64, len: i64, needle: i64, nlen: i64): i64 {
 
 ### Syntax & Types
 
-- Newline-terminated statements (**no `;`**), `#` comments, no ternary `?:`, no `while`.
+- Newline-terminated statements (**no `;`**; calls/params/literals may wrap across lines inside `(...)` or `{...}`), `#` comments, no ternary `?:`, no `while`.
 - Keywords (20): `fun type enum extern asm test import pub let ret err if else for match break continue defer true false`.
 - Functions & methods: `fun f(x: i64): i64 { ret x + 1 }`; `fun (p: Point) len(): i64 { ret p.n }`. Omit `: void` on void function/method/closure bodies (`fun hello() { ... }`); value returns, `!void`, function types, and `extern`/`asm` declarations require explicit return types. Non-`void` functions must explicitly `ret` on all paths. Local `let` bindings are reassignable and shadow outer names.
 - Control flow: strict `bool` conditions; `if` expressions require `else`. Loops: `for cond { ... }`, `for true { ... }`, `for i in 0..n { ... }` (half-open), `for x in coll { ... }`, `for k, v in m { ... }` (no tuple destructuring).
@@ -72,7 +72,7 @@ fun scan(buf: i64, len: i64, needle: i64, nlen: i64): i64 {
 - Compound assignments `+= -= *= /= %= &= |= ^= <<= >>=` evaluate target once (shift counts `0..63`; div/mod by zero traps).
 - Strings: immutable, byte-indexed UTF-8; `s[i]` is a byte, slicing copies; `+`/`+=` concatenate; `'x'` is a byte char. `str(view[u8])` copies raw bytes. String helpers live in `std/strings`. Opt-in `f"hi {x}"` uses `str(x)` (`{{` escapes `{`; no format specifiers).
 - Containers: construct with `list[T]{ ... }` / `list[T]{}`, `map[K, V]{ k: v }` / `map[K, V]{}`, and compile-time `view[T]{ ... }` / `view[T]{}`. Bare `[...]` and `{...}` value literals are rejected. `view[T]` is also an explicit zero-copy read-only window (`view(xs)`, `xs[a..b]`). Lookup `m[k]` returns `option[V]`, assignment `m[k] = v` inserts/replaces. `none` requires type context.
-- Structs & enums: `type P { ... }` (one `field: Type` per line; construct all fields `P { x: 1, y: 2 }`). `enum E { ... }` (**one variant per line, no commas**; unit, `Tuple(T)`, or `Struct { a: A }`). Exhaustive `match` arms: `E.V(x) => expr` or `=> { stmts }`; unit variants may share an arm `E.A | E.B => expr`. `option[T]` uses `some(v)` / `none`.
+- Structs & enums: `type P { ... }` (one `field: Type` per line; construct all fields `P { x: 1, y: 2 }`). `enum E { ... }` (**one variant per line, no commas**; unit, `Tuple(T)`, or `Struct { a: A }`). Comparable structs/enums support `==` / `!=`. Exhaustive `match` arms: `E.V(x) => expr` or `=> { stmts }`; unit variants may share an arm `E.A | E.B => expr`, and ordinary `match` supports wildcard `_ => ...`. `option[T]` uses `some(v)` / `none`.
 - First-class `fun(A): R` and read-only value-capture closures `fun(x: i64): i64 { ret x + n }`.
 - Explicit Tier-2 generics: `type Box[T] { v: T }`, `fun id[T](x: T): T { ret x }`. **Always pass `[T]` explicitly** (`Box[str]`, `id[i64](1)`). No inference, traits, generic methods, generic enums, or closures inside generic functions.
 - Contracts & `defer`: `pre cond` / `post cond` (`result` = return value) sit between return type and `{`. `defer { expr() }` takes one expression at outer function scope and runs LIFO on `ret`/`err`/`?` (not `panic`/`exit`).

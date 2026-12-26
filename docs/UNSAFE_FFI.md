@@ -61,6 +61,8 @@ b.x = 100
 assert(a.x == 100)
 ```
 
+For C/Win32 scalar `out` parameters (such as `&width` or `&bytes_read`), prefer a single-field scalar struct (`type OutU32 { v: u32 }`) passed via `ptr(out)` over a raw byte list, so Dopant performs exact-width sign/zero extension when reading `out.v`. For synchronous OS callbacks like Win32 `WndProc` that cannot hold managed references directly, store a scalar-only mailbox struct on `GWLP_USERDATA` via `ptr(shared)` / `ref[Shared](...)` and keep rich managed state in `main()`'s message loop (see `experiments/dbrowse/win32/win32.dp`).
+
 
 ### Raw view data
 

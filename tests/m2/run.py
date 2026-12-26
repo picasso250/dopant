@@ -547,6 +547,36 @@ fun main() {
         assert len(errors) == 1 and errors[0]["code"] == "E0101" and "single value" in errors[0]["message"] and "struct variant syntax" in errors[0]["hint"], errors
         print("  PASS multi-field tuple enum variant: single diagnostic with struct variant hint")
 
+        multiline_src = (
+            "fun sum3(\n"
+            "    a: i64,\n"
+            "    b: i64,\n"
+            "    c: i64,\n"
+            "): i64 {\n"
+            "    ret a + b + c\n"
+            "}\n"
+            "fun main() {\n"
+            "    let total = sum3(\n"
+            "        10,\n"
+            "        20,\n"
+            "        12,\n"
+            "    )\n"
+            "    assert(total == 42)\n"
+            "    println(str(total))\n"
+            "}\n"
+        )
+        (work / "multiline_call.dp").write_text(multiline_src, encoding="utf8")
+        res = run_qi(compiler, work, "fmt", "multiline_call.dp")
+        assert res.returncode == 0, res.stdout
+        res = run_qi(compiler, work, "fmt", "--check", "multiline_call.dp")
+        assert res.returncode == 0, res.stdout
+        ml_exe = work / ("multiline_call" if is_linux else "multiline_call.exe")
+        res = run_qi(compiler, work, "build", "-o", str(ml_exe), "multiline_call.dp")
+        assert res.returncode == 0, res.stdout
+        p = subprocess.run([str(ml_exe)], cwd=work, capture_output=True, text=True, timeout=5)
+        assert p.returncode == 0 and p.stdout.strip() == "42", p
+        print("  PASS multiline call args and params: build, fmt, and execution")
+
 
     return 0
 
