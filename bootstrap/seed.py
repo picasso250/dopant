@@ -462,6 +462,7 @@ class Translate:
 def environment(argv):
     return dict(globals(), **{
         "bytes":lambda x:L(x), "str":qstr, "print":qprint,
+        "eprintln":lambda x:sys.stderr.buffer.write(bytes(x)+b"\n"),
         "list_fill":lambda n,v:L([v]*n), "push":lambda a,v:a.append(v),
         "extend":lambda a,b:a.extend(list(b) if a is b else b),
         "view":lambda a:a, "some":lambda a:a,
@@ -469,6 +470,9 @@ def environment(argv):
         "__fs_is_dir":lambda p:int(Path(os.fsdecode(p)).is_dir()),
         "__os_cwd":lambda:S(os.getcwd().encode("utf8")),
         "__os_pid":os.getpid, "__os_run":unsupported,
+        "__os_unix_ms":lambda:int(time.time()*1000),
+        "__os_getenv":lambda k:S(os.environ.get(os.fsdecode(k), "").encode("utf8")),
+        "__gc_collect":lambda:0, "__gc_set_auto":lambda x:1, "__gc_stat":lambda k:0,
         "__os_platform":lambda:S(b"windows" if os.name=="nt" else b"linux"),
         "__os_args":lambda:L(S(x.encode("utf8")) for x in argv),
         "exit":sys.exit, "assert":qassert, "q_assert":qassert,

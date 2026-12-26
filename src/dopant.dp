@@ -454,15 +454,24 @@ fun parse_file_diags(path: str, bag: DiagBag): AstProgram {
         diag_push(bag, d)
         ret ast_program()
     }
+    let t0 = __os_unix_ms()
     let source_bytes = __fs_read_file(path)
     let src = __str_new(source_bytes.data, source_bytes.len)
     diag_register_source(bag, path, src)
+    let t1 = __os_unix_ms()
     let tokens = lex_with_diags(src, path, bag)
+    let t2 = __os_unix_ms()
     if preflight_tokens(tokens, path, bag) != 0 {
         ret ast_program()
     }
     let p = make_parser_diags(tokens, path, bag)
-    ret parse_program(p)
+    let prog = parse_program(p)
+    let t3 = __os_unix_ms()
+    bag.prof_read_ms = bag.prof_read_ms + (t1 - t0)
+    bag.prof_lex_ms = bag.prof_lex_ms + (t2 - t1)
+    bag.prof_parse_ms = bag.prof_parse_ms + (t3 - t2)
+    bag.prof_files = bag.prof_files + 1
+    ret prog
 }
 fun check_duplicate_struct(loader: PkgLoader, s: AstStructDef, bag: DiagBag): i64 {
     if is_float_type(sema_display_name(s.name)) == 1 {
@@ -1712,12 +1721,15 @@ fun asm_check_sources(ast: AstProgram, bag: DiagBag): i64 {
 }
 
 fun compile_ir_to_exe(ir: IrProgram, target: str, subsystem: str, asm_path: str, output_path: str, asm_only: i64, legacy_asm: i64, std_root: str): i64 {
+    let prof = __os_getenv("DOPANT_PROFILE") == "1"
+    let t0 = __os_unix_ms()
     let structured = 1
     if asm_path.len > 0 || legacy_asm == 1 {
         structured = 0
     }
     let e = make_emitter(asm_path, target, structured, std_root)
     emit_program(e, ir)
+    let t1 = __os_unix_ms()
     if asm_only == 1 {
         ret 0
     }
@@ -1725,13 +1737,19 @@ fun compile_ir_to_exe(ir: IrProgram, target: str, subsystem: str, asm_path: str,
     if structured == 0 {
         image = assemble_text(__str_new(e.out_buf.data, e.out_buf.len))
     }
+    let t2 = __os_unix_ms()
     dce_prune(image, e, ir)
+    let t3 = __os_unix_ms()
     if target == "linux" {
         elf_write_exe(output_path, image)
     } else {
         let pe_sub = 3
         if subsystem == "gui" { pe_sub = 2 }
         pe_write_exe(output_path, image, ir.externs, pe_sub)
+    }
+    let t4 = __os_unix_ms()
+    if prof {
+        eprintln("profile backend: emit=" + str(t1 - t0) + "ms encode=" + str(t2 - t1) + "ms dce=" + str(t3 - t2) + "ms write=" + str(t4 - t3) + "ms")
     }
     ret 0
 }
@@ -1954,6 +1972,9 @@ fun doc_run(options: DriverOptions): i64 {
 }
 
 fun main(): void {
+    let t_start = __os_unix_ms()
+    let prof = __os_getenv("DOPANT_PROFILE") == "1"
+    __gc_set_auto(false)
     let options = parse_driver_options()
     if options.mode == "fetch" {
         dp_fetch_run(options)
@@ -1971,14 +1992,19 @@ fun main(): void {
         doc_run(options)
         exit(0)
     }
+    let t_load0 = __os_unix_ms()
     let ast = load_program_packages(options.inputs, options, bag)
+    let t_load1 = __os_unix_ms()
     let require_main = 0
     if options.mode == "build" || options.mode == "run" {
         require_main = 1
     }
     let emit_ir = options.mode != "check" && options.mode != "lint"
     let ir = sema_check_program(ast, bag, require_main, emit_ir, options.mode == "test", options.filter)
+    let t_sema1 = __os_unix_ms()
     if diag_has_errors(bag) == 0 { asm_check_sources(ast, bag) }
+    let t_asmchk1 = __os_unix_ms()
+    __gc_collect()
     if diag_has_errors(bag) == 1 {
         print_diags_and_exit(bag, options.error_format)
     }
@@ -2072,7 +2098,13 @@ fun main(): void {
         if rc < 0 { die_driver("failed to execute program: " + runner) }
         exit(rc)
     }
+    let t_back0 = __os_unix_ms()
     compile_ir_to_exe(ir, options.target, options.subsystem, options.asm_path, options.output_path, options.asm_only, options.legacy_asm, options.std_root)
+    let t_end = __os_unix_ms()
+    if prof {
+        eprintln("profile summary: load=" + str(t_load1 - t_load0) + "ms (files=" + str(bag.prof_files) + " read=" + str(bag.prof_read_ms) + "ms lex=" + str(bag.prof_lex_ms) + "ms parse=" + str(bag.prof_parse_ms) + "ms) sema=" + str(t_sema1 - t_load1) + "ms asm_check=" + str(t_asmchk1 - t_sema1) + "ms float_rt=" + str(t_back0 - t_asmchk1) + "ms backend=" + str(t_end - t_back0) + "ms total=" + str(t_end - t_start) + "ms")
+        eprintln("profile gc: collections=" + str(__gc_stat(2)) + " live_bytes=" + str(__gc_stat(0)) + " threshold=" + str(__gc_stat(1)) + " auto=" + str(__gc_stat(3)))
+    }
     if options.asm_only == 1 {
         print(options.asm_path)
     } else {

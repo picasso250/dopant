@@ -29,7 +29,13 @@ _arr_reserve_alloc:
     mov rcx, rax
     imul rcx, [rbp-24]      ; new_cap * elem_size
     jo _arr_reserve_fail
+    cmp qword [rbp-24], 8
+    jl _arr_reserve_alloc_noscan
     call _rt_alloc
+    jmp _arr_reserve_alloc_done
+_arr_reserve_alloc_noscan:
+    call _rt_alloc_noscan
+_arr_reserve_alloc_done:
 
     mov rcx, [rbp-8]
     mov r8, [rcx]           ; old data
@@ -137,7 +143,13 @@ _arr_fill_cap_ok:
     mov rcx, [rbp-40]       ; cap
     mov [rax+16], rcx       ; cap = max(count, 1)
     mov rcx, [rbp-48]       ; byte_size
+    cmp qword [rbp-24], 8
+    jl _arr_fill_alloc_noscan
     call _rt_alloc
+    jmp _arr_fill_alloc_done
+_arr_fill_alloc_noscan:
+    call _rt_alloc_noscan
+_arr_fill_alloc_done:
     mov rcx, [rbp-32]       ; arr header
     mov [rcx], rax          ; data = buf
 

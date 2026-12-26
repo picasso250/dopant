@@ -364,10 +364,10 @@ _read_file_path_ok:
     xor edx, edx
     mov eax, 8              ; sys_lseek
     syscall
-    ; buf = _rt_alloc(size + 1)
+    ; buf = _rt_alloc_noscan(size + 1)
     mov rcx, [rbp-24]
     inc rcx
-    call _rt_alloc
+    call _rt_alloc_noscan
     mov [rbp-32], rax       ; buf
     mov qword [rbp-40], 0   ; total read
 _read_file_loop:

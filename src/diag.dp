@@ -33,9 +33,13 @@ type DiagBag {
     items: Diagnostic[]
     sources: DiagSource[]
     error_count: i64
+    prof_read_ms: i64
+    prof_lex_ms: i64
+    prof_parse_ms: i64
+    prof_files: i64
 }
 fun diag_bag(): DiagBag {
-    ret DiagBag { items: list[Diagnostic] {}, sources: list[DiagSource] {}, error_count: 0 }
+    ret DiagBag { items: list[Diagnostic] {}, sources: list[DiagSource] {}, error_count: 0, prof_read_ms: 0, prof_lex_ms: 0, prof_parse_ms: 0, prof_files: 0 }
 }
 fun diag_register_source(bag: DiagBag, path: str, text: str): i64 {
     let i = 0

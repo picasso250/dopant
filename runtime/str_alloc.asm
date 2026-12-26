@@ -20,7 +20,7 @@ _str_alloc:
     ; Allocate data (len + 1 for null terminator)
     mov rcx, [rbp-16]     ; len
     inc rcx               ; +1 for null
-    call _rt_alloc
+    call _rt_alloc_noscan
                           ; rax = data ptr
     ; Store data ptr and len in header
     mov rcx, [rbp-24]     ; rcx = header

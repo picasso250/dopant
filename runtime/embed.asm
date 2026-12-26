@@ -17,7 +17,7 @@ _embed_bytes:
     jnz _embed_bytes_have_size
     mov rcx, 1
 _embed_bytes_have_size:
-    call _rt_alloc
+    call _rt_alloc_noscan
     mov [rbp-32], rax
 
     mov rcx, [rbp-24]

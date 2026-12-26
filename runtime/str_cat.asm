@@ -23,7 +23,7 @@ _str_cat:
 
     mov rcx, [rbp-24]
     inc rcx
-    call _rt_alloc
+    call _rt_alloc_noscan
     mov [rbp-40], rax
 
     mov rcx, [rbp-32]

@@ -47,7 +47,7 @@ _itoa:
     mov [rbp-40], rcx     ; save total len
     ; Allocate data (total len + 1)
     inc rcx               ; +1 for null
-    call _rt_alloc
+    call _rt_alloc_noscan
     mov rdx, [rbp-40]     ; rdx = total len
     mov rcx, [rbp-8]
     mov [rcx], rax        ; header.data = data

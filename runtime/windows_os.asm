@@ -478,10 +478,10 @@ _read_file_path_ok:
     xor edx, edx
     call GetFileSize
     mov [rbp-24], rax      ; size
-    ; buf = _rt_alloc(size + 1)
+    ; buf = _rt_alloc_noscan(size + 1)
     mov rcx, rax
     inc rcx
-    call _rt_alloc
+    call _rt_alloc_noscan
     mov [rbp-32], rax      ; buf
     ; ReadFile(handle, buf, size, &read, NULL)
     mov rcx, [rbp-16]

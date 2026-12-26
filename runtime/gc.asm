@@ -227,11 +227,12 @@ _gc_small_acquire_maps:
     pop rbp
     ret
 
-; Allocate a zeroed small slot (8..256B). rcx=requested size.
+; Allocate a zeroed small slot (8..256B). rcx=requested size, rdx=noscan (0 or 1).
 _gc_small_alloc:
     push rbp
     mov rbp, rsp
     sub rsp, 80
+    mov [rbp-56], rdx               ; noscan flag
     call _gc_size_to_class
     mov [rbp-8], rax                ; class id (1..8)
     dec rax
@@ -315,7 +316,12 @@ _gc_small_alloc_record:
     mov r8, [_gc_small_page_alloc_maps]
     mov r8, [r8+rax*8]
     mov r9, [rbp-24]
-    mov byte [r8+r9], 1
+    mov dl, 1
+    cmp qword [rbp-56], 0
+    je _gc_small_alloc_flag_ready
+    mov dl, 2
+_gc_small_alloc_flag_ready:
+    mov byte [r8+r9], dl
     ; Zero the slot (slot size is multiple of 8 bytes)
     xor edx, edx
     mov rcx, [rbp-40]
@@ -539,6 +545,9 @@ _gc_mark_large_candidate:
     test ecx, ecx
     jnz _gc_mark_large_done
     mov byte [r8+rax], 1
+    mov r9, [_gc_sizes]
+    cmp qword [r9+rax*8], 0
+    jl _gc_mark_large_done
     mov r9, [_gc_work]
     mov r10, [_gc_work_count]
     add rax, rax
@@ -593,12 +602,15 @@ _gc_mark_small_candidate:
     movzx ecx, byte [r8+rax]
     test ecx, ecx
     jz _gc_mark_small_owned
+    mov [rbp-24], rcx               ; alloc flag (1=scan, 2=noscan)
     mov r8, [_gc_small_page_mark_maps]
     mov r8, [r8+r9*8]
     movzx ecx, byte [r8+rax]
     test ecx, ecx
     jnz _gc_mark_small_owned
     mov byte [r8+rax], 1
+    cmp qword [rbp-24], 2
+    je _gc_mark_small_owned
     mov r10, r9
     imul r10, 8192
     add r10, rax
@@ -749,6 +761,10 @@ _gc_sweep_large_loop:
     mov [r8+rdx*8], r11
     inc qword [rbp-16]
     mov rax, r11
+    test rax, rax
+    jns _gc_sweep_large_pos
+    neg rax
+_gc_sweep_large_pos:
     cmp rax, 8
     jge _gc_sweep_large_charge
     mov rax, 8
@@ -948,12 +964,22 @@ _gc_collect:
     ret
 
 ; Managed zeroed allocation. rcx=requested byte count, returns rax=pointer.
+; _rt_alloc_noscan marks pointer-free payloads (bytes, strings, scalar <8B arrays)
+; so mark skips scanning their contents.
 ; Spills all active registers onto stack before any potential GC cycle and
 ; preserves callee-saved rbx/rsi/rdi.
+_rt_alloc_noscan:
+    push rbp
+    mov rbp, rsp
+    sub rsp, 128
+    mov qword [rbp-112], 1
+    jmp _rt_alloc_save
 _rt_alloc:
     push rbp
     mov rbp, rsp
     sub rsp, 128
+    mov qword [rbp-112], 0
+_rt_alloc_save:
     mov [rbp-8], rcx
     mov [rbp-16], rax
     mov [rbp-24], rdx
@@ -987,6 +1013,7 @@ _rt_alloc_after_gc:
     cmp rax, 256
     jg _rt_alloc_large
     mov rcx, rax
+    mov rdx, [rbp-112]
     call _gc_small_alloc
     jmp _rt_alloc_return
 _rt_alloc_large:
@@ -1018,6 +1045,10 @@ _rt_alloc_bounds_done:
     mov [r9+r8*8], rax
     mov r9, [_gc_sizes]
     mov r10, [rbp-8]
+    cmp qword [rbp-112], 0
+    je _rt_alloc_store_size
+    neg r10
+_rt_alloc_store_size:
     mov [r9+r8*8], r10
     inc r8
     mov [_gc_object_count], r8
