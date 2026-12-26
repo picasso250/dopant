@@ -1,0 +1,42 @@
+import "std/strings"
+
+test "decode named and numeric entities" {
+    assert(decode_entities("a &amp; b &lt;c&gt; &quot;q&quot;") == "a & b <c> \"q\"")
+    assert(decode_entities("&#65;&#x42;&#x4E2D;") == "AB中")
+    assert(decode_entities("dangling &foo stays") == "dangling &foo stays")
+    assert(decode_entities("a&nbsp;b") == "a b")
+}
+
+test "parse basic document with title and links" {
+    let doc = parse("<!DOCTYPE html><html><head><title>  Hello &amp; World  </title><style>body{color:red;}</style></head><body><h1>Main</h1><p>Visit <a href=\"https://example.com/a?x=1&amp;y=2\">Example</a>!<br>Line 2</p><script>if (a < b) {}</script></body></html>")
+    assert(find_title(doc) == "Hello & World")
+    let txt = text_content(doc)
+    assert(strings.contains(txt, "Main"))
+    assert(strings.contains(txt, "Visit Example!"))
+    assert(!strings.contains(txt, "color:red"))
+    assert(!strings.contains(txt, "if (a < b)"))
+}
+
+test "tolerant auto-closing and stray tags" {
+    let doc = parse("<p>First<p>Second<ul><li>One<li>Two</ul></span>")
+    assert(doc.children.len == 3)
+    assert(doc.children[0].tag == "p")
+    assert(text_content(doc.children[0]) == "First")
+    assert(doc.children[1].tag == "p")
+    assert(text_content(doc.children[1]) == "Second")
+    assert(doc.children[2].tag == "ul")
+    assert(doc.children[2].children.len == 2)
+    assert(text_content(doc.children[2].children[0]) == "One")
+    assert(text_content(doc.children[2].children[1]) == "Two")
+}
+
+test "attributes unquoted single double and boolean" {
+    let doc = parse("<a HREF='foo.html' class=nav target=\"_blank\" download>Link</a>")
+    assert(doc.children.len == 1)
+    let a = doc.children[0]
+    assert(a.tag == "a")
+    assert(attr(a, "href") == "foo.html")
+    assert(attr(a, "class") == "nav")
+    assert(attr(a, "target") == "_blank")
+    assert(a.attrs.has("download"))
+}

@@ -1,0 +1,51 @@
+import "../html"
+
+fun fixed_measure(text: str, style: i64): i64 {
+    let cw = 8
+    if style == STYLE_H1 { cw = 14 }
+    if style == STYLE_H2 { cw = 12 }
+    ret text.len * cw
+}
+
+test "layout wraps text and records clickable links" {
+    let doc_node = html.parse("<html><head><title>Demo</title></head><body><h1>Hello</h1><p>Click <a href=\"/next\">here</a> to continue reading a moderately long paragraph that wraps cleanly across lines.</p></body></html>")
+    let doc = build_layout(doc_node, 320, fixed_measure)
+    assert(doc.title == "Demo")
+    assert(doc.items.len > 6)
+    assert(doc.links.len == 1)
+    let lnk = doc.links[0]
+    assert(lnk.href == "/next")
+    assert(hit_test_link(doc, lnk.x + 2, lnk.y + 2) == "/next")
+    assert(hit_test_link(doc, 0, 0) == "")
+    assert(doc.total_height > 80)
+}
+
+test "layout handles pre code blocks and lists" {
+    let doc_node = html.parse("<pre>line 1\n  line 2</pre><ol><li>First</li><li>Second</li></ol>")
+    let doc = build_layout(doc_node, 640, fixed_measure)
+    let has_rect = false
+    let has_num = false
+    for it in doc.items {
+        match it.kind {
+            DrawKind.Rect => {
+                if it.h > 0 { has_rect = true }
+            }
+            DrawKind.Text => {
+                if it.text == "2. " { has_num = true }
+            }
+            DrawKind.Rule => {}
+        }
+    }
+    assert(has_rect)
+    assert(has_num)
+}
+
+test "layout wraps cjk characters cleanly" {
+    let doc_node = html.parse("<p>这是一个用Dopant编写的极简原生浏览器排版测试句子应该能够自动换行而不会溢出右边界</p>")
+    let doc = build_layout(doc_node, 260, fixed_measure)
+    let max_y = 0
+    for it in doc.items {
+        if it.y > max_y { max_y = it.y }
+    }
+    assert(max_y > 60)
+}

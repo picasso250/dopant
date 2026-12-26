@@ -1,0 +1,439 @@
+# Tolerant HTML5-subset tokenizer, entity decoder, and DOM tree builder.
+
+import "std/strings"
+import "std/encoding/utf8"
+
+pub enum NodeKind {
+    Document
+    Element
+    Text
+}
+
+pub type Node {
+    kind: NodeKind
+    tag: str
+    attrs: map[str, str]
+    text: str
+    children: list[Node]
+}
+
+fun make_doc(): Node {
+    ret Node { kind: NodeKind.Document, tag: "", attrs: map[str, str] {}, text: "", children: list[Node] {} }
+}
+
+fun make_elem(tag: str, attrs: map[str, str]): Node {
+    ret Node { kind: NodeKind.Element, tag: tag, attrs: attrs, text: "", children: list[Node] {} }
+}
+
+fun make_text(text: str): Node {
+    ret Node { kind: NodeKind.Text, tag: "", attrs: map[str, str] {}, text: text, children: list[Node] {} }
+}
+
+pub fun attr(node: Node, name: str): str {
+    ret node.attrs[name] ?? ""
+}
+
+fun is_ascii_space(b: u8): bool {
+    ret b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == u8(12)
+}
+
+fun is_tag_name_char(b: u8): bool {
+    let v = i64(b)
+    if v >= 65 && v <= 90 { ret true }
+    if v >= 97 && v <= 122 { ret true }
+    if v >= 48 && v <= 57 { ret true }
+    ret b == '-' || b == '_' || b == ':'
+}
+
+fun hex_digit(b: u8): i64 {
+    let v = i64(b)
+    if v >= 48 && v <= 57 { ret v - 48 }
+    if v >= 65 && v <= 70 { ret v - 65 + 10 }
+    if v >= 97 && v <= 102 { ret v - 97 + 10 }
+    ret -1
+}
+
+fun dec_digit(b: u8): i64 {
+    let v = i64(b)
+    if v >= 48 && v <= 57 { ret v - 48 }
+    ret -1
+}
+
+fun append_codepoint(out: list[u8], cp: i64): bool {
+    if cp <= 0 || cp > 0x10FFFF { ret false }
+    if cp >= 0xD800 && cp <= 0xDFFF { ret false }
+    match utf8.append(out, cp) {
+        ok(_) => ret true
+        err(_) => ret false
+    }
+}
+
+fun named_entity(name: str): option[str] {
+    if name == "amp" || name == "AMP" { ret some("&") }
+    if name == "lt" || name == "LT" { ret some("<") }
+    if name == "gt" || name == "GT" { ret some(">") }
+    if name == "quot" || name == "QUOT" { ret some("\"") }
+    if name == "apos" { ret some("'") }
+    if name == "nbsp" { ret some(" ") }
+    if name == "mdash" { ret some("--") }
+    if name == "ndash" { ret some("-") }
+    if name == "hellip" { ret some("...") }
+    if name == "copy" { ret some("(c)") }
+    if name == "middot" { ret some("·") }
+    if name == "bull" { ret some("•") }
+    if name == "laquo" { ret some("«") }
+    if name == "raquo" { ret some("»") }
+    if name == "rarr" { ret some("->") }
+    if name == "larr" { ret some("<-") }
+    if name == "times" { ret some("×") }
+    if name == "lsquo" || name == "rsquo" { ret some("'") }
+    if name == "ldquo" || name == "rdquo" { ret some("\"") }
+    ret none
+}
+
+pub fun decode_entities(s: str): str {
+    if !strings.contains(s, "&") { ret s }
+    let out: list[u8] = list[u8] {}
+    let i = 0
+    for i < s.len {
+        if s[i] != '&' {
+            push(out, s[i])
+            i += 1
+            continue
+        }
+        # Find ';' within reasonable entity window (up to 16 bytes)
+        let semi = -1
+        let limit = i + 16
+        if limit > s.len { limit = s.len }
+        let j = i + 1
+        for j < limit {
+            if s[j] == ';' {
+                semi = j
+                break
+            }
+            if s[j] == '&' || is_ascii_space(s[j]) { break }
+            j += 1
+        }
+        if semi <= i + 1 {
+            push(out, s[i])
+            i += 1
+            continue
+        }
+        let body = s[i + 1..semi]
+        let decoded = false
+        if body[0] == '#' && body.len >= 2 {
+            let cp = 0
+            let valid = true
+            if body[1] == 'x' || body[1] == 'X' {
+                if body.len < 3 { valid = false }
+                let k = 2
+                for k < body.len {
+                    let d = hex_digit(body[k])
+                    if d < 0 {
+                        valid = false
+                        break
+                    }
+                    cp = cp * 16 + d
+                    if cp > 0x10FFFF {
+                        valid = false
+                        break
+                    }
+                    k += 1
+                }
+            } else {
+                let k = 1
+                for k < body.len {
+                    let d = dec_digit(body[k])
+                    if d < 0 {
+                        valid = false
+                        break
+                    }
+                    cp = cp * 10 + d
+                    if cp > 0x10FFFF {
+                        valid = false
+                        break
+                    }
+                    k += 1
+                }
+            }
+            if valid {
+                if cp == 160 {
+                    push(out, ' ')
+                    decoded = true
+                } else {
+                    decoded = append_codepoint(out, cp)
+                }
+            }
+        } else {
+            match named_entity(body) {
+                some(rep) => {
+                    extend(out, rep)
+                    decoded = true
+                }
+                none => {}
+            }
+        }
+        if decoded {
+            i = semi + 1
+        } else {
+            push(out, s[i])
+            i += 1
+        }
+    }
+    ret str(view(out))
+}
+
+fun is_void_tag(tag: str): bool {
+    ret tag == "area" || tag == "base" || tag == "br" || tag == "col" || tag == "embed" || tag == "hr" || tag == "img" || tag == "input" || tag == "link" || tag == "meta" || tag == "param" || tag == "source" || tag == "track" || tag == "wbr"
+}
+
+fun is_raw_text_tag(tag: str): bool {
+    ret tag == "script" || tag == "style" || tag == "noscript" || tag == "template"
+}
+
+fun closes_p(tag: str): bool {
+    ret tag == "p" || tag == "div" || tag == "h1" || tag == "h2" || tag == "h3" || tag == "h4" || tag == "h5" || tag == "h6" || tag == "ul" || tag == "ol" || tag == "li" || tag == "table" || tag == "hr" || tag == "pre" || tag == "blockquote" || tag == "section" || tag == "article" || tag == "header" || tag == "footer" || tag == "nav" || tag == "main" || tag == "form" || tag == "dl" || tag == "dt" || tag == "dd"
+}
+
+fun find_ci_close_tag(src: str, start: i64, tag: str): i64 {
+    let needle = "</" + tag
+    let i = start
+    for i + needle.len <= src.len {
+        if src[i] == '<' && src[i + 1] == '/' {
+            let match_ok = true
+            let k = 0
+            for k < tag.len {
+                let b = src[i + 2 + k]
+                if b >= 'A' && b <= 'Z' { b = u8(i64(b) + 32) }
+                if b != tag[k] {
+                    match_ok = false
+                    break
+                }
+                k += 1
+            }
+            if match_ok {
+                let after = i + 2 + tag.len
+                if after < src.len && (src[after] == '>' || is_ascii_space(src[after]) || src[after] == '/') {
+                    ret i
+                }
+            }
+        }
+        i += 1
+    }
+    ret -1
+}
+
+fun find_substr(src: str, start: i64, sub: str): i64 {
+    ret strings.find_from(src, sub, start) ?? -1
+}
+
+type TagParse {
+    next_pos: i64
+    tag: str
+    attrs: map[str, str]
+    self_closing: bool
+}
+
+fun parse_open_tag(src: str, start: i64): TagParse {
+    let i = start + 1
+    let name_start = i
+    for i < src.len && is_tag_name_char(src[i]) { i += 1 }
+    let tag = strings.lower_ascii(src[name_start..i])
+    let attrs: map[str, str] = map[str, str] {}
+    let self_closing = false
+
+    for i < src.len {
+        for i < src.len && is_ascii_space(src[i]) { i += 1 }
+        if i >= src.len { break }
+        if src[i] == '>' {
+            i += 1
+            break
+        }
+        if src[i] == '/' {
+            self_closing = true
+            i += 1
+            if i < src.len && src[i] == '>' {
+                i += 1
+                break
+            }
+            continue
+        }
+        let a_start = i
+        for i < src.len && !is_ascii_space(src[i]) && src[i] != '=' && src[i] != '>' && src[i] != '/' {
+            i += 1
+        }
+        let aname = strings.lower_ascii(src[a_start..i])
+        for i < src.len && is_ascii_space(src[i]) { i += 1 }
+        let aval = ""
+        if i < src.len && src[i] == '=' {
+            i += 1
+            for i < src.len && is_ascii_space(src[i]) { i += 1 }
+            if i < src.len && (src[i] == '"' || src[i] == '\'') {
+                let q = src[i]
+                i += 1
+                let v_start = i
+                for i < src.len && src[i] != q { i += 1 }
+                aval = decode_entities(src[v_start..i])
+                if i < src.len { i += 1 }
+            } else {
+                let v_start = i
+                for i < src.len && !is_ascii_space(src[i]) && src[i] != '>' { i += 1 }
+                aval = decode_entities(src[v_start..i])
+            }
+        }
+        if aname.len > 0 {
+            attrs[aname] = aval
+        }
+    }
+    ret TagParse { next_pos: i, tag: tag, attrs: attrs, self_closing: self_closing }
+}
+
+fun top_tag(stack: list[Node]): str {
+    if stack.len == 0 { ret "" }
+    ret stack[stack.len - 1].tag
+}
+
+fun auto_close_before(stack: list[Node], tag: str): void {
+    let top = top_tag(stack)
+    if top == "p" && closes_p(tag) {
+        pop(stack)
+        ret
+    }
+    if top == "li" && tag == "li" {
+        pop(stack)
+        ret
+    }
+    if (top == "dt" || top == "dd") && (tag == "dt" || tag == "dd") {
+        pop(stack)
+        ret
+    }
+    if (top == "td" || top == "th") && (tag == "td" || tag == "th" || tag == "tr") {
+        pop(stack)
+        ret
+    }
+    if top == "tr" && tag == "tr" {
+        pop(stack)
+        ret
+    }
+}
+
+pub fun parse(src: str): Node {
+    let root = make_doc()
+    let stack: list[Node] = list[Node] { root }
+    let i = 0
+    for i < src.len {
+        if src[i] != '<' {
+            let t_start = i
+            for i < src.len && src[i] != '<' { i += 1 }
+            let raw = src[t_start..i]
+            let decoded = decode_entities(raw)
+            if decoded.len > 0 {
+                let parent = stack[stack.len - 1]
+                push(parent.children, make_text(decoded))
+            }
+            continue
+        }
+
+        # Comment: <!-- ... -->
+        if i + 4 <= src.len && src[i..i + 4] == "<!--" {
+            let end = find_substr(src, i + 4, "-->")
+            if end < 0 { break }
+            i = end + 3
+            continue
+        }
+
+        # Declaration or processing instruction: <! ... > or <? ... >
+        if i + 1 < src.len && (src[i + 1] == '!' || src[i + 1] == '?') {
+            let gt = find_substr(src, i + 2, ">")
+            if gt < 0 { break }
+            i = gt + 1
+            continue
+        }
+
+        # Closing tag: </name>
+        if i + 1 < src.len && src[i + 1] == '/' {
+            let j = i + 2
+            for j < src.len && is_ascii_space(src[j]) { j += 1 }
+            let n_start = j
+            for j < src.len && is_tag_name_char(src[j]) { j += 1 }
+            let cname = strings.lower_ascii(src[n_start..j])
+            let gt = find_substr(src, j, ">")
+            if gt < 0 { i = src.len } else { i = gt + 1 }
+
+            # Unwind stack to matching open tag (keep root at index 0)
+            let match_idx = -1
+            let k = stack.len - 1
+            for k >= 1 {
+                if stack[k].tag == cname {
+                    match_idx = k
+                    break
+                }
+                k -= 1
+            }
+            if match_idx >= 1 {
+                truncate(stack, match_idx)
+            }
+            continue
+        }
+
+        # Stray '<' not followed by a tag name character -> literal text
+        if i + 1 >= src.len || !is_tag_name_char(src[i + 1]) {
+            let parent = stack[stack.len - 1]
+            push(parent.children, make_text("<"))
+            i += 1
+            continue
+        }
+
+        let parsed = parse_open_tag(src, i)
+        i = parsed.next_pos
+        if parsed.tag.len == 0 { continue }
+
+        # Skip raw text elements like <script> and <style>
+        if is_raw_text_tag(parsed.tag) && !parsed.self_closing {
+            let close_pos = find_ci_close_tag(src, i, parsed.tag)
+            if close_pos < 0 { break }
+            let gt = find_substr(src, close_pos + 2, ">")
+            if gt < 0 { break }
+            i = gt + 1
+            continue
+        }
+
+        auto_close_before(stack, parsed.tag)
+        let elem = make_elem(parsed.tag, parsed.attrs)
+        let parent = stack[stack.len - 1]
+        push(parent.children, elem)
+        if !parsed.self_closing && !is_void_tag(parsed.tag) {
+            push(stack, elem)
+        }
+    }
+    ret root
+}
+
+pub fun text_content(node: Node): str {
+    match node.kind {
+        NodeKind.Text => ret node.text
+        NodeKind.Document | NodeKind.Element => {
+            let out: list[u8] = list[u8] {}
+            for child in node.children {
+                extend(out, text_content(child))
+            }
+            ret str(view(out))
+        }
+    }
+}
+
+pub fun find_title(root: Node): str {
+    match root.kind {
+        NodeKind.Element => {
+            if root.tag == "title" {
+                ret strings.trim(text_content(root))
+            }
+        }
+        NodeKind.Document | NodeKind.Text => {}
+    }
+    for child in root.children {
+        let t = find_title(child)
+        if t.len > 0 { ret t }
+    }
+    ret ""
+}

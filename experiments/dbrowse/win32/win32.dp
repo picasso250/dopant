@@ -1,0 +1,557 @@
+# Win32 + GDI UTF-16LE wrapper for dbrowse.
+# Uses a scalar-only UiShared mailbox (via GWLP_USERDATA + ref[UiShared]) so wnd_proc
+# never touches Dopant GC-managed references while providing zero-flicker double buffering.
+
+import "std/ffi"
+import "std/encoding/utf16"
+import "../layout"
+
+extern "user32.dll" fun SetProcessDPIAware(): i64
+extern "user32.dll" fun RegisterClassW(wc: i64): i64
+extern "user32.dll" fun CreateWindowExW(exstyle: i64, class_name: i64, title: i64, style: i64, x: i64, y: i64, w: i64, h: i64, parent: i64, menu: i64, inst: i64, param: i64): i64
+extern "user32.dll" fun ShowWindow(hwnd: i64, cmd: i64): i64
+extern "user32.dll" fun UpdateWindow(hwnd: i64): i64
+extern "user32.dll" fun DestroyWindow(hwnd: i64): i64
+extern "user32.dll" fun DefWindowProcW(hwnd: i64, msg: i64, wparam: i64, lparam: i64): i64
+extern "user32.dll" fun GetMessageW(msg: i64, hwnd: i64, first: i64, last: i64): i64
+extern "user32.dll" fun TranslateMessage(msg: i64): i64
+extern "user32.dll" fun DispatchMessageW(msg: i64): i64
+extern "user32.dll" fun PostMessageW(hwnd: i64, msg: i64, wparam: i64, lparam: i64): i64
+extern "user32.dll" fun PostQuitMessage(code: i64): void
+extern "user32.dll" fun LoadCursorW(inst: i64, name: i64): i64
+extern "user32.dll" fun SetCursor(hcursor: i64): i64
+extern "user32.dll" fun SetWindowTextW(hwnd: i64, text: i64): i64
+extern "user32.dll" fun GetWindowTextLengthW(hwnd: i64): i64
+extern "user32.dll" fun GetWindowTextW(hwnd: i64, buf: i64, max_count: i64): i64
+extern "user32.dll" fun SendMessageW(hwnd: i64, msg: i64, wparam: i64, lparam: i64): i64
+extern "user32.dll" fun MoveWindow(hwnd: i64, x: i64, y: i64, w: i64, h: i64, repaint: i64): i64
+extern "user32.dll" fun GetClientRect(hwnd: i64, rect: i64): i64
+extern "user32.dll" fun InvalidateRect(hwnd: i64, rect: i64, erase: i64): i64
+extern "user32.dll" fun SetFocus(hwnd: i64): i64
+extern "user32.dll" fun GetFocus(): i64
+extern "user32.dll" fun GetKeyState(vkey: i64): i32
+extern "user32.dll" fun BeginPaint(hwnd: i64, ps: i64): i64
+extern "user32.dll" fun EndPaint(hwnd: i64, ps: i64): i64
+extern "user32.dll" fun GetDC(hwnd: i64): i64
+extern "user32.dll" fun ReleaseDC(hwnd: i64, dc: i64): i64
+extern "user32.dll" fun FillRect(dc: i64, rect: i64, brush: i64): i64
+extern "user32.dll" fun SetWindowLongPtrW(hwnd: i64, idx: i32, val: i64): i64
+extern "user32.dll" fun GetWindowLongPtrW(hwnd: i64, idx: i32): i64
+
+extern "gdi32.dll" fun CreateCompatibleDC(dc: i64): i64
+extern "gdi32.dll" fun CreateCompatibleBitmap(dc: i64, w: i64, h: i64): i64
+extern "gdi32.dll" fun DeleteDC(dc: i64): i64
+extern "gdi32.dll" fun BitBlt(dst: i64, dx: i64, dy: i64, w: i64, h: i64, src: i64, sx: i64, sy: i64, rop: i64): i64
+extern "gdi32.dll" fun CreateSolidBrush(color: i64): i64
+extern "gdi32.dll" fun CreateFontW(height: i64, width: i64, esc: i64, orient: i64, weight: i64, italic: i64, underline: i64, strike: i64, charset: i64, out_prec: i64, clip_prec: i64, quality: i64, pitch: i64, face: i64): i64
+extern "gdi32.dll" fun SelectObject(dc: i64, obj: i64): i64
+extern "gdi32.dll" fun DeleteObject(obj: i64): i64
+extern "gdi32.dll" fun SetBkMode(dc: i64, mode: i64): i64
+extern "gdi32.dll" fun SetTextColor(dc: i64, color: i64): i64
+extern "gdi32.dll" fun TextOutW(dc: i64, x: i64, y: i64, text: i64, len_chars: i64): i64
+extern "gdi32.dll" fun GetTextExtentPoint32W(dc: i64, text: i64, len_chars: i64, size: i64): i64
+
+extern "kernel32.dll" fun GetModuleHandleW(name: i64): i64
+extern "kernel32.dll" fun GetLastError(): i64
+
+pub let CHROME_H = 44
+pub let STATUS_H = 24
+
+pub let ID_BTN_BACK = 101
+pub let ID_EDIT_URL = 102
+pub let ID_BTN_GO = 103
+pub let ID_BTN_HOME = 104
+
+pub let WM_DESTROY = 2
+pub let WM_SIZE = 5
+pub let WM_PAINT = 15
+pub let WM_CLOSE = 16
+pub let WM_ERASEBKGND = 20
+pub let WM_SETCURSOR = 32
+pub let WM_SETFONT = 48
+pub let WM_KEYDOWN = 256
+pub let WM_COMMAND = 273
+pub let WM_MOUSEMOVE = 512
+pub let WM_LBUTTONDOWN = 513
+pub let WM_MOUSEWHEEL = 522
+pub let WM_APP_WAKE = 0x8001
+pub let EM_SETSEL = 177
+
+let GWLP_USERDATA = -21
+let SRCCOPY = 0x00CC0020
+let IDC_ARROW = 32512
+let IDC_HAND = 32649
+
+pub type Rect {
+    left: i32
+    top: i32
+    right: i32
+    bottom: i32
+}
+
+pub type Size {
+    cx: i32
+    cy: i32
+}
+
+pub type WinMsg {
+    hwnd: i64
+    message: u32
+    pad0: u32
+    wparam: i64
+    lparam: i64
+    time: u32
+    pt_x: i32
+    pt_y: i32
+    pad1: u32
+}
+
+# Scalar-only struct shared with wnd_proc via GWLP_USERDATA.
+pub type UiShared {
+    mem_dc: i64
+    bmp_w: i64
+    bmp_h: i64
+    client_w: i64
+    client_h: i64
+    chrome_brush: i64
+    border_brush: i64
+    btn_back: i64
+    edit_url: i64
+    btn_go: i64
+    btn_home: i64
+    cursor_arrow: i64
+    cursor_hand: i64
+    hovering_link: i64
+    resized: i64
+    pending_cmd: i64
+}
+
+pub type Window {
+    hwnd: i64
+    shared: UiShared
+    bmp: i64
+    old_bmp: i64
+    fonts: list[i64]
+    ui_font: i64
+    bg_brush: i64
+    status_bg_brush: i64
+    status_border_brush: i64
+    scroll_thumb_brush: i64
+}
+
+fun layout_chrome_controls(s: UiShared, w: i64): void {
+    let pad = 8
+    let btn_y = 8
+    let btn_h = 28
+    let back_w = 42
+    let go_w = 50
+    let home_w = 58
+    let edit_x = pad + back_w + 6
+    let edit_w = w - edit_x - go_w - home_w - pad - 12
+    if edit_w < 80 { edit_w = 80 }
+    let go_x = edit_x + edit_w + 6
+    let home_x = go_x + go_w + 6
+    if s.btn_back != 0 { MoveWindow(s.btn_back, pad, btn_y, back_w, btn_h, 1) }
+    if s.edit_url != 0 { MoveWindow(s.edit_url, edit_x, btn_y, edit_w, btn_h, 1) }
+    if s.btn_go != 0 { MoveWindow(s.btn_go, go_x, btn_y, go_w, btn_h, 1) }
+    if s.btn_home != 0 { MoveWindow(s.btn_home, home_x, btn_y, home_w, btn_h, 1) }
+}
+
+fun wnd_proc(hwnd: i64, message: i64, wparam: i64, lparam: i64): i64 {
+    let sp = GetWindowLongPtrW(hwnd, i32(GWLP_USERDATA))
+
+    if message == WM_ERASEBKGND {
+        ret 1
+    }
+
+    if message == WM_SETCURSOR && sp != 0 {
+        let hit = lparam & 0xFFFF
+        if hit == 1 {  # HTCLIENT
+            let s = ref[UiShared](sp)
+            if s.hovering_link != 0 {
+                SetCursor(s.cursor_hand)
+                ret 1
+            }
+        }
+    }
+
+    if message == WM_SIZE && sp != 0 {
+        let s = ref[UiShared](sp)
+        let nw = lparam & 0xFFFF
+        let nh = (lparam >> 16) & 0xFFFF
+        if nw > 0 && nh > 0 {
+            s.client_w = nw
+            s.client_h = nh
+            s.resized = 1
+            layout_chrome_controls(s, nw)
+            PostMessageW(hwnd, WM_APP_WAKE, 0, 0)
+        }
+        ret 0
+    }
+
+    if message == WM_COMMAND && sp != 0 {
+        let ctrl_id = wparam & 0xFFFF
+        let notify = (wparam >> 16) & 0xFFFF
+        if notify == 0 && (ctrl_id == ID_BTN_BACK || ctrl_id == ID_BTN_GO || ctrl_id == ID_BTN_HOME) {
+            let s = ref[UiShared](sp)
+            s.pending_cmd = ctrl_id
+            PostMessageW(hwnd, WM_APP_WAKE, 0, 0)
+            ret 0
+        }
+    }
+
+    if message == WM_PAINT {
+        let ps = list_fill(80, u8(0))
+        let dc = BeginPaint(hwnd, ptr(ps.data))
+        if dc != 0 && sp != 0 {
+            let s = ref[UiShared](sp)
+            let cr = Rect { left: i32(0), top: i32(0), right: i32(s.client_w), bottom: i32(CHROME_H - 1) }
+            FillRect(dc, ptr(cr), s.chrome_brush)
+            let br = Rect { left: i32(0), top: i32(CHROME_H - 1), right: i32(s.client_w), bottom: i32(CHROME_H) }
+            FillRect(dc, ptr(br), s.border_brush)
+            if s.mem_dc != 0 && s.bmp_w > 0 && s.bmp_h > 0 {
+                BitBlt(dc, 0, CHROME_H, s.bmp_w, s.bmp_h, s.mem_dc, 0, 0, SRCCOPY)
+            }
+        }
+        EndPaint(hwnd, ptr(ps.data))
+        ret 0
+    }
+
+    if message == WM_CLOSE {
+        DestroyWindow(hwnd)
+        ret 0
+    }
+
+    if message == WM_DESTROY {
+        PostQuitMessage(0)
+        ret 0
+    }
+
+    ret DefWindowProcW(hwnd, message, wparam, lparam)
+}
+
+fun make_font(px: i64, weight: i64, italic: i64, underline: i64, face: str): i64 {
+    let wface = ffi.wstr(face) ?? panic("bad font face")
+    # Negative height selects exact character pixel height in Win32 GDI.
+    ret CreateFontW(-px, 0, 0, 0, weight, italic, underline, 0, 1, 0, 0, 5, 0, ptr(wface.data))
+}
+
+fun build_fonts(): list[i64] {
+    let sans = "Microsoft YaHei UI"
+    let mono = "Consolas"
+    let fs: list[i64] = list[i64] {}
+    push(fs, make_font(16, 400, 0, 0, sans))  # 0: BODY
+    push(fs, make_font(16, 700, 0, 0, sans))  # 1: BOLD
+    push(fs, make_font(16, 400, 1, 0, sans))  # 2: ITALIC
+    push(fs, make_font(16, 400, 0, 1, sans))  # 3: LINK
+    push(fs, make_font(15, 400, 0, 0, mono))  # 4: CODE
+    push(fs, make_font(28, 700, 0, 0, sans))  # 5: H1
+    push(fs, make_font(22, 700, 0, 0, sans))  # 6: H2
+    push(fs, make_font(18, 700, 0, 0, sans))  # 7: H3
+    push(fs, make_font(13, 400, 0, 0, sans))  # 8: SMALL
+    ret fs
+}
+
+pub fun create_window(title: str, width: i64, height: i64): Window {
+    assert(sizeof(WinMsg) == 48)
+    assert(offsetof(WinMsg, wparam) == 16)
+    assert(sizeof(Rect) == 16)
+    assert(sizeof(Size) == 8)
+
+    SetProcessDPIAware()
+
+    let inst = GetModuleHandleW(0)
+    let wclass = ffi.wstr("DbrowseNativeWindowClass") ?? panic("wstr class")
+    let wtitle = ffi.wstr(title) ?? panic("wstr title")
+    let arrow = LoadCursorW(0, IDC_ARROW)
+    let hand = LoadCursorW(0, IDC_HAND)
+
+    let wc = list_fill(72, u8(0))
+    ffi.store_u32(ptr(wc.data), 3)  # CS_HREDRAW | CS_VREDRAW
+    ffi.store_i64(ptr(wc.data) + 8, ptr(wnd_proc))
+    ffi.store_i64(ptr(wc.data) + 24, inst)
+    ffi.store_i64(ptr(wc.data) + 40, arrow)
+    ffi.store_i64(ptr(wc.data) + 48, 0)
+    ffi.store_i64(ptr(wc.data) + 64, ptr(wclass.data))
+
+    if RegisterClassW(ptr(wc.data)) == 0 {
+        eprintln("RegisterClassW failed: " + str(GetLastError()))
+        exit(1)
+    }
+
+    # WS_OVERLAPPEDWINDOW (0x00CF0000) | WS_CLIPCHILDREN (0x02000000)
+    let style = 0x02CF0000
+    let hwnd = CreateWindowExW(0, ptr(wclass.data), ptr(wtitle.data), style, 120, 80, width, height, 0, 0, inst, 0)
+    if hwnd == 0 {
+        eprintln("CreateWindowExW failed: " + str(GetLastError()))
+        exit(2)
+    }
+
+    let rc = Rect { left: i32(0), top: i32(0), right: i32(0), bottom: i32(0) }
+    GetClientRect(hwnd, ptr(rc))
+    let cw = i64(rc.right)
+    let ch = i64(rc.bottom)
+    if cw < 300 { cw = width }
+    if ch < 200 { ch = height }
+
+    let ui_font = make_font(15, 400, 0, 0, "Segoe UI")
+    let w_btn = ffi.wstr("BUTTON") ?? panic("wstr BUTTON")
+    let w_edit = ffi.wstr("EDIT") ?? panic("wstr EDIT")
+    let w_back = ffi.wstr("<") ?? panic("wstr <")
+    let w_go = ffi.wstr("Go") ?? panic("wstr Go")
+    let w_home = ffi.wstr("Home") ?? panic("wstr Home")
+    let w_empty = ffi.wstr("") ?? panic("wstr empty")
+
+    # WS_CHILD | WS_VISIBLE | BS_PUSHBUTTON
+    let btn_style = 0x50000000
+    # WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL (0x80)
+    let edit_style = 0x50800080
+
+    let btn_back = CreateWindowExW(0, ptr(w_btn.data), ptr(w_back.data), btn_style, 8, 8, 42, 28, hwnd, ID_BTN_BACK, inst, 0)
+    let edit_url = CreateWindowExW(0, ptr(w_edit.data), ptr(w_empty.data), edit_style, 56, 8, cw - 180, 28, hwnd, ID_EDIT_URL, inst, 0)
+    let btn_go = CreateWindowExW(0, ptr(w_btn.data), ptr(w_go.data), btn_style, cw - 118, 8, 50, 28, hwnd, ID_BTN_GO, inst, 0)
+    let btn_home = CreateWindowExW(0, ptr(w_btn.data), ptr(w_home.data), btn_style, cw - 62, 8, 58, 28, hwnd, ID_BTN_HOME, inst, 0)
+
+    SendMessageW(btn_back, WM_SETFONT, ui_font, 1)
+    SendMessageW(edit_url, WM_SETFONT, ui_font, 1)
+    SendMessageW(btn_go, WM_SETFONT, ui_font, 1)
+    SendMessageW(btn_home, WM_SETFONT, ui_font, 1)
+
+    let screen_dc = GetDC(hwnd)
+    let mem_dc = CreateCompatibleDC(screen_dc)
+    let vp_h = ch - CHROME_H
+    if vp_h < 1 { vp_h = 1 }
+    let bmp = CreateCompatibleBitmap(screen_dc, cw, vp_h)
+    let old_bmp = SelectObject(mem_dc, bmp)
+    ReleaseDC(hwnd, screen_dc)
+
+    let shared = UiShared {
+        mem_dc: mem_dc,
+        bmp_w: cw,
+        bmp_h: vp_h,
+        client_w: cw,
+        client_h: ch,
+        chrome_brush: CreateSolidBrush(layout.rgb(241, 245, 249)),
+        border_brush: CreateSolidBrush(layout.rgb(203, 213, 225)),
+        btn_back: btn_back,
+        edit_url: edit_url,
+        btn_go: btn_go,
+        btn_home: btn_home,
+        cursor_arrow: arrow,
+        cursor_hand: hand,
+        hovering_link: 0,
+        resized: 0,
+        pending_cmd: 0
+    }
+
+    SetWindowLongPtrW(hwnd, i32(GWLP_USERDATA), ptr(shared))
+    layout_chrome_controls(shared, cw)
+
+    ShowWindow(hwnd, 5)
+    UpdateWindow(hwnd)
+
+    ret Window {
+        hwnd: hwnd,
+        shared: shared,
+        bmp: bmp,
+        old_bmp: old_bmp,
+        fonts: build_fonts(),
+        ui_font: ui_font,
+        bg_brush: CreateSolidBrush(layout.rgb(252, 252, 253)),
+        status_bg_brush: CreateSolidBrush(layout.rgb(243, 244, 246)),
+        status_border_brush: CreateSolidBrush(layout.rgb(226, 232, 240)),
+        scroll_thumb_brush: CreateSolidBrush(layout.rgb(180, 188, 200))
+    }
+}
+
+pub fun resize_backbuffer(win: Window): void {
+    let cw = win.shared.client_w
+    let vp_h = win.shared.client_h - CHROME_H
+    if cw < 1 { cw = 1 }
+    if vp_h < 1 { vp_h = 1 }
+    if cw == win.shared.bmp_w && vp_h == win.shared.bmp_h { ret }
+
+    let screen_dc = GetDC(win.hwnd)
+    let new_bmp = CreateCompatibleBitmap(screen_dc, cw, vp_h)
+    ReleaseDC(win.hwnd, screen_dc)
+    if new_bmp == 0 { ret }
+
+    SelectObject(win.shared.mem_dc, new_bmp)
+    if win.bmp != 0 { DeleteObject(win.bmp) }
+    win.bmp = new_bmp
+    win.shared.bmp_w = cw
+    win.shared.bmp_h = vp_h
+}
+
+pub fun viewport_height(win: Window): i64 {
+    let h = win.shared.bmp_h - STATUS_H
+    if h < 40 { ret 40 }
+    ret h
+}
+
+pub fun measure_text(win: Window, text: str, style: i64): i64 {
+    if text.len == 0 { ret 0 }
+    let wbuf = utf16.encode_le(text) ?? ret text.len * 8
+    let units = wbuf.len / 2
+    if units <= 0 { ret 0 }
+    let idx = style
+    if idx < 0 || idx >= win.fonts.len { idx = 0 }
+    let old_f = SelectObject(win.shared.mem_dc, win.fonts[idx])
+    let sz = Size { cx: i32(0), cy: i32(0) }
+    GetTextExtentPoint32W(win.shared.mem_dc, ptr(wbuf.data), units, ptr(sz))
+    SelectObject(win.shared.mem_dc, old_f)
+    ret i64(sz.cx)
+}
+
+fun draw_text_w(dc: i64, x: i64, y: i64, text: str): void {
+    if text.len == 0 { ret }
+    let wbuf = utf16.encode_le(text) ?? ret
+    let units = wbuf.len / 2
+    if units <= 0 { ret }
+    TextOutW(dc, x, y, ptr(wbuf.data), units)
+}
+
+pub fun render_doc(win: Window, doc: layout.LayoutDoc, scroll_y: i64, status_text: str): void {
+    let dc = win.shared.mem_dc
+    let w = win.shared.bmp_w
+    let h = win.shared.bmp_h
+    let vp_h = viewport_height(win)
+
+    let full_rc = Rect { left: i32(0), top: i32(0), right: i32(w), bottom: i32(vp_h) }
+    FillRect(dc, ptr(full_rc), win.bg_brush)
+    SetBkMode(dc, 1)  # TRANSPARENT
+
+    let cur_style = -1
+    let old_font = 0
+
+    for item in doc.items {
+        let sy = item.y - scroll_y
+        if sy + item.h < 0 || sy > vp_h { continue }
+
+        match item.kind {
+            layout.DrawKind.Rect => {
+                let b = CreateSolidBrush(item.color)
+                if b != 0 {
+                    let r = Rect { left: i32(item.x), top: i32(sy), right: i32(item.x + item.w), bottom: i32(sy + item.h) }
+                    FillRect(dc, ptr(r), b)
+                    DeleteObject(b)
+                }
+            }
+            layout.DrawKind.Rule => {
+                let b = CreateSolidBrush(item.color)
+                if b != 0 {
+                    let r = Rect { left: i32(item.x), top: i32(sy), right: i32(item.x + item.w), bottom: i32(sy + 1) }
+                    FillRect(dc, ptr(r), b)
+                    DeleteObject(b)
+                }
+            }
+            layout.DrawKind.Text => {
+                let st = item.style
+                if st < 0 || st >= win.fonts.len { st = 0 }
+                if st != cur_style {
+                    let prev = SelectObject(dc, win.fonts[st])
+                    if old_font == 0 { old_font = prev }
+                    cur_style = st
+                }
+                SetTextColor(dc, item.color)
+                draw_text_w(dc, item.x, sy, item.text)
+            }
+        }
+    }
+
+    if old_font != 0 {
+        SelectObject(dc, old_font)
+    }
+
+    # Subtle scrollbar thumb on the right edge when document exceeds viewport
+    if doc.total_height > vp_h && w > 12 {
+        let thumb_h = (vp_h * vp_h) / doc.total_height
+        if thumb_h < 28 { thumb_h = 28 }
+        if thumb_h > vp_h - 8 { thumb_h = vp_h - 8 }
+        let max_scroll = doc.total_height - vp_h
+        let track = vp_h - thumb_h - 8
+        let thumb_y = 4
+        if max_scroll > 0 && track > 0 {
+            thumb_y = 4 + (scroll_y * track) / max_scroll
+        }
+        let sbar = Rect { left: i32(w - 8), top: i32(thumb_y), right: i32(w - 2), bottom: i32(thumb_y + thumb_h) }
+        FillRect(dc, ptr(sbar), win.scroll_thumb_brush)
+    }
+
+    # Bottom status bar
+    let sb_top = Rect { left: i32(0), top: i32(vp_h), right: i32(w), bottom: i32(vp_h + 1) }
+    FillRect(dc, ptr(sb_top), win.status_border_brush)
+    let sb_rc = Rect { left: i32(0), top: i32(vp_h + 1), right: i32(w), bottom: i32(h) }
+    FillRect(dc, ptr(sb_rc), win.status_bg_brush)
+
+    let sf = SelectObject(dc, win.fonts[layout.STYLE_SMALL])
+    SetTextColor(dc, layout.rgb(75, 85, 99))
+    draw_text_w(dc, 10, vp_h + 5, status_text)
+    SelectObject(dc, sf)
+
+    InvalidateRect(win.hwnd, 0, 0)
+    UpdateWindow(win.hwnd)
+}
+
+pub fun set_title(win: Window, text: str): void {
+    let w = ffi.wstr(text) ?? ret
+    SetWindowTextW(win.hwnd, ptr(w.data))
+}
+
+pub fun set_url_box(win: Window, text: str): void {
+    let w = ffi.wstr(text) ?? ret
+    SetWindowTextW(win.shared.edit_url, ptr(w.data))
+}
+
+pub fun get_url_box(win: Window): str {
+    let n = GetWindowTextLengthW(win.shared.edit_url)
+    if n <= 0 { ret "" }
+    let buf = list_fill((n + 2) * 2, u8(0))
+    let got = GetWindowTextW(win.shared.edit_url, ptr(buf.data), n + 1)
+    if got <= 0 { ret "" }
+    ret utf16.decode_le(buf[0..got * 2]) ?? ""
+}
+
+pub fun focus_url_box(win: Window): void {
+    SetFocus(win.shared.edit_url)
+    SendMessageW(win.shared.edit_url, EM_SETSEL, 0, -1)
+}
+
+pub fun focus_page(win: Window): void {
+    SetFocus(win.hwnd)
+}
+
+pub fun is_ctrl_down(): bool {
+    ret (i64(GetKeyState(17)) & 0x8000) != 0
+}
+
+pub fun is_alt_down(): bool {
+    ret (i64(GetKeyState(18)) & 0x8000) != 0
+}
+
+pub fun next_message(msg: WinMsg): i64 {
+    ret GetMessageW(ptr(msg), 0, 0, 0)
+}
+
+pub fun pump_message(msg: WinMsg): void {
+    TranslateMessage(ptr(msg))
+    DispatchMessageW(ptr(msg))
+}
+
+pub fun destroy_resources(win: Window): void {
+    if win.shared.mem_dc != 0 {
+        if win.old_bmp != 0 { SelectObject(win.shared.mem_dc, win.old_bmp) }
+        if win.bmp != 0 { DeleteObject(win.bmp) }
+        DeleteDC(win.shared.mem_dc)
+    }
+    for f in win.fonts {
+        if f != 0 { DeleteObject(f) }
+    }
+    if win.ui_font != 0 { DeleteObject(win.ui_font) }
+    if win.bg_brush != 0 { DeleteObject(win.bg_brush) }
+    if win.status_bg_brush != 0 { DeleteObject(win.status_bg_brush) }
+    if win.status_border_brush != 0 { DeleteObject(win.status_border_brush) }
+    if win.scroll_thumb_brush != 0 { DeleteObject(win.scroll_thumb_brush) }
+    if win.shared.chrome_brush != 0 { DeleteObject(win.shared.chrome_brush) }
+    if win.shared.border_brush != 0 { DeleteObject(win.shared.border_brush) }
+}

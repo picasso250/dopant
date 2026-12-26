@@ -1,0 +1,20 @@
+import "std/strings"
+
+test "sanitize utf8 preserves valid cjk and replaces invalid bytes" {
+    let raw: list[u8] = list[u8] { u8(72), u8(105), u8(0xFF), u8(33) }
+    assert(sanitize_utf8(view(raw)) == "Hi?!")
+    let cjk = bytes("你好 Dopant")
+    assert(sanitize_utf8(view(cjk)) == "你好 Dopant")
+}
+
+test "fetch local file url" {
+    let res = fetch("file:///C:/Users/MECHREV/projects/dopant/README.md") ?? panic("local fetch failed")
+    assert(res.status == 200)
+    assert(strings.contains(res.body, "Dopant"))
+}
+
+test "fetch live https example.com" {
+    let res = fetch("https://example.com/") ?? panic("https fetch failed")
+    assert(res.status == 200)
+    assert(strings.contains(res.body, "Example Domain"))
+}

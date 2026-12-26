@@ -1,0 +1,583 @@
+# Pure flow layout engine for HTML subset.
+# Takes an abstract text-width callback so layout is fully unit-testable without GDI.
+
+import "std/strings"
+import "std/encoding/utf8"
+import "../html"
+
+pub let STYLE_BODY = 0
+pub let STYLE_BOLD = 1
+pub let STYLE_ITALIC = 2
+pub let STYLE_LINK = 3
+pub let STYLE_CODE = 4
+pub let STYLE_H1 = 5
+pub let STYLE_H2 = 6
+pub let STYLE_H3 = 7
+pub let STYLE_SMALL = 8
+
+# Windows COLORREF (0x00BBGGRR)
+pub fun rgb(r: i64, g: i64, b: i64): i64 {
+    ret r | (g << 8) | (b << 16)
+}
+
+pub enum DrawKind {
+    Text
+    Rect
+    Rule
+}
+
+pub type DisplayItem {
+    kind: DrawKind
+    x: i64
+    y: i64
+    w: i64
+    h: i64
+    style: i64
+    color: i64
+    text: str
+    href: str
+}
+
+pub type LinkRect {
+    x: i64
+    y: i64
+    w: i64
+    h: i64
+    href: str
+}
+
+pub type LayoutDoc {
+    title: str
+    items: list[DisplayItem]
+    links: list[LinkRect]
+    total_height: i64
+}
+
+pub fun style_line_height(style: i64): i64 {
+    if style == STYLE_H1 { ret 40 }
+    if style == STYLE_H2 { ret 33 }
+    if style == STYLE_H3 { ret 28 }
+    if style == STYLE_CODE { ret 22 }
+    if style == STYLE_SMALL { ret 20 }
+    ret 25
+}
+
+type LineRun {
+    x: i64
+    w: i64
+    h: i64
+    style: i64
+    color: i64
+    text: str
+    href: str
+}
+
+type State {
+    measure: fun(str, i64): i64
+    items: list[DisplayItem]
+    links: list[LinkRect]
+    line: list[LineRun]
+    left_margin: i64
+    right_edge: i64
+    indent: i64
+    cursor_x: i64
+    cursor_y: i64
+    line_has_content: bool
+    need_space: bool
+    in_pre: bool
+    bold: i64
+    italic: i64
+    code: i64
+    heading: i64
+    small: i64
+    href: str
+    link_started: bool
+    list_depth: i64
+    ol_counters: list[i64]
+    quote_depth: i64
+}
+
+fun current_style(st: State): i64 {
+    if st.heading == 1 { ret STYLE_H1 }
+    if st.heading == 2 { ret STYLE_H2 }
+    if st.heading >= 3 { ret STYLE_H3 }
+    if st.code > 0 || st.in_pre { ret STYLE_CODE }
+    if st.href.len > 0 { ret STYLE_LINK }
+    if st.bold > 0 { ret STYLE_BOLD }
+    if st.italic > 0 { ret STYLE_ITALIC }
+    if st.small > 0 { ret STYLE_SMALL }
+    ret STYLE_BODY
+}
+
+fun current_color(st: State): i64 {
+    if st.href.len > 0 { ret rgb(24, 88, 206) }
+    if st.heading > 0 { ret rgb(17, 24, 39) }
+    if st.code > 0 || st.in_pre { ret rgb(31, 41, 55) }
+    if st.quote_depth > 0 { ret rgb(75, 85, 99) }
+    if st.small > 0 { ret rgb(107, 114, 128) }
+    ret rgb(31, 41, 55)
+}
+
+fun content_left(st: State): i64 {
+    ret st.left_margin + st.indent
+}
+
+fun flush_line(st: State): void {
+    if st.line.len == 0 {
+        st.cursor_x = content_left(st)
+        st.line_has_content = false
+        st.need_space = false
+        ret
+    }
+    let max_h = 22
+    for run in st.line {
+        if run.h > max_h { max_h = run.h }
+    }
+    for run in st.line {
+        let y_off = st.cursor_y + (max_h - run.h)
+        push(st.items, DisplayItem { kind: DrawKind.Text, x: run.x, y: y_off, w: run.w, h: run.h, style: run.style, color: run.color, text: run.text, href: run.href })
+        if run.href.len > 0 {
+            push(st.links, LinkRect { x: run.x, y: y_off, w: run.w, h: run.h, href: run.href })
+        }
+    }
+    truncate(st.line, 0)
+    st.cursor_y += max_h + 2
+    st.cursor_x = content_left(st)
+    st.line_has_content = false
+    st.need_space = false
+}
+
+fun ensure_gap(st: State, gap: i64): void {
+    flush_line(st)
+    if st.items.len > 0 {
+        st.cursor_y += gap
+    }
+}
+
+fun is_ws(b: u8): bool {
+    ret b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == u8(12)
+}
+
+fun emit_token(st: State, tok: str, leading_space: bool): void {
+    if tok.len == 0 { ret }
+    let style = current_style(st)
+    let color = current_color(st)
+    let lh = style_line_height(style)
+    let space_w = 0
+    if leading_space && st.line_has_content {
+        space_w = st.measure(" ", style)
+    }
+    let w = st.measure(tok, style)
+    let left = content_left(st)
+    if st.line_has_content && st.cursor_x + space_w + w > st.right_edge {
+        flush_line(st)
+        space_w = 0
+    }
+    if space_w > 0 {
+        if st.href.len > 0 && st.link_started {
+            # Keep link underline contiguous across spaces inside the same <a>
+            push(st.line, LineRun { x: st.cursor_x, w: space_w, h: lh, style: style, color: color, text: " ", href: st.href })
+        }
+        st.cursor_x += space_w
+    }
+    if st.cursor_x < left { st.cursor_x = left }
+    push(st.line, LineRun { x: st.cursor_x, w: w, h: lh, style: style, color: color, text: tok, href: st.href })
+    st.cursor_x += w
+    st.line_has_content = true
+    st.need_space = false
+    if st.href.len > 0 { st.link_started = true }
+}
+
+# Emit text with ASCII word wrapping AND per-character CJK wrapping.
+fun emit_flow_text(st: State, text: str): void {
+    let i = 0
+    for i < text.len {
+        if is_ws(text[i]) {
+            for i < text.len && is_ws(text[i]) { i += 1 }
+            if st.line_has_content { st.need_space = true }
+            continue
+        }
+        let b = i64(text[i])
+        if b >= 128 {
+            # Multi-byte UTF-8 character (e.g. CJK): emit as individual wrappable unit
+            let width = 1
+            match utf8.decode(text, i) {
+                ok(r) => { width = r.width }
+                err(_) => { width = 1 }
+            }
+            let ch = text[i..i + width]
+            emit_token(st, ch, st.need_space)
+            i += width
+            continue
+        }
+        # ASCII run until whitespace or non-ASCII
+        let start = i
+        for i < text.len && !is_ws(text[i]) && i64(text[i]) < 128 {
+            i += 1
+        }
+        let word = text[start..i]
+        # Break very long unspaced ASCII tokens (e.g. long URLs) so they don't clip off-screen
+        let style = current_style(st)
+        let max_w = st.right_edge - content_left(st)
+        if max_w > 80 && st.measure(word, style) > max_w {
+            let chunk_start = 0
+            let k = 1
+            for k <= word.len {
+                let piece = word[chunk_start..k]
+                if st.measure(piece, style) > max_w && k - chunk_start > 1 {
+                    emit_token(st, word[chunk_start..k - 1], st.need_space)
+                    flush_line(st)
+                    chunk_start = k - 1
+                }
+                k += 1
+            }
+            if chunk_start < word.len {
+                emit_token(st, word[chunk_start..], st.need_space)
+            }
+        } else {
+            emit_token(st, word, st.need_space)
+        }
+    }
+}
+
+fun emit_pre_text(st: State, text: str): void {
+    let lines = strings.split(strings.replace_all(text, "\r\n", "\n"), "\n")
+    let style = STYLE_CODE
+    let color = rgb(31, 41, 55)
+    let lh = style_line_height(style)
+    for idx in 0..lines.len {
+        let ln = lines[idx]
+        if ln.len > 0 {
+            let expanded = strings.replace_all(ln, "\t", "    ")
+            let w = st.measure(expanded, style)
+            push(st.line, LineRun { x: st.cursor_x, w: w, h: lh, style: style, color: color, text: expanded, href: st.href })
+            st.cursor_x += w
+            st.line_has_content = true
+        }
+        if idx + 1 < lines.len {
+            if !st.line_has_content {
+                st.cursor_y += lh
+            } else {
+                flush_line(st)
+            }
+        }
+    }
+}
+
+fun is_skipped_tag(tag: str): bool {
+    ret tag == "head" || tag == "title" || tag == "script" || tag == "style" || tag == "noscript" || tag == "template" || tag == "svg" || tag == "meta" || tag == "link"
+}
+
+fun layout_children(st: State, node: html.Node): void {
+    for child in node.children {
+        layout_node(st, child)
+    }
+}
+
+fun layout_node(st: State, node: html.Node): void {
+    match node.kind {
+        html.NodeKind.Document => {
+            layout_children(st, node)
+            ret
+        }
+        html.NodeKind.Text => {
+            if st.in_pre {
+                emit_pre_text(st, node.text)
+            } else {
+                emit_flow_text(st, node.text)
+            }
+            ret
+        }
+        html.NodeKind.Element => {}
+    }
+
+    let tag = node.tag
+    if is_skipped_tag(tag) { ret }
+
+    if tag == "br" {
+        if st.line_has_content {
+            flush_line(st)
+        } else {
+            st.cursor_y += style_line_height(current_style(st))
+        }
+        ret
+    }
+
+    if tag == "hr" {
+        ensure_gap(st, 8)
+        let left = content_left(st)
+        let w = st.right_edge - left
+        if w < 20 { w = 20 }
+        push(st.items, DisplayItem { kind: DrawKind.Rule, x: left, y: st.cursor_y + 4, w: w, h: 1, style: 0, color: rgb(209, 213, 219), text: "", href: "" })
+        st.cursor_y += 14
+        ret
+    }
+
+    if tag == "img" {
+        let alt = strings.trim(html.attr(node, "alt"))
+        if alt.len > 0 {
+            st.small += 1
+            emit_flow_text(st, "[" + alt + "]")
+            st.small -= 1
+            st.need_space = true
+        }
+        ret
+    }
+
+    if tag == "h1" || tag == "h2" || tag == "h3" || tag == "h4" || tag == "h5" || tag == "h6" {
+        let lvl = 3
+        if tag == "h1" { lvl = 1 } else if tag == "h2" { lvl = 2 }
+        let top_gap = 14
+        if lvl == 1 { top_gap = 18 }
+        ensure_gap(st, top_gap)
+        let prev_h = st.heading
+        st.heading = lvl
+        layout_children(st, node)
+        flush_line(st)
+        st.heading = prev_h
+        if lvl == 1 {
+            let left = content_left(st)
+            push(st.items, DisplayItem { kind: DrawKind.Rule, x: left, y: st.cursor_y + 2, w: st.right_edge - left, h: 1, style: 0, color: rgb(229, 231, 235), text: "", href: "" })
+            st.cursor_y += 10
+        } else {
+            st.cursor_y += 6
+        }
+        ret
+    }
+
+    if tag == "p" {
+        ensure_gap(st, 8)
+        layout_children(st, node)
+        flush_line(st)
+        st.cursor_y += 4
+        ret
+    }
+
+    if tag == "pre" {
+        ensure_gap(st, 8)
+        let bg_idx = st.items.len
+        let left = content_left(st)
+        let start_y = st.cursor_y
+        # Reserve background rect slot behind text items
+        push(st.items, DisplayItem { kind: DrawKind.Rect, x: left, y: start_y, w: st.right_edge - left, h: 0, style: 0, color: rgb(243, 244, 246), text: "", href: "" })
+        st.indent += 12
+        st.cursor_x = content_left(st)
+        st.cursor_y += 8
+        let prev_pre = st.in_pre
+        st.in_pre = true
+        layout_children(st, node)
+        flush_line(st)
+        st.in_pre = prev_pre
+        st.indent -= 12
+        st.cursor_x = content_left(st)
+        st.cursor_y += 6
+        st.items[bg_idx].h = st.cursor_y - start_y
+        st.cursor_y += 6
+        ret
+    }
+
+    if tag == "blockquote" {
+        ensure_gap(st, 8)
+        let bar_idx = st.items.len
+        let bar_x = content_left(st) + 4
+        let start_y = st.cursor_y
+        push(st.items, DisplayItem { kind: DrawKind.Rect, x: bar_x, y: start_y, w: 3, h: 0, style: 0, color: rgb(156, 163, 175), text: "", href: "" })
+        st.indent += 18
+        st.quote_depth += 1
+        st.cursor_x = content_left(st)
+        layout_children(st, node)
+        flush_line(st)
+        st.quote_depth -= 1
+        st.indent -= 18
+        st.cursor_x = content_left(st)
+        let end_y = st.cursor_y
+        if end_y > start_y {
+            st.items[bar_idx].h = end_y - start_y - 2
+        }
+        st.cursor_y += 6
+        ret
+    }
+
+    if tag == "ul" || tag == "ol" {
+        ensure_gap(st, 6)
+        st.indent += 22
+        st.list_depth += 1
+        let start_counter = 0
+        if tag == "ol" { start_counter = 1 }
+        push(st.ol_counters, start_counter)
+        st.cursor_x = content_left(st)
+        layout_children(st, node)
+        flush_line(st)
+        pop(st.ol_counters)
+        st.list_depth -= 1
+        st.indent -= 22
+        st.cursor_x = content_left(st)
+        st.cursor_y += 4
+        ret
+    }
+
+    if tag == "li" {
+        flush_line(st)
+        let marker = "• "
+        if st.ol_counters.len > 0 {
+            let top_idx = st.ol_counters.len - 1
+            let n = st.ol_counters[top_idx]
+            if n > 0 {
+                marker = str(n) + ". "
+                st.ol_counters[top_idx] = n + 1
+            }
+        }
+        let m_w = st.measure(marker, STYLE_BODY)
+        let m_x = content_left(st) - m_w
+        if m_x < st.left_margin { m_x = st.left_margin }
+        push(st.line, LineRun { x: m_x, w: m_w, h: style_line_height(STYLE_BODY), style: STYLE_BODY, color: rgb(107, 114, 128), text: marker, href: "" })
+        st.cursor_x = content_left(st)
+        layout_children(st, node)
+        flush_line(st)
+        st.cursor_y += 2
+        ret
+    }
+
+    if tag == "a" {
+        let href = strings.trim(html.attr(node, "href"))
+        let prev_href = st.href
+        let prev_started = st.link_started
+        if href.len > 0 {
+            st.href = href
+            st.link_started = false
+        }
+        layout_children(st, node)
+        st.href = prev_href
+        st.link_started = prev_started
+        ret
+    }
+
+    if tag == "b" || tag == "strong" || tag == "th" {
+        st.bold += 1
+        layout_children(st, node)
+        st.bold -= 1
+        if tag == "th" { st.need_space = true }
+        ret
+    }
+
+    if tag == "i" || tag == "em" {
+        st.italic += 1
+        layout_children(st, node)
+        st.italic -= 1
+        ret
+    }
+
+    if tag == "code" || tag == "tt" || tag == "kbd" {
+        st.code += 1
+        layout_children(st, node)
+        st.code -= 1
+        ret
+    }
+
+    if tag == "small" || tag == "sub" || tag == "sup" {
+        st.small += 1
+        layout_children(st, node)
+        st.small -= 1
+        ret
+    }
+
+    if tag == "tr" {
+        flush_line(st)
+        layout_children(st, node)
+        flush_line(st)
+        st.cursor_y += 2
+        ret
+    }
+
+    if tag == "td" {
+        if st.line_has_content {
+            st.need_space = true
+        }
+        layout_children(st, node)
+        if st.line_has_content {
+            st.need_space = true
+        }
+        ret
+    }
+
+    if tag == "dt" {
+        ensure_gap(st, 6)
+        st.bold += 1
+        layout_children(st, node)
+        st.bold -= 1
+        flush_line(st)
+        ret
+    }
+
+    if tag == "dd" {
+        flush_line(st)
+        st.indent += 22
+        st.cursor_x = content_left(st)
+        layout_children(st, node)
+        flush_line(st)
+        st.indent -= 22
+        st.cursor_x = content_left(st)
+        st.cursor_y += 4
+        ret
+    }
+
+    # Generic block containers
+    if tag == "div" || tag == "section" || tag == "article" || tag == "header" || tag == "footer" || tag == "nav" || tag == "main" || tag == "aside" || tag == "table" || tag == "form" || tag == "dl" {
+        flush_line(st)
+        layout_children(st, node)
+        flush_line(st)
+        ret
+    }
+
+    # Inline / unknown tags: flow children transparently
+    layout_children(st, node)
+}
+
+pub fun build_layout(root: html.Node, viewport_w: i64, measure: fun(str, i64): i64): LayoutDoc {
+    let w = viewport_w
+    if w < 240 { w = 240 }
+    let max_content = 860
+    let left = 28
+    let right = w - 28
+    if right - left > max_content {
+        left = (w - max_content) / 2
+        right = left + max_content
+    }
+    let st = State {
+        measure: measure,
+        items: list[DisplayItem] {},
+        links: list[LinkRect] {},
+        line: list[LineRun] {},
+        left_margin: left,
+        right_edge: right,
+        indent: 0,
+        cursor_x: left,
+        cursor_y: 20,
+        line_has_content: false,
+        need_space: false,
+        in_pre: false,
+        bold: 0,
+        italic: 0,
+        code: 0,
+        heading: 0,
+        small: 0,
+        href: "",
+        link_started: false,
+        list_depth: 0,
+        ol_counters: list[i64] {},
+        quote_depth: 0
+    }
+    layout_node(st, root)
+    flush_line(st)
+    let total_h = st.cursor_y + 32
+    ret LayoutDoc { title: html.find_title(root), items: st.items, links: st.links, total_height: total_h }
+}
+
+pub fun hit_test_link(doc: LayoutDoc, x: i64, doc_y: i64): str {
+    for r in doc.links {
+        if x >= r.x && x <= r.x + r.w && doc_y >= r.y && doc_y <= r.y + r.h {
+            ret r.href
+        }
+    }
+    ret ""
+}

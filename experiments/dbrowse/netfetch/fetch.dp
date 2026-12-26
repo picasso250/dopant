@@ -1,0 +1,239 @@
+# Native HTTP/HTTPS fetcher via Windows winhttp.dll + local file:// loader.
+
+import "std/ffi"
+import "std/fs"
+import "std/net/url"
+import "std/strings"
+import "std/encoding/utf8"
+import "std/encoding/utf16"
+
+extern "winhttp.dll" fun WinHttpOpen(agent: i64, access_type: i64, proxy: i64, bypass: i64, flags: i64): i64
+extern "winhttp.dll" fun WinHttpSetTimeouts(handle: i64, resolve_ms: i64, connect_ms: i64, send_ms: i64, recv_ms: i64): i64
+extern "winhttp.dll" fun WinHttpConnect(session: i64, server: i64, port: i64, reserved: i64): i64
+extern "winhttp.dll" fun WinHttpOpenRequest(connect: i64, verb: i64, object_name: i64, version: i64, referer: i64, accept_types: i64, flags: i64): i64
+extern "winhttp.dll" fun WinHttpSetOption(handle: i64, option: i64, buffer: i64, buffer_len: i64): i64
+extern "winhttp.dll" fun WinHttpSendRequest(request: i64, headers: i64, headers_len: i64, optional: i64, optional_len: i64, total_len: i64, context: i64): i64
+extern "winhttp.dll" fun WinHttpReceiveResponse(request: i64, reserved: i64): i64
+extern "winhttp.dll" fun WinHttpQueryHeaders(request: i64, info_level: i64, name: i64, buffer: i64, buffer_len: i64, index: i64): i64
+extern "winhttp.dll" fun WinHttpQueryOption(handle: i64, option: i64, buffer: i64, buffer_len: i64): i64
+extern "winhttp.dll" fun WinHttpQueryDataAvailable(request: i64, num_bytes_avail: i64): i64
+extern "winhttp.dll" fun WinHttpReadData(request: i64, buffer: i64, to_read: i64, bytes_read: i64): i64
+extern "winhttp.dll" fun WinHttpCloseHandle(handle: i64): i64
+extern "kernel32.dll" fun GetLastError(): i64
+
+let WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY = 4
+let WINHTTP_FLAG_SECURE = 0x00800000
+let WINHTTP_OPTION_URL = 34
+let WINHTTP_OPTION_DECOMPRESSION = 118
+let WINHTTP_DECOMPRESSION_FLAG_ALL = 3
+let WINHTTP_QUERY_CONTENT_TYPE = 1
+let WINHTTP_QUERY_STATUS_CODE = 19
+let WINHTTP_QUERY_FLAG_NUMBER = 0x20000000
+let MAX_BODY_BYTES = 4194304
+
+pub enum FetchError {
+    BadUrl(str)
+    WinHttp { step: str, code: i64 }
+    FileIo(str)
+}
+
+pub fun (e: FetchError) str(): str {
+    ret match e {
+        FetchError.BadUrl(msg) => "bad URL: " + msg
+        FetchError.WinHttp { step, code } => f"WinHTTP {step} failed (err={code})"
+        FetchError.FileIo(msg) => "file error: " + msg
+    }
+}
+
+pub type Response {
+    status: i64
+    final_url: str
+    content_type: str
+    body: str
+}
+
+# Replace invalid UTF-8 sequences with ASCII '?' so downstream UTF-16 GDI rendering never fails.
+pub fun sanitize_utf8(raw: view[u8]): str {
+    let out: list[u8] = list[u8] {}
+    let raw_str = str(raw)
+    let i = 0
+    for i < raw_str.len {
+        let b = i64(raw_str[i])
+        if b == 0 {
+            i += 1
+            continue
+        }
+        if b < 128 {
+            push(out, raw_str[i])
+            i += 1
+            continue
+        }
+        match utf8.decode(raw_str, i) {
+            ok(r) => {
+                for k in 0..r.width {
+                    push(out, raw_str[i + k])
+                }
+                i += r.width
+            }
+            err(_) => {
+                push(out, '?')
+                i += 1
+            }
+        }
+    }
+    ret str(view(out))
+}
+
+fun decode_wide_buf(buf: list[u8], byte_len: i64): str {
+    let n = byte_len
+    if n > buf.len { n = buf.len }
+    # Strip trailing UTF-16 NUL units
+    for n >= 2 && buf[n - 1] == u8(0) && buf[n - 2] == u8(0) {
+        n -= 2
+    }
+    if n <= 0 { ret "" }
+    ret utf16.decode_le(buf[0..n]) ?? ""
+}
+
+fun query_final_url(hreq: i64, fallback: str): str {
+    let buf = list_fill(2048, u8(0))
+    let len_box = list_fill(8, u8(0))
+    ffi.store_u32(ptr(len_box.data), 2048)
+    if WinHttpQueryOption(hreq, WINHTTP_OPTION_URL, ptr(buf.data), ptr(len_box.data)) == 0 {
+        ret fallback
+    }
+    let got = ffi.load_u32(ptr(len_box.data))
+    let s = decode_wide_buf(buf, got)
+    if s.len == 0 { ret fallback }
+    ret s
+}
+
+fun query_content_type(hreq: i64): str {
+    let buf = list_fill(512, u8(0))
+    let len_box = list_fill(8, u8(0))
+    ffi.store_u32(ptr(len_box.data), 512)
+    if WinHttpQueryHeaders(hreq, WINHTTP_QUERY_CONTENT_TYPE, 0, ptr(buf.data), ptr(len_box.data), 0) == 0 {
+        ret ""
+    }
+    let got = ffi.load_u32(ptr(len_box.data))
+    ret decode_wide_buf(buf, got)
+}
+
+fun fetch_file(raw_url: str): !Response {
+    let path = raw_url
+    if strings.starts_with(path, "file:///") {
+        path = path[8..]
+    } else if strings.starts_with(path, "file://") {
+        path = path[7..]
+    }
+    match strings.find(path, "#") {
+        some(idx) => { path = path[0..idx] }
+        none => {}
+    }
+    match strings.find(path, "?") {
+        some(idx) => { path = path[0..idx] }
+        none => {}
+    }
+    let unescaped = url.path_unescape(path) ?? path
+    let data = match fs.read_all(unescaped) {
+        ok(d) => d
+        err(e) => err FetchError.FileIo(str(e))
+    }
+    ret Response { status: 200, final_url: raw_url, content_type: "text/html; charset=utf-8", body: sanitize_utf8(view(data)) }
+}
+
+pub fun fetch(raw_url: str): !Response {
+    if strings.starts_with(raw_url, "file://") {
+        ret fetch_file(raw_url)
+    }
+
+    let u = match url.parse(raw_url) {
+        ok(v) => v
+        err(e) => err FetchError.BadUrl(str(e))
+    }
+    let scheme = strings.lower_ascii(u.scheme)
+    if scheme != "http" && scheme != "https" {
+        err FetchError.BadUrl("unsupported scheme: " + scheme)
+    }
+    if u.host.len == 0 {
+        err FetchError.BadUrl("missing host")
+    }
+    let is_https = scheme == "https"
+    let port = 80
+    if is_https { port = 443 }
+    if u.port.len > 0 {
+        match parse_i64(u.port) {
+            some(p) => { port = p }
+            none => err FetchError.BadUrl("invalid port: " + u.port)
+        }
+    }
+
+    let target = u.path
+    if target.len == 0 { target = "/" }
+    if u.query.len > 0 { target = target + "?" + u.query }
+
+    let w_agent = ffi.wstr("dbrowse/0.1 (Dopant native x86-64)") ?? panic("wstr agent")
+    let w_host = ffi.wstr(u.host) ?? err FetchError.BadUrl("invalid host encoding")
+    let w_verb = ffi.wstr("GET") ?? panic("wstr verb")
+    let w_target = ffi.wstr(target) ?? err FetchError.BadUrl("invalid target encoding")
+
+    let h_session = WinHttpOpen(ptr(w_agent.data), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, 0, 0, 0)
+    if h_session == 0 { err FetchError.WinHttp { step: "WinHttpOpen", code: GetLastError() } }
+    defer { WinHttpCloseHandle(h_session) }
+
+    WinHttpSetTimeouts(h_session, 8000, 10000, 10000, 15000)
+
+    # Enable automatic gzip/deflate decompression
+    let decomp_box = list_fill(8, u8(0))
+    ffi.store_u32(ptr(decomp_box.data), WINHTTP_DECOMPRESSION_FLAG_ALL)
+    WinHttpSetOption(h_session, WINHTTP_OPTION_DECOMPRESSION, ptr(decomp_box.data), 4)
+
+    let h_connect = WinHttpConnect(h_session, ptr(w_host.data), port, 0)
+    if h_connect == 0 { err FetchError.WinHttp { step: "WinHttpConnect", code: GetLastError() } }
+    defer { WinHttpCloseHandle(h_connect) }
+
+    let req_flags = 0
+    if is_https { req_flags = WINHTTP_FLAG_SECURE }
+    let h_req = WinHttpOpenRequest(h_connect, ptr(w_verb.data), ptr(w_target.data), 0, 0, 0, req_flags)
+    if h_req == 0 { err FetchError.WinHttp { step: "WinHttpOpenRequest", code: GetLastError() } }
+    defer { WinHttpCloseHandle(h_req) }
+
+    if WinHttpSendRequest(h_req, 0, 0, 0, 0, 0, 0) == 0 {
+        err FetchError.WinHttp { step: "WinHttpSendRequest", code: GetLastError() }
+    }
+    if WinHttpReceiveResponse(h_req, 0) == 0 {
+        err FetchError.WinHttp { step: "WinHttpReceiveResponse", code: GetLastError() }
+    }
+
+    let status_box = list_fill(8, u8(0))
+    let status_len = list_fill(8, u8(0))
+    ffi.store_u32(ptr(status_len.data), 4)
+    let status = 200
+    if WinHttpQueryHeaders(h_req, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, 0, ptr(status_box.data), ptr(status_len.data), 0) != 0 {
+        status = ffi.load_u32(ptr(status_box.data))
+    }
+
+    let final_url = query_final_url(h_req, raw_url)
+    let content_type = query_content_type(h_req)
+
+    let body: list[u8] = list[u8] {}
+    let avail_box = list_fill(8, u8(0))
+    let read_box = list_fill(8, u8(0))
+    let chunk = list_fill(16384, u8(0))
+
+    for body.len < MAX_BODY_BYTES {
+        ffi.store_u32(ptr(avail_box.data), 0)
+        if WinHttpQueryDataAvailable(h_req, ptr(avail_box.data)) == 0 { break }
+        let avail = ffi.load_u32(ptr(avail_box.data))
+        if avail <= 0 { break }
+        let want = avail
+        if want > 16384 { want = 16384 }
+        ffi.store_u32(ptr(read_box.data), 0)
+        if WinHttpReadData(h_req, ptr(chunk.data), want, ptr(read_box.data)) == 0 { break }
+        let got = ffi.load_u32(ptr(read_box.data))
+        if got <= 0 { break }
+        extend(body, chunk[0..got])
+    }
+
+    ret Response { status: status, final_url: final_url, content_type: content_type, body: sanitize_utf8(view(body)) }
+}

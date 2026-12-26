@@ -1,0 +1,28 @@
+test "normalize input urls" {
+    assert(normalize_input("") == "about:home")
+    assert(normalize_input("example.com") == "https://example.com")
+    assert(normalize_input("http://info.cern.ch") == "http://info.cern.ch")
+    assert(normalize_input("C:\\tmp\\a.html") == "file:///C:/tmp/a.html")
+}
+
+test "resolve relative urls" {
+    let base = "https://news.ycombinator.com/news?p=1"
+    assert(resolve_url(base, "item?id=123") == "https://news.ycombinator.com/item?id=123")
+    assert(resolve_url(base, "/newest") == "https://news.ycombinator.com/newest")
+    assert(resolve_url(base, "//cdn.example.com/a.html") == "https://cdn.example.com/a.html")
+    assert(resolve_url(base, "https://dopant.pages.dev/") == "https://dopant.pages.dev/")
+    assert(resolve_url(base, "?p=2") == "https://news.ycombinator.com/news?p=2")
+    assert(resolve_url(base, "javascript:void(0)") == "")
+}
+
+test "resolve nested dot segments" {
+    let base = "https://example.com/docs/v1/guide/intro.html"
+    assert(resolve_url(base, "../api.html") == "https://example.com/docs/v1/api.html")
+    assert(resolve_url(base, "./next.html") == "https://example.com/docs/v1/guide/next.html")
+    assert(resolve_url(base, "../../index.html") == "https://example.com/docs/index.html")
+}
+
+test "resolve relative file url" {
+    let base = "file:///C:/Users/MECHREV/tmp/page1.html"
+    assert(resolve_url(base, "page2.html") == "file:///C:/Users/MECHREV/tmp/page2.html")
+}

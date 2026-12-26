@@ -1,0 +1,118 @@
+# URL normalization and RFC-3986 relative reference resolution.
+
+import "std/strings"
+import "std/net/url"
+
+pub fun normalize_input(raw: str): str {
+    let s = strings.trim(raw)
+    if s.len == 0 { ret "about:home" }
+    if strings.starts_with(s, "about:") { ret s }
+    if strings.starts_with(s, "http://") || strings.starts_with(s, "https://") || strings.starts_with(s, "file://") {
+        ret s
+    }
+    # Windows drive path e.g. C:\foo\bar.html or C:/foo/bar.html
+    if s.len >= 3 && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {
+        ret "file:///" + strings.replace_all(s, "\\", "/")
+    }
+    # Default to https:// for bare domains like example.com or dopant.pages.dev
+    ret "https://" + s
+}
+
+fun strip_fragment(s: str): str {
+    match strings.find(s, "#") {
+        some(idx) => ret s[0..idx]
+        none => ret s
+    }
+}
+
+fun normalize_segments(path: str): str {
+    let parts = strings.split(path, "/")
+    let stack: list[str] = list[str] {}
+    let ends_slash = strings.ends_with(path, "/")
+    for p in parts {
+        if p.len == 0 || p == "." { continue }
+        if p == ".." {
+            if stack.len > 0 { pop(stack) }
+            continue
+        }
+        push(stack, p)
+    }
+    if stack.len == 0 { ret "/" }
+    let out = "/" + strings.join(view(stack), "/")
+    if ends_slash && !strings.ends_with(out, "/") {
+        out = out + "/"
+    }
+    ret out
+}
+
+fun dir_of_path(path: str): str {
+    if path.len == 0 { ret "/" }
+    match strings.rfind(path, "/") {
+        some(last) => ret path[0..last + 1]
+        none => ret "/"
+    }
+}
+
+fun origin_of(u: url.URL): str {
+    let scheme = strings.lower_ascii(u.scheme)
+    if scheme == "file" { ret "file://" }
+    ret scheme + "://" + u.authority
+}
+
+pub fun resolve_url(base_raw: str, href_raw: str): str {
+    let href = strings.trim(href_raw)
+    if href.len == 0 { ret base_raw }
+    let lower = strings.lower_ascii(href)
+    if strings.starts_with(lower, "javascript:") || strings.starts_with(lower, "mailto:") || strings.starts_with(lower, "tel:") {
+        ret ""
+    }
+    if strings.starts_with(lower, "http://") || strings.starts_with(lower, "https://") || strings.starts_with(lower, "file://") || strings.starts_with(lower, "about:") {
+        ret href
+    }
+
+    let base_clean = strip_fragment(base_raw)
+    if strings.starts_with(href, "#") {
+        ret base_clean + href
+    }
+
+    let bu = match url.parse(base_clean) {
+        ok(v) => v
+        err(_) => ret href
+    }
+    let scheme = strings.lower_ascii(bu.scheme)
+
+    # Protocol-relative: //example.com/foo
+    if strings.starts_with(href, "//") {
+        if scheme.len > 0 { ret scheme + ":" + href }
+        ret "https:" + href
+    }
+
+    # Query-only: ?a=b
+    if strings.starts_with(href, "?") {
+        let p = bu.path
+        if p.len == 0 { p = "/" }
+        ret origin_of(bu) + p + href
+    }
+
+    # Split href into path + optional ?query / #fragment
+    let suffix = ""
+    let hpath = href
+    let qidx = -1
+    for i in 0..href.len {
+        if href[i] == '?' || href[i] == '#' {
+            qidx = i
+            break
+        }
+    }
+    if qidx >= 0 {
+        hpath = href[0..qidx]
+        suffix = href[qidx..]
+    }
+
+    if strings.starts_with(hpath, "/") {
+        ret origin_of(bu) + normalize_segments(hpath) + suffix
+    }
+
+    let combined = dir_of_path(bu.path) + hpath
+    ret origin_of(bu) + normalize_segments(combined) + suffix
+}

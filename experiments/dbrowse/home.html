@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>dbrowse — Minimal Native HTML Browser in Dopant</title>
+</head>
+<body>
+  <h1>dbrowse</h1>
+  <p>A tiny native Windows HTML browser written from scratch in <b>Dopant</b> — no LLVM, no GCC, no MSVC, no libc, no browser engine.</p>
+
+  <h2>Try Real Pages</h2>
+  <ul>
+    <li><a href="http://info.cern.ch/hypertext/WWW/TheProject.html">World Wide Web (info.cern.ch)</a> — the original 1991 website</li>
+    <li><a href="https://example.com/">Example Domain (HTTPS)</a> — TLS + WinHTTP verification</li>
+    <li><a href="https://news.ycombinator.com/">Hacker News</a> — table-based real-world HTML stress test</li>
+    <li><a href="https://dopant.pages.dev/">Dopant Homepage</a> — dogfooding Dopant's own site</li>
+    <li><a href="https://lite.cnn.com/">CNN Lite</a> — text-first news site</li>
+  </ul>
+
+  <h2>What Works</h2>
+  <p>This browser parses tolerant HTML5-subset tags, decodes named and numeric UTF-8 entities, measures text with real Win32 ClearType GDI fonts (including 中文自动换行测试), renders into a flicker-free double buffer, and resolves relative links.</p>
+
+  <blockquote>
+    "The best way to feel a programming language is to build a real multi-module application with trees, layout, network I/O, and an interactive window."
+  </blockquote>
+
+  <h3>Keyboard Shortcuts</h3>
+  <pre>Mouse wheel / Up / Down : Scroll
+PageUp / PageDown       : Page scroll
+Home / End              : Jump to top / bottom
+Click any blue link     : Navigate
+Backspace / Alt+Left    : Back
+Ctrl+L                  : Focus URL bar
+F5                      : Reload</pre>
+
+  <hr>
+  <p><small>Built with Dopant native x86-64 PE32+ compiler &middot; HTML-only v1</small></p>
+</body>
+</html>

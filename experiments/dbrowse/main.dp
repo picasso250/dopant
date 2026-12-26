@@ -1,0 +1,367 @@
+# dbrowse — Minimal native Win32 HTML browser written in Dopant.
+
+import "std/os"
+import "std/strings"
+import "./html"
+import "./netfetch"
+import "./layout"
+import "./win32"
+
+type BrowserApp {
+    win: win32.Window
+    current_url: str
+    raw_html: str
+    dom: html.Node
+    doc: layout.LayoutDoc
+    history: list[str]
+    scroll_y: i64
+    base_status: str
+    hover_href: str
+}
+
+fun home_html(): str {
+    let raw = embed("home.html")
+    ret str(view(raw))
+}
+
+fun escape_html(s: str): str {
+    let a = strings.replace_all(s, "&", "&amp;")
+    let b = strings.replace_all(a, "<", "&lt;")
+    ret strings.replace_all(b, ">", "&gt;")
+}
+
+fun is_plain_text(content_type: str, final_url: str): bool {
+    let ct = strings.lower_ascii(content_type)
+    if strings.starts_with(ct, "text/plain") || strings.starts_with(ct, "text/markdown") || strings.starts_with(ct, "application/json") {
+        ret true
+    }
+    let u = strings.lower_ascii(final_url)
+    ret strings.ends_with(u, ".md") || strings.ends_with(u, ".txt") || strings.ends_with(u, ".json")
+}
+
+fun error_html(target: str, message: str): str {
+    ret f"<html><head><title>Error — dbrowse</title></head><body><h1>Could not load page</h1><p><b>URL:</b> <code>{target}</code></p><p>{message}</p><p><a href=\"about:home\">Return to dbrowse home</a></p></body></html>"
+}
+
+fun signed_low16(v: i64): i64 {
+    let x = v & 0xFFFF
+    if x >= 32768 { ret x - 65536 }
+    ret x
+}
+
+fun signed_high16(v: i64): i64 {
+    let x = (v >> 16) & 0xFFFF
+    if x >= 32768 { ret x - 65536 }
+    ret x
+}
+
+fun relayout(app: BrowserApp): void {
+    let w = app.win
+    let measure = fun(text: str, style: i64): i64 {
+        ret win32.measure_text(w, text, style)
+    }
+    app.doc = layout.build_layout(app.dom, w.shared.bmp_w, measure)
+    clamp_scroll(app)
+}
+
+fun clamp_scroll(app: BrowserApp): void {
+    let vp_h = win32.viewport_height(app.win)
+    let max_scroll = app.doc.total_height - vp_h
+    if max_scroll < 0 { max_scroll = 0 }
+    if app.scroll_y < 0 { app.scroll_y = 0 }
+    if app.scroll_y > max_scroll { app.scroll_y = max_scroll }
+}
+
+fun current_status(app: BrowserApp): str {
+    if app.hover_href.len > 0 {
+        ret "Link: " + netfetch.resolve_url(app.current_url, app.hover_href)
+    }
+    ret app.base_status
+}
+
+fun repaint(app: BrowserApp): void {
+    win32.render_doc(app.win, app.doc, app.scroll_y, current_status(app))
+}
+
+fun navigate(app: BrowserApp, raw_target: str, push_history: bool): void {
+    let target = netfetch.normalize_input(raw_target)
+    if target.len == 0 { ret }
+
+    if push_history && app.current_url.len > 0 && app.current_url != target {
+        push(app.history, app.current_url)
+    }
+
+    win32.set_url_box(app.win, target)
+    win32.set_title(app.win, "Loading... — dbrowse")
+    app.base_status = "Loading " + target + " ..."
+    app.hover_href = ""
+    app.win.shared.hovering_link = 0
+    repaint(app)
+
+    if target == "about:home" {
+        app.current_url = "about:home"
+        app.raw_html = home_html()
+        app.dom = html.parse(app.raw_html)
+        app.scroll_y = 0
+        relayout(app)
+        app.base_status = f"about:home · {app.doc.items.len} items · {app.doc.links.len} links"
+    } else {
+        match netfetch.fetch(target) {
+            ok(res) => {
+                app.current_url = res.final_url
+                win32.set_url_box(app.win, res.final_url)
+                let html_src = res.body
+                if is_plain_text(res.content_type, res.final_url) {
+                    html_src = "<html><head><title>" + escape_html(res.final_url) + "</title></head><body><pre>" + escape_html(res.body) + "</pre></body></html>"
+                }
+                app.raw_html = html_src
+                app.dom = html.parse(html_src)
+                app.scroll_y = 0
+                relayout(app)
+                app.base_status = f"HTTP {res.status} · {res.body.len} B · {app.doc.items.len} items · {app.doc.links.len} links"
+            }
+            err(e) => {
+                app.current_url = target
+                app.raw_html = error_html(target, str(e))
+                app.dom = html.parse(app.raw_html)
+                app.scroll_y = 0
+                relayout(app)
+                app.base_status = "Error: " + str(e)
+            }
+        }
+    }
+
+    let title = app.doc.title
+    if title.len == 0 { title = app.current_url }
+    win32.set_title(app.win, title + " — dbrowse")
+    repaint(app)
+}
+
+fun go_back(app: BrowserApp): void {
+    match pop(app.history) {
+        some(prev) => navigate(app, prev, false)
+        none => {}
+    }
+}
+
+fun scroll_by(app: BrowserApp, delta: i64): void {
+    let old = app.scroll_y
+    app.scroll_y += delta
+    clamp_scroll(app)
+    if app.scroll_y != old {
+        repaint(app)
+    }
+}
+
+fun dump_layout_cli(raw_target: str): void {
+    let target = netfetch.normalize_input(raw_target)
+    let body = ""
+    let status = 200
+    let final_url = target
+    if target == "about:home" {
+        body = home_html()
+    } else {
+        let res = netfetch.fetch(target) ?? panic("fetch failed")
+        status = res.status
+        final_url = res.final_url
+        body = res.body
+    }
+    let dom = html.parse(body)
+    let fixed = fun(text: str, style: i64): i64 {
+        let cw = 8
+        if style == layout.STYLE_H1 { cw = 14 }
+        if style == layout.STYLE_H2 { cw = 12 }
+        ret text.len * cw
+    }
+    let doc = layout.build_layout(dom, 960, fixed)
+    println(f"URL: {final_url}")
+    println(f"STATUS: {status}")
+    println(f"TITLE: {doc.title}")
+    println(f"ITEMS: {doc.items.len}")
+    println(f"LINKS: {doc.links.len}")
+    println(f"HEIGHT: {doc.total_height}")
+    let shown = 0
+    for lnk in doc.links {
+        if shown >= 5 { break }
+        println(f"LINK[{shown}]: ({lnk.x},{lnk.y},{lnk.w},{lnk.h}) -> {lnk.href}")
+        shown += 1
+    }
+}
+
+fun main(): void {
+    let args = os.args()
+    let start_url = "about:home"
+    let dump_mode = false
+    for i in 1..args.len {
+        if args[i] == "--dump-layout" {
+            dump_mode = true
+        } else {
+            start_url = args[i]
+        }
+    }
+
+    if dump_mode {
+        dump_layout_cli(start_url)
+        ret
+    }
+
+    let win = win32.create_window("dbrowse", 1040, 740)
+    defer { win32.destroy_resources(win) }
+
+    let empty_dom = html.parse("")
+    let empty_doc = layout.LayoutDoc { title: "", items: list[layout.DisplayItem] {}, links: list[layout.LinkRect] {}, total_height: 0 }
+    let app = BrowserApp {
+        win: win,
+        current_url: "",
+        raw_html: "",
+        dom: empty_dom,
+        doc: empty_doc,
+        history: list[str] {},
+        scroll_y: 0,
+        base_status: "Ready",
+        hover_href: ""
+    }
+
+    navigate(app, start_url, false)
+
+    let msg = win32.WinMsg { hwnd: 0, message: u32(0), pad0: u32(0), wparam: 0, lparam: 0, time: u32(0), pt_x: i32(0), pt_y: i32(0), pad1: u32(0) }
+
+    for true {
+        let got = win32.next_message(msg)
+        if got <= 0 { break }
+
+        let mid = i64(msg.message)
+
+        # Enter inside URL edit box navigates immediately
+        if mid == win32.WM_KEYDOWN && msg.hwnd == win.shared.edit_url && msg.wparam == 13 {
+            let typed = win32.get_url_box(win)
+            win32.focus_page(win)
+            navigate(app, typed, true)
+            continue
+        }
+
+        # Ctrl+L focuses URL bar from anywhere
+        if mid == win32.WM_KEYDOWN && msg.wparam == 76 && win32.is_ctrl_down() {
+            win32.focus_url_box(win)
+            continue
+        }
+
+        # F5 reloads current page
+        if mid == win32.WM_KEYDOWN && msg.wparam == 116 {
+            navigate(app, app.current_url, false)
+            continue
+        }
+
+        # Alt+Left navigates back
+        if mid == win32.WM_KEYDOWN && msg.wparam == 37 && win32.is_alt_down() {
+            go_back(app)
+            continue
+        }
+
+        # Page keyboard scrolling (only when URL edit box does not have focus)
+        if mid == win32.WM_KEYDOWN && msg.hwnd != win.shared.edit_url {
+            let vk = msg.wparam
+            let vp = win32.viewport_height(win)
+            if vk == 40 {
+                scroll_by(app, 48)
+                continue
+            }
+            if vk == 38 {
+                scroll_by(app, -48)
+                continue
+            }
+            if vk == 34 || vk == 32 {
+                scroll_by(app, vp - 48)
+                continue
+            }
+            if vk == 33 {
+                scroll_by(app, -(vp - 48))
+                continue
+            }
+            if vk == 36 {
+                app.scroll_y = 0
+                repaint(app)
+                continue
+            }
+            if vk == 35 {
+                app.scroll_y = app.doc.total_height
+                clamp_scroll(app)
+                repaint(app)
+                continue
+            }
+            if vk == 8 {
+                go_back(app)
+                continue
+            }
+        }
+
+        # Mouse wheel scrolling anywhere in window
+        if mid == win32.WM_MOUSEWHEEL {
+            let wheel = signed_high16(msg.wparam)
+            let step = -(wheel * 60) / 120
+            scroll_by(app, step)
+            continue
+        }
+
+        # Hover link detection + hand cursor
+        if mid == win32.WM_MOUSEMOVE && msg.hwnd == win.hwnd {
+            let mx = signed_low16(msg.lparam)
+            let my = signed_high16(msg.lparam)
+            let hit = ""
+            if my >= win32.CHROME_H && my < win32.CHROME_H + win32.viewport_height(win) {
+                hit = layout.hit_test_link(app.doc, mx, my - win32.CHROME_H + app.scroll_y)
+            }
+            if hit != app.hover_href {
+                app.hover_href = hit
+                if hit.len > 0 {
+                    win.shared.hovering_link = 1
+                } else {
+                    win.shared.hovering_link = 0
+                }
+                repaint(app)
+            }
+        }
+
+        # Click link in viewport
+        if mid == win32.WM_LBUTTONDOWN && msg.hwnd == win.hwnd {
+            win32.focus_page(win)
+            let mx = signed_low16(msg.lparam)
+            let my = signed_high16(msg.lparam)
+            if my >= win32.CHROME_H && my < win32.CHROME_H + win32.viewport_height(win) {
+                let href = layout.hit_test_link(app.doc, mx, my - win32.CHROME_H + app.scroll_y)
+                if href.len > 0 {
+                    let resolved = netfetch.resolve_url(app.current_url, href)
+                    if resolved.len > 0 {
+                        navigate(app, resolved, true)
+                    }
+                }
+            }
+        }
+
+        win32.pump_message(msg)
+
+        # Drain synchronous events signaled from wnd_proc
+        if win.shared.resized != 0 {
+            win.shared.resized = 0
+            win32.resize_backbuffer(win)
+            relayout(app)
+            repaint(app)
+        }
+        if win.shared.pending_cmd != 0 {
+            let cmd = win.shared.pending_cmd
+            win.shared.pending_cmd = 0
+            if cmd == win32.ID_BTN_BACK {
+                go_back(app)
+            } else if cmd == win32.ID_BTN_GO {
+                let typed = win32.get_url_box(win)
+                win32.focus_page(win)
+                navigate(app, typed, true)
+            } else if cmd == win32.ID_BTN_HOME {
+                win32.focus_page(win)
+                navigate(app, "about:home", true)
+            }
+        }
+    }
+
+    println("DBROWSE_CLOSED")
+}
