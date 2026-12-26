@@ -72,6 +72,8 @@ _gc_class_sizes:
     dq 8, 16, 24, 32, 48, 64, 128, 256
 _gc_class_slots:
     dq 8192, 4096, 2730, 2048, 1365, 1024, 512, 256
+_gc_class_recip:
+    dq 524288, 262144, 174763, 131072, 87382, 65536, 32768, 16384
 
 section .text
 
@@ -559,93 +561,86 @@ _gc_mark_large_done:
     pop rbp
     ret
 
-; Mark an exact small-slot base (unsigned bounds). Returns 1 if address is inside arena.
+; Mark an exact small-slot base (unsigned bounds). Leaf function; preserves rbx/rsi/rdi.
+; Returns 1 if address is inside arena, 0 otherwise.
 _gc_mark_small_candidate:
-    push rbp
-    mov rbp, rsp
-    sub rsp, 64
-    mov [rbp-8], rcx
     mov r8, [_gc_small_arena]
     cmp rcx, r8
     jb _gc_mark_small_outside
-    mov r9, [_gc_small_arena_end]
-    cmp rcx, r9
+    cmp rcx, [_gc_small_arena_end]
     jae _gc_mark_small_outside
-    sub rcx, r8
-    mov rax, rcx
+    sub rcx, r8                     ; arena byte offset
+    mov r9, rcx
+    mov rdx, rcx
     mov cl, 16
-    shr rax, cl
-    cmp rax, [_gc_small_page_count]
+    shr r9, cl                      ; page index
+    cmp r9, [_gc_small_page_count]
     jge _gc_mark_small_owned
-    mov [rbp-16], rax               ; page index
-    mov rdx, [rbp-8]
-    sub rdx, r8
-    and rdx, 65535                  ; page byte offset
+    and rdx, 65535                  ; page byte offset (0..65535)
     mov r8, [_gc_small_page_classes]
-    movzx ecx, byte [r8+rax]
-    test ecx, ecx
+    movzx r10d, byte [r8+r9]
+    test r10d, r10d
     jz _gc_mark_small_owned
-    dec rcx
-    lea r9, [_gc_class_sizes]
-    mov rcx, [r9+rcx*8]             ; slot size
-    mov rax, rdx
-    cqo
-    idiv rcx
-    test rdx, rdx
-    jnz _gc_mark_small_owned        ; not an exact slot base
+    dec r10                         ; class index (0..7)
+    lea r8, [_gc_class_recip]
+    mov rax, [r8+r10*8]
+    imul rax, rdx
+    mov cl, 22
+    shr rax, cl                     ; exact floor(offset / slot_size) for 0..65535
+    lea r8, [_gc_class_sizes]
+    mov r11, [r8+r10*8]             ; slot size
+    imul r11, rax
+    cmp r11, rdx
+    jne _gc_mark_small_owned        ; not an exact slot base
     mov r8, [_gc_small_page_bumps]
-    mov r9, [rbp-16]
     cmp rax, [r8+r9*8]
     jge _gc_mark_small_owned
     mov r8, [_gc_small_page_alloc_maps]
     mov r8, [r8+r9*8]
-    movzx ecx, byte [r8+rax]
-    test ecx, ecx
+    movzx r10d, byte [r8+rax]
+    test r10d, r10d
     jz _gc_mark_small_owned
-    mov [rbp-24], rcx               ; alloc flag (1=scan, 2=noscan)
     mov r8, [_gc_small_page_mark_maps]
     mov r8, [r8+r9*8]
     movzx ecx, byte [r8+rax]
     test ecx, ecx
     jnz _gc_mark_small_owned
     mov byte [r8+rax], 1
-    cmp qword [rbp-24], 2
-    je _gc_mark_small_owned
-    mov r10, r9
-    imul r10, 8192
-    add r10, rax
-    add r10, r10
-    inc r10
-    mov r8, [_gc_work]
-    mov r9, [_gc_work_count]
-    mov [r8+r9*8], r10
+    cmp r10, 2
+    je _gc_mark_small_owned         ; no-scan slot: mark only, do not enqueue
+    mov cl, 13
+    shl r9, cl                      ; page_idx * 8192
+    add r9, rax
+    add r9, r9
     inc r9
-    mov [_gc_work_count], r9
+    mov r8, [_gc_work]
+    mov r10, [_gc_work_count]
+    mov [r8+r10*8], r9
+    inc r10
+    mov [_gc_work_count], r10
 _gc_mark_small_owned:
-    mov rax, 1
-    mov rsp, rbp
-    pop rbp
+    mov eax, 1
     ret
 _gc_mark_small_outside:
     xor eax, eax
-    mov rsp, rbp
-    pop rbp
     ret
 
 ; Mark one candidate (small or large). rcx=candidate.
 _gc_mark_candidate:
-    push rbp
-    mov rbp, rsp
-    sub rsp, 32
-    mov [rbp-8], rcx
-    call _gc_mark_small_candidate
-    test rax, rax
-    jnz _gc_mark_candidate_done
-    mov rcx, [rbp-8]
-    call _gc_mark_large_candidate
-_gc_mark_candidate_done:
-    mov rsp, rbp
-    pop rbp
+    mov rax, rcx
+    and rax, 7
+    jnz _gc_mark_candidate_ret
+    cmp rcx, [_gc_small_arena]
+    jb _gc_mark_candidate_large
+    cmp rcx, [_gc_small_arena_end]
+    jb _gc_mark_small_candidate
+_gc_mark_candidate_large:
+    cmp rcx, [_gc_low_addr]
+    jb _gc_mark_candidate_ret
+    cmp rcx, [_gc_high_addr]
+    ja _gc_mark_candidate_ret
+    jmp _gc_mark_large_candidate
+_gc_mark_candidate_ret:
     ret
 
 ; Scan explicit global root [_argv] and every aligned 8-byte word on active stack.
@@ -674,10 +669,21 @@ _gc_mark_roots_done:
     ret
 
 ; Transitively scan every marked payload as aligned 8-byte words.
+; Inline range + alignment filtering skips zeros/small ints/non-heap words with 0 calls.
 _gc_drain_marks:
     push rbp
     mov rbp, rsp
-    sub rsp, 64
+    sub rsp, 80
+    mov [rbp-8], rbx
+    mov [rbp-16], rsi
+    mov [rbp-24], rdi
+    mov rdi, [_gc_small_arena]
+    mov rax, [_gc_small_arena_end]
+    mov [rbp-40], rax
+    mov rax, [_gc_low_addr]
+    mov [rbp-48], rax
+    mov rax, [_gc_high_addr]
+    mov [rbp-56], rax
 _gc_drain_next_object:
     mov rax, [_gc_work_count]
     test rax, rax
@@ -692,12 +698,14 @@ _gc_drain_next_object:
     mov cl, 1
     shr rax, cl
     mov r8, [_gc_objects]
-    mov r9, [r8+rax*8]
-    mov [rbp-16], r9
+    mov rbx, [r8+rax*8]             ; cur ptr
     mov r8, [_gc_sizes]
-    mov r9, [r8+rax*8]
-    mov [rbp-24], r9
-    jmp _gc_drain_scan_ready
+    mov rsi, [r8+rax*8]             ; size (>0, since no-scan large objects are not enqueued)
+    mov cl, 3
+    shr rsi, cl
+    shl rsi, cl
+    add rsi, rbx                    ; end ptr (multiple of 8)
+    jmp _gc_drain_payload_loop
 _gc_drain_small_object:
     mov cl, 1
     shr rax, cl
@@ -710,28 +718,40 @@ _gc_drain_small_object:
     movzx ecx, byte [r8+r10]
     dec rcx
     lea r8, [_gc_class_sizes]
-    mov rcx, [r8+rcx*8]             ; slot size
-    mov [rbp-24], rcx
-    imul r10, 65536
-    imul r9, rcx
+    mov rsi, [r8+rcx*8]             ; slot size (always multiple of 8)
+    mov cl, 16
+    shl r10, cl
+    imul r9, rsi
     add r10, r9
-    add r10, [_gc_small_arena]
-    mov [rbp-16], r10
-_gc_drain_scan_ready:
-    mov qword [rbp-32], 0
+    add r10, rdi
+    mov rbx, r10                    ; cur ptr
+    add rsi, rbx                    ; end ptr
 _gc_drain_payload_loop:
-    mov rax, [rbp-32]
-    add rax, 8
-    cmp rax, [rbp-24]
-    jg _gc_drain_next_object
-    mov r8, [rbp-16]
-    mov r9, [rbp-32]
-    mov rcx, [r8+r9]
-    add r9, 8
-    mov [rbp-32], r9
-    call _gc_mark_candidate
+    cmp rbx, rsi
+    jae _gc_drain_next_object
+    mov rcx, [rbx]
+    add rbx, 8
+    mov rax, rcx
+    and rax, 7
+    jnz _gc_drain_payload_loop
+    cmp rcx, rdi
+    jb _gc_drain_check_large
+    cmp rcx, [rbp-40]
+    jb _gc_drain_call_small
+_gc_drain_check_large:
+    cmp rcx, [rbp-48]
+    jb _gc_drain_payload_loop
+    cmp rcx, [rbp-56]
+    ja _gc_drain_payload_loop
+    call _gc_mark_large_candidate
+    jmp _gc_drain_payload_loop
+_gc_drain_call_small:
+    call _gc_mark_small_candidate
     jmp _gc_drain_payload_loop
 _gc_drain_done:
+    mov rbx, [rbp-8]
+    mov rsi, [rbp-16]
+    mov rdi, [rbp-24]
     mov rsp, rbp
     pop rbp
     ret
