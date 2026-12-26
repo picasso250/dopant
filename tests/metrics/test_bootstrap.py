@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_fallback():
     """Exercise failure control flow without spending three more cold builds."""
     import build
-    for case in ("compile_error", "mismatch", "cold_error", "forced_cold"):
+    for case in ("compile_error", "converge", "mismatch", "cold_error", "forced_cold"):
         with tempfile.TemporaryDirectory() as td, patch.object(build, "BUILD", Path(td)):
             directory = Path(td)
             # Report paths are relative to ROOT, so use this isolated root.
@@ -28,7 +28,11 @@ def test_fallback():
                     if compiler == final and case in ("compile_error", "cold_error"):
                         raise subprocess.CalledProcessError(7, [str(compiler)])
                     output.parent.mkdir(parents=True, exist_ok=True)
-                    output.write_bytes(b"old-generation" if compiler == final else b"new-generation")
+                    if case == "mismatch" and len(calls) <= 3:
+                        # Diverging native generations: Gen 1, Gen 2, Gen 3 all differ.
+                        output.write_bytes(f"diverging-{len(calls)}".encode("utf8"))
+                    else:
+                        output.write_bytes(b"old-generation" if compiler == final else b"new-generation")
                     return 0.01
                 def python_seed(args, **kwargs):
                     if case == "cold_error":
@@ -44,14 +48,21 @@ def test_fallback():
                             raise AssertionError("failed cold build accepted")
                         assert final.read_bytes() == b"previous"
                         assert not (directory/"metrics/bootstrap.json").exists()
+                        assert run.call_count == 1
+                    elif case == "converge":
+                        build.bootstrap()
+                        assert final.read_bytes() == b"new-generation"
+                        report=json.loads((directory/"metrics/bootstrap.json").read_text("utf8"))
+                        assert report["mode"]=="native"
+                        assert len(calls) == 3 and run.call_count == 0
                     else:
                         build.bootstrap(cold=case=="forced_cold")
                         assert final.read_bytes() == b"new-generation"
                         report=json.loads((directory/"metrics/bootstrap.json").read_text("utf8"))
                         assert report["mode"]=="cold"
                         assert (final in calls) == (case!="forced_cold")
-                    assert run.call_count == 1
-    print("PASS fallback control flow: compile failure, mismatch, forced cold, preserve previous on failure")
+                        assert run.call_count == 1
+    print("PASS fallback control flow: compile failure, gen2==gen3 convergence, divergence mismatch, forced cold, preserve previous on failure")
 
 
 def main():
