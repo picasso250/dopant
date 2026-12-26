@@ -1,0 +1,1834 @@
+# L1 minimal JavaScript runtime, evaluator, standard builtins, and DOM bridge.
+
+import "std/strings"
+import "std/math"
+import "std/encoding/json"
+import "../html"
+import "../netfetch"
+
+pub enum ValKind {
+    Undef
+    Null
+    Bool
+    Num
+    Str
+    Array
+    Object
+    Fn
+    NativeFn
+    Elem
+    StyleObj
+    ClassListObj
+    DocumentObj
+}
+
+pub type Env {
+    vars: map[str, Val]
+    parent: option[Env]
+}
+
+pub type Val {
+    kind: ValKind
+    num: f64
+    flag: bool
+    text: str
+    arr: list[Val]
+    obj: map[str, Val]
+    params: list[str]
+    body: list[Stmt]
+    closure: option[Env]
+    elem: option[html.Node]
+}
+
+pub type Listener {
+    node: html.Node
+    event: str
+    handler: Val
+}
+
+pub type JsRuntime {
+    root: html.Node
+    base_url: str
+    global: Env
+    listeners: list[Listener]
+    logs: list[str]
+    errors: list[str]
+    dirty: bool
+    title_changed: bool
+    steps: i64
+    max_steps: i64
+    depth: i64
+    max_depth: i64
+    has_throw: bool
+    thrown: Val
+}
+
+enum FlowKind {
+    Normal
+    Return
+    Break
+    Continue
+    Throw
+}
+
+type EvalRes {
+    flow: FlowKind
+    val: Val
+}
+
+# ---- Value constructors ----
+
+fun v_undef(): Val {
+    ret Val { kind: ValKind.Undef, num: 0.0, flag: false, text: "", arr: list[Val] {}, obj: map[str, Val] {}, params: list[str] {}, body: list[Stmt] {}, closure: none, elem: none }
+}
+
+fun v_null(): Val {
+    let v = v_undef()
+    v.kind = ValKind.Null
+    ret v
+}
+
+fun v_bool(b: bool): Val {
+    let v = v_undef()
+    v.kind = ValKind.Bool
+    v.flag = b
+    ret v
+}
+
+fun v_num(n: f64): Val {
+    let v = v_undef()
+    v.kind = ValKind.Num
+    v.num = n
+    ret v
+}
+
+fun v_str(s: str): Val {
+    let v = v_undef()
+    v.kind = ValKind.Str
+    v.text = s
+    ret v
+}
+
+fun v_arr(items: list[Val]): Val {
+    let v = v_undef()
+    v.kind = ValKind.Array
+    v.arr = items
+    ret v
+}
+
+fun v_obj(props: map[str, Val]): Val {
+    let v = v_undef()
+    v.kind = ValKind.Object
+    v.obj = props
+    ret v
+}
+
+fun v_native(name: str): Val {
+    let v = v_undef()
+    v.kind = ValKind.NativeFn
+    v.text = name
+    ret v
+}
+
+fun v_fn(params: list[str], body: list[Stmt], env: Env): Val {
+    let v = v_undef()
+    v.kind = ValKind.Fn
+    v.params = params
+    v.body = body
+    v.closure = some(env)
+    ret v
+}
+
+fun v_elem(node: html.Node): Val {
+    let v = v_undef()
+    v.kind = ValKind.Elem
+    v.elem = some(node)
+    ret v
+}
+
+fun v_style(node: html.Node): Val {
+    let v = v_undef()
+    v.kind = ValKind.StyleObj
+    v.elem = some(node)
+    ret v
+}
+
+fun v_classlist(node: html.Node): Val {
+    let v = v_undef()
+    v.kind = ValKind.ClassListObj
+    v.elem = some(node)
+    ret v
+}
+
+fun v_doc(): Val {
+    let v = v_undef()
+    v.kind = ValKind.DocumentObj
+    ret v
+}
+
+# ---- Conversions & equality ----
+
+fun format_js_num(n: f64): str {
+    if math.is_nan(n) { ret "NaN" }
+    if math.is_inf(n) {
+        if n < 0.0 { ret "-Infinity" }
+        ret "Infinity"
+    }
+    let tr = math.trunc(n)
+    if tr == n && n >= -9007199254740992.0 && n <= 9007199254740992.0 {
+        ret str(i64(tr))
+    }
+    ret format_f64(n)
+}
+
+pub fun to_str(v: Val): str {
+    match v.kind {
+        ValKind.Undef => ret "undefined"
+        ValKind.Null => ret "null"
+        ValKind.Bool => {
+            if v.flag { ret "true" }
+            ret "false"
+        }
+        ValKind.Num => ret format_js_num(v.num)
+        ValKind.Str => ret v.text
+        ValKind.Array => {
+            let parts: list[str] = list[str] {}
+            for item in v.arr { push(parts, to_str(item)) }
+            ret strings.join(view(parts), ",")
+        }
+        ValKind.Object => ret "[object Object]"
+        ValKind.Fn | ValKind.NativeFn => ret "[Function]"
+        ValKind.Elem => {
+            match v.elem {
+                some(nd) => ret "[Element <" + nd.tag + ">]"
+                none => ret "[Element]"
+            }
+        }
+        ValKind.StyleObj => ret "[CSSStyleDeclaration]"
+        ValKind.ClassListObj => ret "[DOMTokenList]"
+        ValKind.DocumentObj => ret "[Document]"
+    }
+}
+
+pub fun to_num(v: Val): f64 {
+    match v.kind {
+        ValKind.Undef => ret 0.0 / 0.0
+        ValKind.Null => ret 0.0
+        ValKind.Bool => {
+            if v.flag { ret 1.0 }
+            ret 0.0
+        }
+        ValKind.Num => ret v.num
+        ValKind.Str => {
+            let t = strings.trim(v.text)
+            if t.len == 0 { ret 0.0 }
+            ret parse_f64(t) ?? (0.0 / 0.0)
+        }
+        ValKind.Array | ValKind.Object | ValKind.Fn | ValKind.NativeFn | ValKind.Elem | ValKind.StyleObj | ValKind.ClassListObj | ValKind.DocumentObj => ret 0.0 / 0.0
+    }
+}
+
+pub fun is_truthy(v: Val): bool {
+    match v.kind {
+        ValKind.Undef | ValKind.Null => ret false
+        ValKind.Bool => ret v.flag
+        ValKind.Num => ret v.num != 0.0 && !math.is_nan(v.num)
+        ValKind.Str => ret v.text.len > 0
+        ValKind.Array | ValKind.Object | ValKind.Fn | ValKind.NativeFn | ValKind.Elem | ValKind.StyleObj | ValKind.ClassListObj | ValKind.DocumentObj => ret true
+    }
+}
+
+fun js_typeof(v: Val): str {
+    match v.kind {
+        ValKind.Undef => ret "undefined"
+        ValKind.Null => ret "object"
+        ValKind.Bool => ret "boolean"
+        ValKind.Num => ret "number"
+        ValKind.Str => ret "string"
+        ValKind.Fn | ValKind.NativeFn => ret "function"
+        ValKind.Array | ValKind.Object | ValKind.Elem | ValKind.StyleObj | ValKind.ClassListObj | ValKind.DocumentObj => ret "object"
+    }
+}
+
+fun same_node(a: html.Node, b: html.Node): bool {
+    ret ptr(a) == ptr(b)
+}
+
+fun strict_eq(a: Val, b: Val): bool {
+    match a.kind {
+        ValKind.Undef => {
+            match b.kind { ValKind.Undef => ret true, _ => ret false }
+        }
+        ValKind.Null => {
+            match b.kind { ValKind.Null => ret true, _ => ret false }
+        }
+        ValKind.Bool => {
+            match b.kind { ValKind.Bool => ret a.flag == b.flag, _ => ret false }
+        }
+        ValKind.Num => {
+            match b.kind { ValKind.Num => ret a.num == b.num, _ => ret false }
+        }
+        ValKind.Str => {
+            match b.kind { ValKind.Str => ret a.text == b.text, _ => ret false }
+        }
+        ValKind.Elem => {
+            match b.kind {
+                ValKind.Elem => {
+                    match a.elem {
+                        some(na) => {
+                            match b.elem {
+                                some(nb) => ret same_node(na, nb)
+                                none => ret false
+                            }
+                        }
+                        none => ret false
+                    }
+                }
+                _ => ret false
+            }
+        }
+        ValKind.Array | ValKind.Object | ValKind.Fn | ValKind.NativeFn | ValKind.StyleObj | ValKind.ClassListObj | ValKind.DocumentObj => {
+            ret ptr(a) == ptr(b)
+        }
+    }
+}
+
+fun loose_eq(a: Val, b: Val): bool {
+    match a.kind {
+        ValKind.Null | ValKind.Undef => {
+            match b.kind { ValKind.Null | ValKind.Undef => ret true, _ => ret false }
+        }
+        _ => {}
+    }
+    if strict_eq(a, b) { ret true }
+    match a.kind {
+        ValKind.Num => {
+            match b.kind { ValKind.Str | ValKind.Bool => ret a.num == to_num(b), _ => ret false }
+        }
+        ValKind.Str => {
+            match b.kind { ValKind.Num | ValKind.Bool => ret to_num(a) == to_num(b), _ => ret false }
+        }
+        ValKind.Bool => ret to_num(a) == to_num(b)
+        _ => ret false
+    }
+}
+
+# ---- Scope / Environment ----
+
+fun make_env(parent: option[Env]): Env {
+    ret Env { vars: map[str, Val] {}, parent: parent }
+}
+
+fun env_get(env: Env, name: str): option[Val] {
+    match env.vars[name] {
+        some(v) => ret some(v)
+        none => {
+            match env.parent {
+                some(p) => ret env_get(p, name)
+                none => ret none
+            }
+        }
+    }
+}
+
+fun env_set(env: Env, name: str, val: Val): bool {
+    if env.vars.has(name) {
+        env.vars[name] = val
+        ret true
+    }
+    match env.parent {
+        some(p) => ret env_set(p, name, val)
+        none => ret false
+    }
+}
+
+# ---- DOM helpers ----
+
+fun node_has_class(node: html.Node, cls: str): bool {
+    let raw = html.attr(node, "class")
+    if raw.len == 0 { ret false }
+    for part in strings.split(raw, " ") {
+        if strings.trim(part) == cls { ret true }
+    }
+    ret false
+}
+
+fun match_simple_selector(node: html.Node, sel: str): bool {
+    match node.kind {
+        html.NodeKind.Element => {}
+        html.NodeKind.Document | html.NodeKind.Text => ret false
+    }
+    let s = strings.trim(sel)
+    if s.len == 0 { ret false }
+    if s == "*" { ret true }
+    if s[0] == '#' {
+        ret html.attr(node, "id") == s[1..s.len]
+    }
+    if s[0] == '.' {
+        ret node_has_class(node, s[1..s.len])
+    }
+    match strings.find(s, ".") {
+        some(dot) => {
+            let tag = strings.lower_ascii(s[0..dot])
+            let cls = s[dot + 1..s.len]
+            ret node.tag == tag && node_has_class(node, cls)
+        }
+        none => {}
+    }
+    match strings.find(s, "#") {
+        some(hash) => {
+            let tag = strings.lower_ascii(s[0..hash])
+            let id = s[hash + 1..s.len]
+            ret node.tag == tag && html.attr(node, "id") == id
+        }
+        none => {}
+    }
+    ret node.tag == strings.lower_ascii(s)
+}
+
+fun dom_query_all(node: html.Node, sel: str, out: list[html.Node]): void {
+    if match_simple_selector(node, sel) {
+        push(out, node)
+    }
+    for ch in node.children {
+        dom_query_all(ch, sel, out)
+    }
+}
+
+fun dom_get_by_id(node: html.Node, id: str): option[html.Node] {
+    match node.kind {
+        html.NodeKind.Element => {
+            if html.attr(node, "id") == id { ret some(node) }
+        }
+        html.NodeKind.Document | html.NodeKind.Text => {}
+    }
+    for ch in node.children {
+        match dom_get_by_id(ch, id) {
+            some(found) => ret some(found)
+            none => {}
+        }
+    }
+    ret none
+}
+
+fun dom_find_body(node: html.Node): option[html.Node] {
+    match node.kind {
+        html.NodeKind.Element => {
+            if node.tag == "body" { ret some(node) }
+        }
+        html.NodeKind.Document | html.NodeKind.Text => {}
+    }
+    for ch in node.children {
+        match dom_find_body(ch) {
+            some(found) => ret some(found)
+            none => {}
+        }
+    }
+    ret none
+}
+
+fun dom_find_parent(cur: html.Node, target: html.Node): option[html.Node] {
+    for ch in cur.children {
+        if same_node(ch, target) { ret some(cur) }
+        match dom_find_parent(ch, target) {
+            some(p) => ret some(p)
+            none => {}
+        }
+    }
+    ret none
+}
+
+fun dom_remove_child(parent: html.Node, child: html.Node): bool {
+    let kept: list[html.Node] = list[html.Node] {}
+    let removed = false
+    for ch in parent.children {
+        if same_node(ch, child) {
+            removed = true
+        } else {
+            push(kept, ch)
+        }
+    }
+    if removed { parent.children = kept }
+    ret removed
+}
+
+fun camel_to_kebab(prop: str): str {
+    let out: list[u8] = list[u8] {}
+    for i in 0..prop.len {
+        let b = prop[i]
+        if b >= 'A' && b <= 'Z' {
+            push(out, '-')
+            push(out, u8(i64(b) + 32))
+        } else {
+            push(out, b)
+        }
+    }
+    ret str(view(out))
+}
+
+fun style_get(node: html.Node, js_prop: str): str {
+    let target = camel_to_kebab(js_prop)
+    let raw = html.attr(node, "style")
+    let res = ""
+    for part in strings.split(raw, ";") {
+        let p = strings.trim(part)
+        match strings.find(p, ":") {
+            some(c) => {
+                let k = strings.lower_ascii(strings.trim(p[0..c]))
+                if k == target { res = strings.trim(p[c + 1..p.len]) }
+            }
+            none => {}
+        }
+    }
+    ret res
+}
+
+fun style_set(node: html.Node, js_prop: str, val: str): void {
+    let target = camel_to_kebab(js_prop)
+    let raw = html.attr(node, "style")
+    let kept: list[str] = list[str] {}
+    for part in strings.split(raw, ";") {
+        let p = strings.trim(part)
+        if p.len == 0 { continue }
+        match strings.find(p, ":") {
+            some(c) => {
+                let k = strings.lower_ascii(strings.trim(p[0..c]))
+                if k != target { push(kept, p) }
+            }
+            none => {}
+        }
+    }
+    let clean = strings.trim(val)
+    if clean.len > 0 {
+        push(kept, target + ": " + clean)
+    }
+    node.attrs["style"] = strings.join(view(kept), "; ")
+}
+
+fun classlist_tokens(node: html.Node): list[str] {
+    let out: list[str] = list[str] {}
+    for part in strings.split(html.attr(node, "class"), " ") {
+        let t = strings.trim(part)
+        if t.len > 0 { push(out, t) }
+    }
+    ret out
+}
+
+fun classlist_add(node: html.Node, cls: str): void {
+    if cls.len == 0 || node_has_class(node, cls) { ret }
+    let toks = classlist_tokens(node)
+    push(toks, cls)
+    node.attrs["class"] = strings.join(view(toks), " ")
+}
+
+fun classlist_remove(node: html.Node, cls: str): void {
+    let toks = classlist_tokens(node)
+    let kept: list[str] = list[str] {}
+    for t in toks {
+        if t != cls { push(kept, t) }
+    }
+    node.attrs["class"] = strings.join(view(kept), " ")
+}
+
+# ---- JSON bridge ----
+
+fun json_to_val(jv: json.Value): Val {
+    let k = jv.kind()
+    if k == "null" { ret v_null() }
+    if k == "bool" { ret v_bool(jv.as_bool() ?? false) }
+    if k == "number" { ret v_num(jv.as_f64() ?? 0.0) }
+    if k == "string" { ret v_str(jv.as_str() ?? "") }
+    if k == "array" {
+        let out: list[Val] = list[Val] {}
+        match jv.as_array() {
+            some(arr) => {
+                for item in arr { push(out, json_to_val(item)) }
+            }
+            none => {}
+        }
+        ret v_arr(out)
+    }
+    if k == "object" {
+        let out: map[str, Val] = map[str, Val] {}
+        match jv.as_object() {
+            some(m) => {
+                for key in m.keys() {
+                    match m[key] {
+                        some(mv) => { out[key] = json_to_val(mv) }
+                        none => {}
+                    }
+                }
+            }
+            none => {}
+        }
+        ret v_obj(out)
+    }
+    ret v_undef()
+}
+
+fun val_to_json(v: Val, depth: i64): json.Value {
+    if depth > 32 { ret json.Value.Null }
+    match v.kind {
+        ValKind.Null | ValKind.Undef => ret json.Value.Null
+        ValKind.Bool => ret json.Value.Bool(v.flag)
+        ValKind.Num => {
+            let s = format_js_num(v.num)
+            match json.number(s) {
+                ok(nv) => ret nv
+                err(_) => ret json.Value.Null
+            }
+        }
+        ValKind.Str => ret json.Value.String(v.text)
+        ValKind.Array => {
+            let items: list[json.Value] = list[json.Value] {}
+            for item in v.arr { push(items, val_to_json(item, depth + 1)) }
+            ret json.Value.Array(items)
+        }
+        ValKind.Object => {
+            let m: map[str, json.Value] = map[str, json.Value] {}
+            for k in v.obj.keys() {
+                match v.obj[k] {
+                    some(mv) => { m[k] = val_to_json(mv, depth + 1) }
+                    none => {}
+                }
+            }
+            ret json.Value.Object(m)
+        }
+        ValKind.Fn | ValKind.NativeFn | ValKind.Elem | ValKind.StyleObj | ValKind.ClassListObj | ValKind.DocumentObj => ret json.Value.Null
+    }
+}
+
+# ---- Runtime initialization ----
+
+pub fun new_runtime(root: html.Node, base_url: str): JsRuntime {
+    let g = make_env(none)
+    g.vars["document"] = v_doc()
+    g.vars["Number"] = v_native("Number")
+    g.vars["String"] = v_native("String")
+    g.vars["Boolean"] = v_native("Boolean")
+    g.vars["parseInt"] = v_native("parseInt")
+    g.vars["parseFloat"] = v_native("parseFloat")
+    g.vars["isNaN"] = v_native("isNaN")
+    g.vars["fetch"] = v_native("fetch")
+
+    let console_obj: map[str, Val] = map[str, Val] {}
+    console_obj["log"] = v_native("console.log")
+    console_obj["warn"] = v_native("console.log")
+    console_obj["error"] = v_native("console.log")
+    g.vars["console"] = v_obj(console_obj)
+
+    let math_obj: map[str, Val] = map[str, Val] {}
+    math_obj["PI"] = v_num(math.pi)
+    math_obj["E"] = v_num(math.e)
+    math_obj["floor"] = v_native("Math.floor")
+    math_obj["ceil"] = v_native("Math.ceil")
+    math_obj["round"] = v_native("Math.round")
+    math_obj["abs"] = v_native("Math.abs")
+    math_obj["min"] = v_native("Math.min")
+    math_obj["max"] = v_native("Math.max")
+    math_obj["sqrt"] = v_native("Math.sqrt")
+    g.vars["Math"] = v_obj(math_obj)
+
+    let json_obj: map[str, Val] = map[str, Val] {}
+    json_obj["parse"] = v_native("JSON.parse")
+    json_obj["stringify"] = v_native("JSON.stringify")
+    g.vars["JSON"] = v_obj(json_obj)
+
+    ret JsRuntime {
+        root: root,
+        base_url: base_url,
+        global: g,
+        listeners: list[Listener] {},
+        logs: list[str] {},
+        errors: list[str] {},
+        dirty: false,
+        title_changed: false,
+        steps: 0,
+        max_steps: 200000,
+        depth: 0,
+        max_depth: 128,
+        has_throw: false,
+        thrown: v_undef()
+    }
+}
+
+# ---- Native & Method dispatch ----
+
+fun js_throw(rt: JsRuntime, msg: str): EvalRes {
+    rt.has_throw = true
+    rt.thrown = v_str(msg)
+    ret EvalRes { flow: FlowKind.Throw, val: rt.thrown }
+}
+
+fun arg_or(args: list[Val], idx: i64): Val {
+    if idx >= 0 && idx < args.len { ret args[idx] }
+    ret v_undef()
+}
+
+fun call_val(rt: JsRuntime, fn_val: Val, this_val: Val, args: list[Val]): EvalRes {
+    if rt.depth >= rt.max_depth {
+        ret js_throw(rt, "Maximum call stack size exceeded")
+    }
+    match fn_val.kind {
+        ValKind.Fn => {
+            rt.depth += 1
+            let call_env = make_env(fn_val.closure)
+            call_env.vars["this"] = this_val
+            for i in 0..fn_val.params.len {
+                call_env.vars[fn_val.params[i]] = arg_or(args, i)
+            }
+            let res = eval_block_stmts(rt, fn_val.body, call_env)
+            rt.depth -= 1
+            match res.flow {
+                FlowKind.Return => ret EvalRes { flow: FlowKind.Normal, val: res.val }
+                FlowKind.Throw => ret res
+                FlowKind.Normal | FlowKind.Break | FlowKind.Continue => ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+            }
+        }
+        ValKind.NativeFn => ret call_native(rt, fn_val.text, this_val, args)
+        _ => ret js_throw(rt, "Value is not a function")
+    }
+}
+
+fun call_native(rt: JsRuntime, name: str, this_val: Val, args: list[Val]): EvalRes {
+    # Global helpers
+    if name == "console.log" {
+        let parts: list[str] = list[str] {}
+        for a in args { push(parts, to_str(a)) }
+        push(rt.logs, strings.join(view(parts), " "))
+        ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+    }
+    if name == "Number" { ret EvalRes { flow: FlowKind.Normal, val: v_num(to_num(arg_or(args, 0))) } }
+    if name == "String" { ret EvalRes { flow: FlowKind.Normal, val: v_str(to_str(arg_or(args, 0))) } }
+    if name == "Boolean" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(is_truthy(arg_or(args, 0))) } }
+    if name == "isNaN" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(math.is_nan(to_num(arg_or(args, 0)))) } }
+    if name == "parseInt" {
+        let s = strings.trim(to_str(arg_or(args, 0)))
+        let sign = 1
+        let idx = 0
+        if s.len > 0 && s[0] == '-' {
+            sign = -1
+            idx = 1
+        } else if s.len > 0 && s[0] == '+' {
+            idx = 1
+        }
+        let acc = 0
+        let any = false
+        for idx < s.len {
+            let c = i64(s[idx])
+            if c >= 48 && c <= 57 {
+                acc = acc * 10 + (c - 48)
+                any = true
+                idx += 1
+            } else { break }
+        }
+        if !any { ret EvalRes { flow: FlowKind.Normal, val: v_num(0.0 / 0.0) } }
+        ret EvalRes { flow: FlowKind.Normal, val: v_num(f64(acc * sign)) }
+    }
+    if name == "parseFloat" {
+        let s = strings.trim(to_str(arg_or(args, 0)))
+        ret EvalRes { flow: FlowKind.Normal, val: v_num(parse_f64(s) ?? (0.0 / 0.0)) }
+    }
+    # Math
+    if name == "Math.floor" { ret EvalRes { flow: FlowKind.Normal, val: v_num(math.floor(to_num(arg_or(args, 0)))) } }
+    if name == "Math.ceil" { ret EvalRes { flow: FlowKind.Normal, val: v_num(math.ceil(to_num(arg_or(args, 0)))) } }
+    if name == "Math.round" { ret EvalRes { flow: FlowKind.Normal, val: v_num(math.floor(to_num(arg_or(args, 0)) + 0.5)) } }
+    if name == "Math.abs" { ret EvalRes { flow: FlowKind.Normal, val: v_num(math.abs(to_num(arg_or(args, 0)))) } }
+    if name == "Math.sqrt" { ret EvalRes { flow: FlowKind.Normal, val: v_num(math.sqrt(to_num(arg_or(args, 0)))) } }
+    if name == "Math.min" {
+        if args.len == 0 { ret EvalRes { flow: FlowKind.Normal, val: v_num(1.0 / 0.0) } }
+        let m = to_num(args[0])
+        for i in 1..args.len { m = math.min(m, to_num(args[i])) }
+        ret EvalRes { flow: FlowKind.Normal, val: v_num(m) }
+    }
+    if name == "Math.max" {
+        if args.len == 0 { ret EvalRes { flow: FlowKind.Normal, val: v_num(-1.0 / 0.0) } }
+        let m = to_num(args[0])
+        for i in 1..args.len { m = math.max(m, to_num(args[i])) }
+        ret EvalRes { flow: FlowKind.Normal, val: v_num(m) }
+    }
+    # JSON
+    if name == "JSON.parse" {
+        let raw = to_str(arg_or(args, 0))
+        match json.parse(raw) {
+            ok(jv) => ret EvalRes { flow: FlowKind.Normal, val: json_to_val(jv) }
+            err(e) => ret js_throw(rt, "JSON.parse: " + str(e))
+        }
+    }
+    if name == "JSON.stringify" {
+        let jv = val_to_json(arg_or(args, 0), 0)
+        match json.stringify(jv) {
+            ok(s) => ret EvalRes { flow: FlowKind.Normal, val: v_str(s) }
+            err(e) => ret js_throw(rt, "JSON.stringify: " + str(e))
+        }
+    }
+    # Synchronous L1 fetch(url) returning a response object with .ok, .status, .body, .text(), .json(), .then()
+    if name == "fetch" {
+        let raw_url = to_str(arg_or(args, 0))
+        let resolved = netfetch.resolve_url(rt.base_url, raw_url)
+        if resolved.len == 0 { resolved = raw_url }
+        let resp: map[str, Val] = map[str, Val] {}
+        match netfetch.fetch(resolved) {
+            ok(r) => {
+                resp["ok"] = v_bool(r.status >= 200 && r.status < 300)
+                resp["status"] = v_num(f64(r.status))
+                resp["body"] = v_str(r.body)
+                resp["url"] = v_str(r.final_url)
+            }
+            err(e) => {
+                resp["ok"] = v_bool(false)
+                resp["status"] = v_num(0.0)
+                resp["body"] = v_str("")
+                resp["error"] = v_str(str(e))
+            }
+        }
+        resp["text"] = v_native("Response.text")
+        resp["json"] = v_native("Response.json")
+        resp["then"] = v_native("Thenable.then")
+        ret EvalRes { flow: FlowKind.Normal, val: v_obj(resp) }
+    }
+    if name == "Response.text" {
+        let body = this_val.obj["body"] ?? v_str("")
+        ret EvalRes { flow: FlowKind.Normal, val: body }
+    }
+    if name == "Response.json" {
+        let body = to_str(this_val.obj["body"] ?? v_str(""))
+        match json.parse(body) {
+            ok(jv) => ret EvalRes { flow: FlowKind.Normal, val: json_to_val(jv) }
+            err(e) => ret js_throw(rt, "Response.json: " + str(e))
+        }
+    }
+    if name == "Thenable.then" {
+        let cb = arg_or(args, 0)
+        let r = call_val(rt, cb, v_undef(), list[Val] { this_val })
+        match r.flow {
+            FlowKind.Throw => ret r
+            _ => {
+                let wrap: map[str, Val] = map[str, Val] {}
+                wrap["value"] = r.val
+                wrap["then"] = v_native("ThenableValue.then")
+                ret EvalRes { flow: FlowKind.Normal, val: v_obj(wrap) }
+            }
+        }
+    }
+    if name == "ThenableValue.then" {
+        let cb = arg_or(args, 0)
+        let inner = this_val.obj["value"] ?? v_undef()
+        ret call_val(rt, cb, v_undef(), list[Val] { inner })
+    }
+    # String methods
+    if name == "Str.trim" { ret EvalRes { flow: FlowKind.Normal, val: v_str(strings.trim(this_val.text)) } }
+    if name == "Str.toLowerCase" { ret EvalRes { flow: FlowKind.Normal, val: v_str(strings.lower_ascii(this_val.text)) } }
+    if name == "Str.toUpperCase" { ret EvalRes { flow: FlowKind.Normal, val: v_str(strings.upper_ascii(this_val.text)) } }
+    if name == "Str.includes" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(strings.contains(this_val.text, to_str(arg_or(args, 0)))) } }
+    if name == "Str.startsWith" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(strings.starts_with(this_val.text, to_str(arg_or(args, 0)))) } }
+    if name == "Str.endsWith" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(strings.ends_with(this_val.text, to_str(arg_or(args, 0)))) } }
+    if name == "Str.indexOf" {
+        let needle = to_str(arg_or(args, 0))
+        let pos = strings.find(this_val.text, needle) ?? -1
+        ret EvalRes { flow: FlowKind.Normal, val: v_num(f64(pos)) }
+    }
+    if name == "Str.split" {
+        let sep = to_str(arg_or(args, 0))
+        let out: list[Val] = list[Val] {}
+        if sep.len == 0 {
+            for i in 0..this_val.text.len { push(out, v_str(this_val.text[i..i + 1])) }
+        } else {
+            for p in strings.split(this_val.text, sep) { push(out, v_str(p)) }
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_arr(out) }
+    }
+    if name == "Str.replace" {
+        let a = to_str(arg_or(args, 0))
+        let b = to_str(arg_or(args, 1))
+        ret EvalRes { flow: FlowKind.Normal, val: v_str(strings.replace_all(this_val.text, a, b)) }
+    }
+    if name == "Str.slice" {
+        let s = this_val.text
+        let st = i64(to_num(arg_or(args, 0)))
+        let en = s.len
+        if args.len >= 2 { en = i64(to_num(args[1])) }
+        if st < 0 { st = s.len + st }
+        if en < 0 { en = s.len + en }
+        if st < 0 { st = 0 }
+        if en > s.len { en = s.len }
+        if en < st { ret EvalRes { flow: FlowKind.Normal, val: v_str("") } }
+        ret EvalRes { flow: FlowKind.Normal, val: v_str(s[st..en]) }
+    }
+    # Array methods
+    if name == "Arr.push" {
+        for a in args { push(this_val.arr, a) }
+        ret EvalRes { flow: FlowKind.Normal, val: v_num(f64(this_val.arr.len)) }
+    }
+    if name == "Arr.pop" {
+        match pop(this_val.arr) {
+            some(v) => ret EvalRes { flow: FlowKind.Normal, val: v }
+            none => ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+        }
+    }
+    if name == "Arr.join" {
+        let sep = ","
+        if args.len >= 1 { sep = to_str(args[0]) }
+        let parts: list[str] = list[str] {}
+        for item in this_val.arr { push(parts, to_str(item)) }
+        ret EvalRes { flow: FlowKind.Normal, val: v_str(strings.join(view(parts), sep)) }
+    }
+    if name == "Arr.slice" {
+        let st = 0
+        if args.len >= 1 { st = i64(to_num(args[0])) }
+        let en = this_val.arr.len
+        if args.len >= 2 { en = i64(to_num(args[1])) }
+        if st < 0 { st = this_val.arr.len + st }
+        if en < 0 { en = this_val.arr.len + en }
+        if st < 0 { st = 0 }
+        if en > this_val.arr.len { en = this_val.arr.len }
+        let out: list[Val] = list[Val] {}
+        if st < en {
+            for i in st..en { push(out, this_val.arr[i]) }
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_arr(out) }
+    }
+    if name == "Arr.includes" {
+        let needle = arg_or(args, 0)
+        for item in this_val.arr {
+            if strict_eq(item, needle) { ret EvalRes { flow: FlowKind.Normal, val: v_bool(true) } }
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_bool(false) }
+    }
+    if name == "Arr.indexOf" {
+        let needle = arg_or(args, 0)
+        for i in 0..this_val.arr.len {
+            if strict_eq(this_val.arr[i], needle) { ret EvalRes { flow: FlowKind.Normal, val: v_num(f64(i)) } }
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_num(-1.0) }
+    }
+    if name == "Arr.forEach" {
+        let cb = arg_or(args, 0)
+        for i in 0..this_val.arr.len {
+            let r = call_val(rt, cb, v_undef(), list[Val] { this_val.arr[i], v_num(f64(i)) })
+            match r.flow { FlowKind.Throw => ret r, _ => {} }
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+    }
+    if name == "Arr.map" {
+        let cb = arg_or(args, 0)
+        let out: list[Val] = list[Val] {}
+        for i in 0..this_val.arr.len {
+            let r = call_val(rt, cb, v_undef(), list[Val] { this_val.arr[i], v_num(f64(i)) })
+            match r.flow { FlowKind.Throw => ret r, _ => push(out, r.val) }
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_arr(out) }
+    }
+    if name == "Arr.filter" {
+        let cb = arg_or(args, 0)
+        let out: list[Val] = list[Val] {}
+        for i in 0..this_val.arr.len {
+            let r = call_val(rt, cb, v_undef(), list[Val] { this_val.arr[i], v_num(f64(i)) })
+            match r.flow {
+                FlowKind.Throw => ret r
+                _ => {
+                    if is_truthy(r.val) { push(out, this_val.arr[i]) }
+                }
+            }
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_arr(out) }
+    }
+    # Document methods
+    if name == "Doc.getElementById" {
+        let id = to_str(arg_or(args, 0))
+        match dom_get_by_id(rt.root, id) {
+            some(nd) => ret EvalRes { flow: FlowKind.Normal, val: v_elem(nd) }
+            none => ret EvalRes { flow: FlowKind.Normal, val: v_null() }
+        }
+    }
+    if name == "Doc.querySelector" {
+        let sel = to_str(arg_or(args, 0))
+        let found: list[html.Node] = list[html.Node] {}
+        dom_query_all(rt.root, sel, found)
+        if found.len > 0 { ret EvalRes { flow: FlowKind.Normal, val: v_elem(found[0]) } }
+        ret EvalRes { flow: FlowKind.Normal, val: v_null() }
+    }
+    if name == "Doc.querySelectorAll" {
+        let sel = to_str(arg_or(args, 0))
+        let found: list[html.Node] = list[html.Node] {}
+        dom_query_all(rt.root, sel, found)
+        let out: list[Val] = list[Val] {}
+        for nd in found { push(out, v_elem(nd)) }
+        ret EvalRes { flow: FlowKind.Normal, val: v_arr(out) }
+    }
+    if name == "Doc.createElement" {
+        let tag = to_str(arg_or(args, 0))
+        ret EvalRes { flow: FlowKind.Normal, val: v_elem(html.make_element(tag)) }
+    }
+    # Element methods
+    if name == "Elem.getAttribute" {
+        match this_val.elem {
+            some(nd) => {
+                let k = strings.lower_ascii(to_str(arg_or(args, 0)))
+                if nd.attrs.has(k) { ret EvalRes { flow: FlowKind.Normal, val: v_str(nd.attrs[k] ?? "") } }
+                ret EvalRes { flow: FlowKind.Normal, val: v_null() }
+            }
+            none => ret EvalRes { flow: FlowKind.Normal, val: v_null() }
+        }
+    }
+    if name == "Elem.setAttribute" {
+        match this_val.elem {
+            some(nd) => {
+                let k = strings.lower_ascii(to_str(arg_or(args, 0)))
+                let v = to_str(arg_or(args, 1))
+                nd.attrs[k] = v
+                rt.dirty = true
+            }
+            none => {}
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+    }
+    if name == "Elem.removeAttribute" {
+        match this_val.elem {
+            some(nd) => {
+                let k = strings.lower_ascii(to_str(arg_or(args, 0)))
+                nd.attrs.del(k)
+                rt.dirty = true
+            }
+            none => {}
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+    }
+    if name == "Elem.appendChild" {
+        match this_val.elem {
+            some(parent) => {
+                let ch_val = arg_or(args, 0)
+                match ch_val.elem {
+                    some(child) => {
+                        push(parent.children, child)
+                        rt.dirty = true
+                        ret EvalRes { flow: FlowKind.Normal, val: ch_val }
+                    }
+                    none => {}
+                }
+            }
+            none => {}
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+    }
+    if name == "Elem.removeChild" {
+        match this_val.elem {
+            some(parent) => {
+                let ch_val = arg_or(args, 0)
+                match ch_val.elem {
+                    some(child) => {
+                        if dom_remove_child(parent, child) { rt.dirty = true }
+                        ret EvalRes { flow: FlowKind.Normal, val: ch_val }
+                    }
+                    none => {}
+                }
+            }
+            none => {}
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+    }
+    if name == "Elem.remove" {
+        match this_val.elem {
+            some(child) => {
+                match dom_find_parent(rt.root, child) {
+                    some(parent) => {
+                        if dom_remove_child(parent, child) { rt.dirty = true }
+                    }
+                    none => {}
+                }
+            }
+            none => {}
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+    }
+    if name == "Elem.querySelector" {
+        match this_val.elem {
+            some(nd) => {
+                let sel = to_str(arg_or(args, 0))
+                let found: list[html.Node] = list[html.Node] {}
+                for ch in nd.children { dom_query_all(ch, sel, found) }
+                if found.len > 0 { ret EvalRes { flow: FlowKind.Normal, val: v_elem(found[0]) } }
+            }
+            none => {}
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_null() }
+    }
+    if name == "Elem.querySelectorAll" {
+        let out: list[Val] = list[Val] {}
+        match this_val.elem {
+            some(nd) => {
+                let sel = to_str(arg_or(args, 0))
+                let found: list[html.Node] = list[html.Node] {}
+                for ch in nd.children { dom_query_all(ch, sel, found) }
+                for fnd in found { push(out, v_elem(fnd)) }
+            }
+            none => {}
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_arr(out) }
+    }
+    if name == "Elem.addEventListener" {
+        match this_val.elem {
+            some(nd) => {
+                let ev = strings.lower_ascii(to_str(arg_or(args, 0)))
+                let cb = arg_or(args, 1)
+                push(rt.listeners, Listener { node: nd, event: ev, handler: cb })
+            }
+            none => {}
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+    }
+    # classList methods
+    if name == "ClassList.add" {
+        match this_val.elem {
+            some(nd) => {
+                for a in args { classlist_add(nd, to_str(a)) }
+                rt.dirty = true
+            }
+            none => {}
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+    }
+    if name == "ClassList.remove" {
+        match this_val.elem {
+            some(nd) => {
+                for a in args { classlist_remove(nd, to_str(a)) }
+                rt.dirty = true
+            }
+            none => {}
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+    }
+    if name == "ClassList.contains" {
+        match this_val.elem {
+            some(nd) => ret EvalRes { flow: FlowKind.Normal, val: v_bool(node_has_class(nd, to_str(arg_or(args, 0)))) }
+            none => ret EvalRes { flow: FlowKind.Normal, val: v_bool(false) }
+        }
+    }
+    if name == "ClassList.toggle" {
+        match this_val.elem {
+            some(nd) => {
+                let cls = to_str(arg_or(args, 0))
+                if node_has_class(nd, cls) {
+                    classlist_remove(nd, cls)
+                    rt.dirty = true
+                    ret EvalRes { flow: FlowKind.Normal, val: v_bool(false) }
+                }
+                classlist_add(nd, cls)
+                rt.dirty = true
+                ret EvalRes { flow: FlowKind.Normal, val: v_bool(true) }
+            }
+            none => ret EvalRes { flow: FlowKind.Normal, val: v_bool(false) }
+        }
+    }
+    ret js_throw(rt, "Unknown native function: " + name)
+}
+
+# ---- Property get/set ----
+
+fun get_prop(rt: JsRuntime, target: Val, key: str): Val {
+    match target.kind {
+        ValKind.Str => {
+            if key == "length" { ret v_num(f64(target.text.len)) }
+            if key == "trim" { ret v_native("Str.trim") }
+            if key == "toLowerCase" { ret v_native("Str.toLowerCase") }
+            if key == "toUpperCase" { ret v_native("Str.toUpperCase") }
+            if key == "includes" { ret v_native("Str.includes") }
+            if key == "startsWith" { ret v_native("Str.startsWith") }
+            if key == "endsWith" { ret v_native("Str.endsWith") }
+            if key == "indexOf" { ret v_native("Str.indexOf") }
+            if key == "split" { ret v_native("Str.split") }
+            if key == "replace" { ret v_native("Str.replace") }
+            if key == "slice" { ret v_native("Str.slice") }
+            match parse_i64(key) {
+                some(idx) => {
+                    if idx >= 0 && idx < target.text.len { ret v_str(target.text[idx..idx + 1]) }
+                }
+                none => {}
+            }
+            ret v_undef()
+        }
+        ValKind.Array => {
+            if key == "length" { ret v_num(f64(target.arr.len)) }
+            if key == "push" { ret v_native("Arr.push") }
+            if key == "pop" { ret v_native("Arr.pop") }
+            if key == "join" { ret v_native("Arr.join") }
+            if key == "slice" { ret v_native("Arr.slice") }
+            if key == "includes" { ret v_native("Arr.includes") }
+            if key == "indexOf" { ret v_native("Arr.indexOf") }
+            if key == "forEach" { ret v_native("Arr.forEach") }
+            if key == "map" { ret v_native("Arr.map") }
+            if key == "filter" { ret v_native("Arr.filter") }
+            match parse_i64(key) {
+                some(idx) => {
+                    if idx >= 0 && idx < target.arr.len { ret target.arr[idx] }
+                }
+                none => {}
+            }
+            ret v_undef()
+        }
+        ValKind.Object => {
+            ret target.obj[key] ?? v_undef()
+        }
+        ValKind.DocumentObj => {
+            if key == "title" { ret v_str(html.find_title(rt.root)) }
+            if key == "body" {
+                match dom_find_body(rt.root) {
+                    some(b) => ret v_elem(b)
+                    none => ret v_null()
+                }
+            }
+            if key == "getElementById" { ret v_native("Doc.getElementById") }
+            if key == "querySelector" { ret v_native("Doc.querySelector") }
+            if key == "querySelectorAll" { ret v_native("Doc.querySelectorAll") }
+            if key == "createElement" { ret v_native("Doc.createElement") }
+            ret v_undef()
+        }
+        ValKind.Elem => {
+            match target.elem {
+                some(nd) => {
+                    if key == "tagName" { ret v_str(strings.upper_ascii(nd.tag)) }
+                    if key == "id" { ret v_str(html.attr(nd, "id")) }
+                    if key == "className" { ret v_str(html.attr(nd, "class")) }
+                    if key == "textContent" || key == "innerText" { ret v_str(html.text_content(nd)) }
+                    if key == "style" { ret v_style(nd) }
+                    if key == "classList" { ret v_classlist(nd) }
+                    if key == "children" {
+                        let out: list[Val] = list[Val] {}
+                        for ch in nd.children {
+                            match ch.kind {
+                                html.NodeKind.Element => push(out, v_elem(ch))
+                                html.NodeKind.Document | html.NodeKind.Text => {}
+                            }
+                        }
+                        ret v_arr(out)
+                    }
+                    if key == "getAttribute" { ret v_native("Elem.getAttribute") }
+                    if key == "setAttribute" { ret v_native("Elem.setAttribute") }
+                    if key == "removeAttribute" { ret v_native("Elem.removeAttribute") }
+                    if key == "appendChild" { ret v_native("Elem.appendChild") }
+                    if key == "removeChild" { ret v_native("Elem.removeChild") }
+                    if key == "remove" { ret v_native("Elem.remove") }
+                    if key == "querySelector" { ret v_native("Elem.querySelector") }
+                    if key == "querySelectorAll" { ret v_native("Elem.querySelectorAll") }
+                    if key == "addEventListener" { ret v_native("Elem.addEventListener") }
+                }
+                none => {}
+            }
+            ret v_undef()
+        }
+        ValKind.StyleObj => {
+            match target.elem {
+                some(nd) => ret v_str(style_get(nd, key))
+                none => ret v_str("")
+            }
+        }
+        ValKind.ClassListObj => {
+            if key == "add" { ret v_native("ClassList.add") }
+            if key == "remove" { ret v_native("ClassList.remove") }
+            if key == "contains" { ret v_native("ClassList.contains") }
+            if key == "toggle" { ret v_native("ClassList.toggle") }
+            ret v_undef()
+        }
+        ValKind.Undef | ValKind.Null | ValKind.Bool | ValKind.Num | ValKind.Fn | ValKind.NativeFn => ret v_undef()
+    }
+}
+
+fun set_prop(rt: JsRuntime, target: Val, key: str, val: Val): void {
+    match target.kind {
+        ValKind.Object => {
+            target.obj[key] = val
+        }
+        ValKind.Array => {
+            match parse_i64(key) {
+                some(idx) => {
+                    if idx >= 0 {
+                        for target.arr.len <= idx { push(target.arr, v_undef()) }
+                        target.arr[idx] = val
+                    }
+                }
+                none => {}
+            }
+        }
+        ValKind.DocumentObj => {
+            if key == "title" {
+                let s = to_str(val)
+                html.set_title(rt.root, s)
+                rt.title_changed = true
+                rt.dirty = true
+            }
+        }
+        ValKind.Elem => {
+            match target.elem {
+                some(nd) => {
+                    if key == "id" {
+                        nd.attrs["id"] = to_str(val)
+                        rt.dirty = true
+                    } else if key == "className" {
+                        nd.attrs["class"] = to_str(val)
+                        rt.dirty = true
+                    } else if key == "textContent" || key == "innerText" {
+                        html.set_text_content(nd, to_str(val))
+                        rt.dirty = true
+                    } else if key == "innerHTML" {
+                        html.set_inner_html(nd, to_str(val))
+                        rt.dirty = true
+                    } else if key == "onclick" {
+                        push(rt.listeners, Listener { node: nd, event: "click", handler: val })
+                    }
+                }
+                none => {}
+            }
+        }
+        ValKind.StyleObj => {
+            match target.elem {
+                some(nd) => {
+                    style_set(nd, key, to_str(val))
+                    rt.dirty = true
+                }
+                none => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+# ---- Evaluator ----
+
+fun step_check(rt: JsRuntime): bool {
+    rt.steps += 1
+    ret rt.steps <= rt.max_steps
+}
+
+fun eval_block_stmts(rt: JsRuntime, stmts: list[Stmt], env: Env): EvalRes {
+    # Hoist function declarations in this block
+    for st in stmts {
+        match st.kind {
+            StmtKind.FnDecl => {
+                env.vars[st.name] = v_fn(st.params, st.body, env)
+            }
+            _ => {}
+        }
+    }
+    let last = v_undef()
+    for st in stmts {
+        let r = eval_stmt(rt, st, env)
+        match r.flow {
+            FlowKind.Normal => { last = r.val }
+            FlowKind.Return | FlowKind.Break | FlowKind.Continue | FlowKind.Throw => ret r
+        }
+    }
+    ret EvalRes { flow: FlowKind.Normal, val: last }
+}
+
+fun eval_stmt(rt: JsRuntime, st: Stmt, env: Env): EvalRes {
+    if !step_check(rt) { ret js_throw(rt, "Script step limit exceeded") }
+    match st.kind {
+        StmtKind.Empty | StmtKind.FnDecl => ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+        StmtKind.Expr => {
+            match st.expr {
+                some(e) => ret eval_expr(rt, e, env)
+                none => ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+            }
+        }
+        StmtKind.Block => {
+            let child = make_env(some(env))
+            ret eval_block_stmts(rt, st.body, child)
+        }
+        StmtKind.Var => {
+            let v = v_undef()
+            match st.expr {
+                some(e) => {
+                    let r = eval_expr(rt, e, env)
+                    match r.flow { FlowKind.Throw => ret r, _ => { v = r.val } }
+                }
+                none => {}
+            }
+            env.vars[st.name] = v
+            ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+        }
+        StmtKind.If => {
+            let cond = false
+            match st.expr {
+                some(e) => {
+                    let r = eval_expr(rt, e, env)
+                    match r.flow { FlowKind.Throw => ret r, _ => { cond = is_truthy(r.val) } }
+                }
+                none => {}
+            }
+            let child = make_env(some(env))
+            if cond { ret eval_block_stmts(rt, st.body, child) }
+            if st.alt.len > 0 { ret eval_block_stmts(rt, st.alt, child) }
+            ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+        }
+        StmtKind.While => {
+            for true {
+                if !step_check(rt) { ret js_throw(rt, "Script step limit exceeded") }
+                let cond = true
+                match st.expr {
+                    some(e) => {
+                        let r = eval_expr(rt, e, env)
+                        match r.flow { FlowKind.Throw => ret r, _ => { cond = is_truthy(r.val) } }
+                    }
+                    none => {}
+                }
+                if !cond { break }
+                let child = make_env(some(env))
+                let br = eval_block_stmts(rt, st.body, child)
+                match br.flow {
+                    FlowKind.Break => break
+                    FlowKind.Continue | FlowKind.Normal => {}
+                    FlowKind.Return | FlowKind.Throw => ret br
+                }
+            }
+            ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+        }
+        StmtKind.For => {
+            let loop_env = make_env(some(env))
+            match st.init {
+                some(ini) => {
+                    let ir = eval_stmt(rt, ini, loop_env)
+                    match ir.flow { FlowKind.Throw => ret ir, _ => {} }
+                }
+                none => {}
+            }
+            for true {
+                if !step_check(rt) { ret js_throw(rt, "Script step limit exceeded") }
+                let cond = true
+                match st.expr {
+                    some(ce) => {
+                        let cr = eval_expr(rt, ce, loop_env)
+                        match cr.flow { FlowKind.Throw => ret cr, _ => { cond = is_truthy(cr.val) } }
+                    }
+                    none => {}
+                }
+                if !cond { break }
+                let iter_env = make_env(some(loop_env))
+                let br = eval_block_stmts(rt, st.body, iter_env)
+                match br.flow {
+                    FlowKind.Break => break
+                    FlowKind.Return | FlowKind.Throw => ret br
+                    FlowKind.Normal | FlowKind.Continue => {}
+                }
+                match st.step {
+                    some(se) => {
+                        let sr = eval_expr(rt, se, loop_env)
+                        match sr.flow { FlowKind.Throw => ret sr, _ => {} }
+                    }
+                    none => {}
+                }
+            }
+            ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+        }
+        StmtKind.ForOf => {
+            let iter_val = v_undef()
+            match st.expr {
+                some(e) => {
+                    let r = eval_expr(rt, e, env)
+                    match r.flow { FlowKind.Throw => ret r, _ => { iter_val = r.val } }
+                }
+                none => {}
+            }
+            match iter_val.kind {
+                ValKind.Array => {
+                    for item in iter_val.arr {
+                        if !step_check(rt) { ret js_throw(rt, "Script step limit exceeded") }
+                        let iter_env = make_env(some(env))
+                        iter_env.vars[st.name] = item
+                        let br = eval_block_stmts(rt, st.body, iter_env)
+                        match br.flow {
+                            FlowKind.Break => break
+                            FlowKind.Return | FlowKind.Throw => ret br
+                            FlowKind.Normal | FlowKind.Continue => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+            ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+        }
+        StmtKind.Return => {
+            let v = v_undef()
+            match st.expr {
+                some(e) => {
+                    let r = eval_expr(rt, e, env)
+                    match r.flow { FlowKind.Throw => ret r, _ => { v = r.val } }
+                }
+                none => {}
+            }
+            ret EvalRes { flow: FlowKind.Return, val: v }
+        }
+        StmtKind.Break => ret EvalRes { flow: FlowKind.Break, val: v_undef() }
+        StmtKind.Continue => ret EvalRes { flow: FlowKind.Continue, val: v_undef() }
+        StmtKind.Throw => {
+            let v = v_undef()
+            match st.expr {
+                some(e) => {
+                    let r = eval_expr(rt, e, env)
+                    match r.flow { FlowKind.Throw => ret r, _ => { v = r.val } }
+                }
+                none => {}
+            }
+            rt.has_throw = true
+            rt.thrown = v
+            ret EvalRes { flow: FlowKind.Throw, val: v }
+        }
+        StmtKind.Try => {
+            let try_env = make_env(some(env))
+            let tr = eval_block_stmts(rt, st.body, try_env)
+            match tr.flow {
+                FlowKind.Throw => {
+                    rt.has_throw = false
+                    let catch_env = make_env(some(env))
+                    if st.name.len > 0 { catch_env.vars[st.name] = tr.val }
+                    ret eval_block_stmts(rt, st.alt, catch_env)
+                }
+                _ => ret tr
+            }
+        }
+    }
+}
+
+fun apply_compound(op: str, old: Val, rhs: Val): Val {
+    if op == "=" { ret rhs }
+    if op == "+=" {
+        match old.kind {
+            ValKind.Str => ret v_str(old.text + to_str(rhs))
+            _ => {
+                match rhs.kind {
+                    ValKind.Str => ret v_str(to_str(old) + rhs.text)
+                    _ => ret v_num(to_num(old) + to_num(rhs))
+                }
+            }
+        }
+    }
+    if op == "-=" { ret v_num(to_num(old) - to_num(rhs)) }
+    if op == "*=" { ret v_num(to_num(old) * to_num(rhs)) }
+    if op == "/=" { ret v_num(to_num(old) / to_num(rhs)) }
+    ret rhs
+}
+
+fun eval_expr(rt: JsRuntime, e: Expr, env: Env): EvalRes {
+    if !step_check(rt) { ret js_throw(rt, "Script step limit exceeded") }
+    match e.kind {
+        ExprKind.Num => ret EvalRes { flow: FlowKind.Normal, val: v_num(e.num) }
+        ExprKind.Str => ret EvalRes { flow: FlowKind.Normal, val: v_str(e.text) }
+        ExprKind.Bool => ret EvalRes { flow: FlowKind.Normal, val: v_bool(e.flag) }
+        ExprKind.Null => ret EvalRes { flow: FlowKind.Normal, val: v_null() }
+        ExprKind.Undef => ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+        ExprKind.This => {
+            ret EvalRes { flow: FlowKind.Normal, val: env_get(env, "this") ?? v_undef() }
+        }
+        ExprKind.Ident => {
+            match env_get(env, e.text) {
+                some(v) => ret EvalRes { flow: FlowKind.Normal, val: v }
+                none => ret js_throw(rt, "ReferenceError: " + e.text + " is not defined")
+            }
+        }
+        ExprKind.Fn => ret EvalRes { flow: FlowKind.Normal, val: v_fn(e.params, e.body, env) }
+        ExprKind.Array => {
+            let items: list[Val] = list[Val] {}
+            for it in e.items {
+                let r = eval_expr(rt, it, env)
+                match r.flow { FlowKind.Throw => ret r, _ => push(items, r.val) }
+            }
+            ret EvalRes { flow: FlowKind.Normal, val: v_arr(items) }
+        }
+        ExprKind.Object => {
+            let m: map[str, Val] = map[str, Val] {}
+            for ent in e.entries {
+                let r = eval_expr(rt, ent.val, env)
+                match r.flow { FlowKind.Throw => ret r, _ => { m[ent.key] = r.val } }
+            }
+            ret EvalRes { flow: FlowKind.Normal, val: v_obj(m) }
+        }
+        ExprKind.Unary => {
+            let sub = e.a ?? mk_expr(ExprKind.Undef)
+            if e.op == "typeof" {
+                match sub.kind {
+                    ExprKind.Ident => {
+                        match env_get(env, sub.text) {
+                            some(v) => ret EvalRes { flow: FlowKind.Normal, val: v_str(js_typeof(v)) }
+                            none => ret EvalRes { flow: FlowKind.Normal, val: v_str("undefined") }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let r = eval_expr(rt, sub, env)
+            match r.flow { FlowKind.Throw => ret r, _ => {} }
+            if e.op == "!" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(!is_truthy(r.val)) } }
+            if e.op == "-" { ret EvalRes { flow: FlowKind.Normal, val: v_num(-to_num(r.val)) } }
+            if e.op == "+" { ret EvalRes { flow: FlowKind.Normal, val: v_num(to_num(r.val)) } }
+            if e.op == "typeof" { ret EvalRes { flow: FlowKind.Normal, val: v_str(js_typeof(r.val)) } }
+            ret r
+        }
+        ExprKind.Ternary => {
+            let cr = eval_expr(rt, e.a ?? mk_expr(ExprKind.Undef), env)
+            match cr.flow { FlowKind.Throw => ret cr, _ => {} }
+            if is_truthy(cr.val) { ret eval_expr(rt, e.b ?? mk_expr(ExprKind.Undef), env) }
+            ret eval_expr(rt, e.c ?? mk_expr(ExprKind.Undef), env)
+        }
+        ExprKind.Binary => {
+            let la = e.a ?? mk_expr(ExprKind.Undef)
+            let rb = e.b ?? mk_expr(ExprKind.Undef)
+            let lr = eval_expr(rt, la, env)
+            match lr.flow { FlowKind.Throw => ret lr, _ => {} }
+            if e.op == "&&" {
+                if !is_truthy(lr.val) { ret lr }
+                ret eval_expr(rt, rb, env)
+            }
+            if e.op == "||" {
+                if is_truthy(lr.val) { ret lr }
+                ret eval_expr(rt, rb, env)
+            }
+            if e.op == "??" {
+                match lr.val.kind {
+                    ValKind.Null | ValKind.Undef => ret eval_expr(rt, rb, env)
+                    _ => ret lr
+                }
+            }
+            let rr = eval_expr(rt, rb, env)
+            match rr.flow { FlowKind.Throw => ret rr, _ => {} }
+            let lv = lr.val
+            let rv = rr.val
+            if e.op == "+" {
+                match lv.kind {
+                    ValKind.Str => ret EvalRes { flow: FlowKind.Normal, val: v_str(lv.text + to_str(rv)) }
+                    _ => {
+                        match rv.kind {
+                            ValKind.Str => ret EvalRes { flow: FlowKind.Normal, val: v_str(to_str(lv) + rv.text) }
+                            _ => ret EvalRes { flow: FlowKind.Normal, val: v_num(to_num(lv) + to_num(rv)) }
+                        }
+                    }
+                }
+            }
+            if e.op == "-" { ret EvalRes { flow: FlowKind.Normal, val: v_num(to_num(lv) - to_num(rv)) } }
+            if e.op == "*" { ret EvalRes { flow: FlowKind.Normal, val: v_num(to_num(lv) * to_num(rv)) } }
+            if e.op == "/" { ret EvalRes { flow: FlowKind.Normal, val: v_num(to_num(lv) / to_num(rv)) } }
+            if e.op == "%" {
+                let a = to_num(lv)
+                let b = to_num(rv)
+                ret EvalRes { flow: FlowKind.Normal, val: v_num(a - math.trunc(a / b) * b) }
+            }
+            if e.op == "===" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(strict_eq(lv, rv)) } }
+            if e.op == "!==" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(!strict_eq(lv, rv)) } }
+            if e.op == "==" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(loose_eq(lv, rv)) } }
+            if e.op == "!=" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(!loose_eq(lv, rv)) } }
+            if e.op == "<" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(to_num(lv) < to_num(rv)) } }
+            if e.op == "<=" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(to_num(lv) <= to_num(rv)) } }
+            if e.op == ">" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(to_num(lv) > to_num(rv)) } }
+            if e.op == ">=" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(to_num(lv) >= to_num(rv)) } }
+            ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+        }
+        ExprKind.Update => {
+            let target = e.a ?? mk_expr(ExprKind.Undef)
+            let delta = 1.0
+            if e.op == "--" { delta = -1.0 }
+            match target.kind {
+                ExprKind.Ident => {
+                    let old = env_get(env, target.text) ?? v_num(0.0)
+                    let old_n = to_num(old)
+                    let next_v = v_num(old_n + delta)
+                    if !env_set(env, target.text, next_v) { rt.global.vars[target.text] = next_v }
+                    if e.flag { ret EvalRes { flow: FlowKind.Normal, val: next_v } }
+                    ret EvalRes { flow: FlowKind.Normal, val: v_num(old_n) }
+                }
+                ExprKind.Member => {
+                    let obj_r = eval_expr(rt, target.a ?? mk_expr(ExprKind.Undef), env)
+                    match obj_r.flow { FlowKind.Throw => ret obj_r, _ => {} }
+                    let old_n = to_num(get_prop(rt, obj_r.val, target.text))
+                    let next_v = v_num(old_n + delta)
+                    set_prop(rt, obj_r.val, target.text, next_v)
+                    if e.flag { ret EvalRes { flow: FlowKind.Normal, val: next_v } }
+                    ret EvalRes { flow: FlowKind.Normal, val: v_num(old_n) }
+                }
+                _ => ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+            }
+        }
+        ExprKind.Assign => {
+            let target = e.a ?? mk_expr(ExprKind.Undef)
+            let rr = eval_expr(rt, e.b ?? mk_expr(ExprKind.Undef), env)
+            match rr.flow { FlowKind.Throw => ret rr, _ => {} }
+            match target.kind {
+                ExprKind.Ident => {
+                    let old = env_get(env, target.text) ?? v_undef()
+                    let nv = apply_compound(e.op, old, rr.val)
+                    if !env_set(env, target.text, nv) { rt.global.vars[target.text] = nv }
+                    ret EvalRes { flow: FlowKind.Normal, val: nv }
+                }
+                ExprKind.Member => {
+                    let obj_r = eval_expr(rt, target.a ?? mk_expr(ExprKind.Undef), env)
+                    match obj_r.flow { FlowKind.Throw => ret obj_r, _ => {} }
+                    let old = get_prop(rt, obj_r.val, target.text)
+                    let nv = apply_compound(e.op, old, rr.val)
+                    set_prop(rt, obj_r.val, target.text, nv)
+                    ret EvalRes { flow: FlowKind.Normal, val: nv }
+                }
+                ExprKind.Index => {
+                    let obj_r = eval_expr(rt, target.a ?? mk_expr(ExprKind.Undef), env)
+                    match obj_r.flow { FlowKind.Throw => ret obj_r, _ => {} }
+                    let idx_r = eval_expr(rt, target.b ?? mk_expr(ExprKind.Undef), env)
+                    match idx_r.flow { FlowKind.Throw => ret idx_r, _ => {} }
+                    let k = to_str(idx_r.val)
+                    let old = get_prop(rt, obj_r.val, k)
+                    let nv = apply_compound(e.op, old, rr.val)
+                    set_prop(rt, obj_r.val, k, nv)
+                    ret EvalRes { flow: FlowKind.Normal, val: nv }
+                }
+                _ => ret js_throw(rt, "Invalid assignment target")
+            }
+        }
+        ExprKind.Member => {
+            let obj_r = eval_expr(rt, e.a ?? mk_expr(ExprKind.Undef), env)
+            match obj_r.flow { FlowKind.Throw => ret obj_r, _ => {} }
+            ret EvalRes { flow: FlowKind.Normal, val: get_prop(rt, obj_r.val, e.text) }
+        }
+        ExprKind.Index => {
+            let obj_r = eval_expr(rt, e.a ?? mk_expr(ExprKind.Undef), env)
+            match obj_r.flow { FlowKind.Throw => ret obj_r, _ => {} }
+            let idx_r = eval_expr(rt, e.b ?? mk_expr(ExprKind.Undef), env)
+            match idx_r.flow { FlowKind.Throw => ret idx_r, _ => {} }
+            ret EvalRes { flow: FlowKind.Normal, val: get_prop(rt, obj_r.val, to_str(idx_r.val)) }
+        }
+        ExprKind.Call => {
+            let callee_e = e.a ?? mk_expr(ExprKind.Undef)
+            let this_v = v_undef()
+            let fn_v = v_undef()
+            match callee_e.kind {
+                ExprKind.Member => {
+                    let obj_r = eval_expr(rt, callee_e.a ?? mk_expr(ExprKind.Undef), env)
+                    match obj_r.flow { FlowKind.Throw => ret obj_r, _ => {} }
+                    this_v = obj_r.val
+                    fn_v = get_prop(rt, this_v, callee_e.text)
+                }
+                ExprKind.Index => {
+                    let obj_r = eval_expr(rt, callee_e.a ?? mk_expr(ExprKind.Undef), env)
+                    match obj_r.flow { FlowKind.Throw => ret obj_r, _ => {} }
+                    let idx_r = eval_expr(rt, callee_e.b ?? mk_expr(ExprKind.Undef), env)
+                    match idx_r.flow { FlowKind.Throw => ret idx_r, _ => {} }
+                    this_v = obj_r.val
+                    fn_v = get_prop(rt, this_v, to_str(idx_r.val))
+                }
+                _ => {
+                    let fr = eval_expr(rt, callee_e, env)
+                    match fr.flow { FlowKind.Throw => ret fr, _ => { fn_v = fr.val } }
+                }
+            }
+            let args: list[Val] = list[Val] {}
+            for ae in e.items {
+                let ar = eval_expr(rt, ae, env)
+                match ar.flow { FlowKind.Throw => ret ar, _ => push(args, ar.val) }
+            }
+            ret call_val(rt, fn_v, this_v, args)
+        }
+    }
+}
+
+# ---- Public Entry Points ----
+
+pub fun eval(rt: JsRuntime, src: str): Val {
+    rt.steps = 0
+    rt.has_throw = false
+    let p = parse_program(src)
+    let stmts = parse_stmts(p)
+    if p.err_msg.len > 0 {
+        push(rt.errors, "SyntaxError: " + p.err_msg)
+        ret v_undef()
+    }
+    let res = eval_block_stmts(rt, stmts, rt.global)
+    match res.flow {
+        FlowKind.Throw => {
+            push(rt.errors, "Error: " + to_str(res.val))
+            ret v_undef()
+        }
+        _ => ret res.val
+    }
+}
+
+fun collect_inline_scripts(node: html.Node, out: list[str]): void {
+    match node.kind {
+        html.NodeKind.Element => {
+            if node.tag == "script" {
+                let src_attr = html.attr(node, "src")
+                if src_attr.len == 0 {
+                    let code = html.text_content(node)
+                    if strings.trim(code).len > 0 {
+                        push(out, code)
+                    }
+                }
+                ret
+            }
+        }
+        html.NodeKind.Document | html.NodeKind.Text => {}
+    }
+    for ch in node.children { collect_inline_scripts(ch, out) }
+}
+
+pub fun run_page_scripts(rt: JsRuntime): i64 {
+    let scripts: list[str] = list[str] {}
+    collect_inline_scripts(rt.root, scripts)
+    for code in scripts {
+        eval(rt, code)
+    }
+    ret scripts.len
+}
+
+pub fun has_click_handler(rt: JsRuntime, node: html.Node): bool {
+    if html.attr(node, "onclick").len > 0 { ret true }
+    for l in rt.listeners {
+        if l.event == "click" && same_node(l.node, node) { ret true }
+    }
+    ret false
+}
+
+pub fun dispatch_click(rt: JsRuntime, target: html.Node): bool {
+    let handled = false
+    let cur: option[html.Node] = some(target)
+    let guard = 0
+    for guard < 64 {
+        guard += 1
+        match cur {
+            none => break
+            some(nd) => {
+                # 1. Inline onclick="..."
+                let inline_js = html.attr(nd, "onclick")
+                if inline_js.len > 0 {
+                    handled = true
+                    rt.steps = 0
+                    let p = parse_program(inline_js)
+                    let stmts = parse_stmts(p)
+                    if p.err_msg.len == 0 {
+                        let ev_env = make_env(some(rt.global))
+                        ev_env.vars["this"] = v_elem(nd)
+                        let r = eval_block_stmts(rt, stmts, ev_env)
+                        match r.flow {
+                            FlowKind.Throw => push(rt.errors, "Error: " + to_str(r.val))
+                            _ => {}
+                        }
+                    } else {
+                        push(rt.errors, "SyntaxError: " + p.err_msg)
+                    }
+                }
+                # 2. addEventListener("click", fn)
+                let ev_props: map[str, Val] = map[str, Val] {}
+                ev_props["type"] = v_str("click")
+                ev_props["target"] = v_elem(target)
+                ev_props["currentTarget"] = v_elem(nd)
+                let ev_obj = v_obj(ev_props)
+                for l in rt.listeners {
+                    if l.event == "click" && same_node(l.node, nd) {
+                        handled = true
+                        rt.steps = 0
+                        let r = call_val(rt, l.handler, v_elem(nd), list[Val] { ev_obj })
+                        match r.flow {
+                            FlowKind.Throw => push(rt.errors, "Error: " + to_str(r.val))
+                            _ => {}
+                        }
+                    }
+                }
+                cur = dom_find_parent(rt.root, nd)
+            }
+        }
+    }
+    ret handled
+}

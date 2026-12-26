@@ -5,6 +5,7 @@ import "std/strings"
 import "./html"
 import "./css"
 import "./img"
+import "./js"
 import "./netfetch"
 import "./layout"
 import "./win32"
@@ -14,11 +15,13 @@ type BrowserApp {
     current_url: str
     raw_html: str
     dom: html.Node
+    js_rt: js.JsRuntime
     doc: layout.LayoutDoc
     history: list[str]
     scroll_y: i64
     base_status: str
     hover_href: str
+    hover_clickable: bool
     css_cache: map[str, str]
     img_cache: map[str, img.DecodedImage]
     page_css: list[str]
@@ -177,10 +180,13 @@ fun navigate(app: BrowserApp, raw_target: str, push_history: bool): void {
         app.current_url = "about:home"
         app.raw_html = home_html()
         app.dom = html.parse(app.raw_html)
+        app.js_rt = js.new_runtime(app.dom, app.current_url)
+        let n_scripts = js.run_page_scripts(app.js_rt)
+        app.js_rt.dirty = false
         load_page_resources(app)
         app.scroll_y = 0
         relayout(app)
-        app.base_status = f"about:home · {app.doc.items.len} items · {app.doc.links.len} links"
+        app.base_status = f"about:home · {app.doc.items.len} items · {app.doc.links.len} links · {n_scripts} js"
     } else {
         match netfetch.fetch(target) {
             ok(res) => {
@@ -192,15 +198,19 @@ fun navigate(app: BrowserApp, raw_target: str, push_history: bool): void {
                 }
                 app.raw_html = html_src
                 app.dom = html.parse(html_src)
+                app.js_rt = js.new_runtime(app.dom, app.current_url)
+                let n_scripts = js.run_page_scripts(app.js_rt)
+                app.js_rt.dirty = false
                 load_page_resources(app)
                 app.scroll_y = 0
                 relayout(app)
-                app.base_status = f"HTTP {res.status} · {res.body.len} B · {app.page_css.len} css · {app.page_imgs.len} img · {app.doc.links.len} links"
+                app.base_status = f"HTTP {res.status} · {res.body.len} B · {app.page_css.len} css · {app.page_imgs.len} img · {n_scripts} js"
             }
             err(e) => {
                 app.current_url = target
                 app.raw_html = error_html(target, str(e))
                 app.dom = html.parse(app.raw_html)
+                app.js_rt = js.new_runtime(app.dom, app.current_url)
                 app.page_css = list[str] {}
                 app.page_imgs = map[str, img.DecodedImage] {}
                 app.page_img_sizes = map[str, layout.ImageMeta] {}
@@ -247,6 +257,8 @@ fun dump_layout_cli(raw_target: str): void {
         body = res.body
     }
     let dom = html.parse(body)
+    let rt = js.new_runtime(dom, final_url)
+    let n_scripts = js.run_page_scripts(rt)
     let fixed = fun(text: str, style: i64): i64 {
         let cw = 8
         if style == layout.STYLE_H1 { cw = 14 }
@@ -259,6 +271,7 @@ fun dump_layout_cli(raw_target: str): void {
     println(f"TITLE: {doc.title}")
     println(f"ITEMS: {doc.items.len}")
     println(f"LINKS: {doc.links.len}")
+    println(f"SCRIPTS: {n_scripts} (errors={rt.errors.len})")
     println(f"HEIGHT: {doc.total_height}")
     let shown = 0
     for lnk in doc.links {
@@ -292,17 +305,19 @@ fun main(): void {
     defer { win32.destroy_resources(win) }
 
     let empty_dom = html.parse("")
-    let empty_doc = layout.LayoutDoc { title: "", page_bg: layout.rgb(252, 252, 253), items: list[layout.DisplayItem] {}, links: list[layout.LinkRect] {}, total_height: 0 }
+    let empty_doc = layout.LayoutDoc { title: "", page_bg: layout.rgb(252, 252, 253), items: list[layout.DisplayItem] {}, links: list[layout.LinkRect] {}, clicks: list[layout.ClickRect] {}, total_height: 0 }
     let app = BrowserApp {
         win: win,
         current_url: "",
         raw_html: "",
         dom: empty_dom,
+        js_rt: js.new_runtime(empty_dom, ""),
         doc: empty_doc,
         history: list[str] {},
         scroll_y: 0,
         base_status: "Ready",
         hover_href: "",
+        hover_clickable: false,
         css_cache: map[str, str] {},
         img_cache: map[str, img.DecodedImage] {},
         page_css: list[str] {},
@@ -391,17 +406,32 @@ fun main(): void {
             continue
         }
 
-        # Hover link detection + hand cursor
+        # Hover link / interactive button detection + hand cursor
         if mid == win32.WM_MOUSEMOVE && msg.hwnd == win.hwnd {
             let mx = signed_low16(msg.lparam)
             let my = signed_high16(msg.lparam)
             let hit = ""
+            let clickable = false
             if my >= win32.CHROME_H && my < win32.CHROME_H + win32.viewport_height(win) {
-                hit = layout.hit_test_link(app.doc, mx, my - win32.CHROME_H + app.scroll_y)
-            }
-            if hit != app.hover_href {
-                app.hover_href = hit
+                let doc_y = my - win32.CHROME_H + app.scroll_y
+                hit = layout.hit_test_link(app.doc, mx, doc_y)
                 if hit.len > 0 {
+                    clickable = true
+                } else {
+                    match layout.hit_test_click(app.doc, mx, doc_y) {
+                        some(nd) => {
+                            if nd.tag == "button" || js.has_click_handler(app.js_rt, nd) {
+                                clickable = true
+                            }
+                        }
+                        none => {}
+                    }
+                }
+            }
+            if hit != app.hover_href || clickable != app.hover_clickable {
+                app.hover_href = hit
+                app.hover_clickable = clickable
+                if clickable {
                     win.shared.hovering_link = 1
                 } else {
                     win.shared.hovering_link = 0
@@ -410,17 +440,40 @@ fun main(): void {
             }
         }
 
-        # Click link in viewport
+        # Click interactive element (JS) or link in viewport
         if mid == win32.WM_LBUTTONDOWN && msg.hwnd == win.hwnd {
             win32.focus_page(win)
             let mx = signed_low16(msg.lparam)
             let my = signed_high16(msg.lparam)
             if my >= win32.CHROME_H && my < win32.CHROME_H + win32.viewport_height(win) {
-                let href = layout.hit_test_link(app.doc, mx, my - win32.CHROME_H + app.scroll_y)
-                if href.len > 0 {
-                    let resolved = netfetch.resolve_url(app.current_url, href)
-                    if resolved.len > 0 {
-                        navigate(app, resolved, true)
+                let doc_y = my - win32.CHROME_H + app.scroll_y
+                let handled_by_js = false
+                match layout.hit_test_click(app.doc, mx, doc_y) {
+                    some(nd) => {
+                        if js.dispatch_click(app.js_rt, nd) {
+                            handled_by_js = true
+                            if app.js_rt.dirty {
+                                app.js_rt.dirty = false
+                                relayout(app)
+                                if app.js_rt.title_changed {
+                                    app.js_rt.title_changed = false
+                                    let t = app.doc.title
+                                    if t.len == 0 { t = app.current_url }
+                                    win32.set_title(app.win, t + " — dbrowse")
+                                }
+                                repaint(app)
+                            }
+                        }
+                    }
+                    none => {}
+                }
+                if !handled_by_js {
+                    let href = layout.hit_test_link(app.doc, mx, doc_y)
+                    if href.len > 0 {
+                        let resolved = netfetch.resolve_url(app.current_url, href)
+                        if resolved.len > 0 {
+                            navigate(app, resolved, true)
+                        }
                     }
                 }
             }

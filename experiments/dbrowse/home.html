@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <title>dbrowse — Minimal Native HTML + CSS Browser in Dopant</title>
+  <title>dbrowse — Minimal Native HTML + CSS + L1 JS Browser in Dopant</title>
   <style>
     :root {
       --paper: #f1f0eb;
@@ -17,6 +17,8 @@
     .topline { height: 5px; background: var(--ink); }
     .badge { background: var(--green); color: var(--ink); font-weight: bold; }
     .card { background: var(--card); border: 1px solid var(--line); padding: 12px; margin-top: 10px; }
+    .btn-row { display: flex; gap: 8px; margin-top: 8px; }
+    .btn-primary { background: var(--green); color: var(--ink); border: 1px solid #8bbd2a; }
     .dark-code { background: var(--panel); color: var(--code); border: 1px solid #303a36; }
     .muted { color: var(--muted); }
     .foot { text-align: center; color: var(--muted); margin-top: 12px; }
@@ -25,7 +27,19 @@
 <body>
   <div class="topline"></div>
   <h1>dbrowse</h1>
-  <p>A <span class="badge"> ~300 KB </span> native Windows HTML + CSS + image browser written from scratch in <b>Dopant</b> — no LLVM, no GCC, no MSVC, no libc, no browser engine.</p>
+  <p>A <span class="badge"> ~450 KB </span> native Windows HTML + CSS + L1 JS + image browser written from scratch in <b>Dopant</b> — no LLVM, no GCC, no MSVC, no libc, no V8, no QuickJS.</p>
+
+  <div class="card">
+    <h2>Live L1 JS Sandbox</h2>
+    <p id="js-status">Click a button below — powered by Dopant's pure-Dopant L1 JS interpreter.</p>
+    <div class="btn-row">
+      <button id="btn-inc" class="btn-primary">Count +1</button>
+      <button id="btn-add">Add Note</button>
+      <button id="btn-theme">Toggle Accent</button>
+      <button id="btn-reset">Reset</button>
+    </div>
+    <ul id="note-list"></ul>
+  </div>
 
   <div class="card">
     <h2>Try Real Pages</h2>
@@ -39,21 +53,58 @@
   </div>
 
   <h2>What Works</h2>
-  <p>Tolerant HTML5-subset parsing, external <code>&lt;link rel="stylesheet"&gt;</code> + <code>&lt;style&gt;</code> + inline <code>style=""</code> CSS cascade (O(1) buckets, <code>:root</code> vars, Flex + Inline 2-primitive layout), pure-Dopant PNG decoder (<code>std/compress/flate</code>) + GDI+ JPEG/GIF/BMP fallback, real Win32 ClearType GDI fonts (including 中文自动换行测试), and relative link navigation.</p>
+  <p>Tolerant HTML5-subset parsing, external <code>&lt;link rel="stylesheet"&gt;</code> + <code>&lt;style&gt;</code> + inline <code>style=""</code> CSS cascade (O(1) buckets, <code>:root</code> vars, Flex + Inline 2-primitive layout), pure-Dopant L1 JavaScript (closures, arrows, arrays/objects, <code>JSON</code>, <code>Math</code>, <code>fetch</code>, DOM + click events, step-budget sandbox), pure-Dopant PNG decoder + GDI+ JPEG/GIF/BMP fallback, and real Win32 ClearType GDI fonts (including 中文自动换行测试).</p>
 
   <blockquote>
-    "The best way to feel a programming language is to build a real multi-module application with trees, CSS cascade, layout, network I/O, and an interactive window."
+    "The best way to feel a programming language is to build a real multi-module application with trees, CSS cascade, layout, JS interpreter, network I/O, and an interactive window."
   </blockquote>
 
   <h3>Keyboard Shortcuts</h3>
   <pre class="dark-code">Mouse wheel / Up / Down : Scroll
 PageUp / PageDown       : Page scroll
 Home / End              : Jump to top / bottom
-Click any blue link     : Navigate
+Click links / buttons   : Navigate or run JS
 Backspace / Alt+Left    : Back
 Ctrl+L                  : Focus URL bar
 F5                      : Reload</pre>
 
-  <p class="foot"><small>Built with Dopant native x86-64 PE32+ compiler (--subsystem gui) &middot; HTML + basic CSS</small></p>
+  <p class="foot"><small>Built with Dopant native x86-64 PE32+ compiler (--subsystem gui) &middot; HTML + CSS + L1 JS</small></p>
+
+  <script>
+    let count = 0;
+    let notes = 0;
+    let warm = false;
+    let statusEl = document.getElementById("js-status");
+    let listEl = document.getElementById("note-list");
+
+    document.getElementById("btn-inc").addEventListener("click", () => {
+      count++;
+      statusEl.textContent = "Button clicked " + count + " time" + (count === 1 ? "" : "s") + " (live DOM relayout).";
+      document.title = "dbrowse (" + count + ")";
+    });
+
+    document.getElementById("btn-add").addEventListener("click", () => {
+      notes++;
+      let li = document.createElement("li");
+      li.textContent = "Dynamic DOM note #" + notes + " created by L1 JS";
+      listEl.appendChild(li);
+    });
+
+    document.getElementById("btn-theme").addEventListener("click", () => {
+      warm = !warm;
+      statusEl.style.backgroundColor = warm ? "#b7ef48" : "";
+      statusEl.textContent = warm ? "Accent highlighted via el.style.backgroundColor!" : "Accent cleared.";
+    });
+
+    document.getElementById("btn-reset").addEventListener("click", () => {
+      count = 0;
+      notes = 0;
+      warm = false;
+      listEl.innerHTML = "";
+      statusEl.style.backgroundColor = "";
+      statusEl.textContent = "Reset complete. Ready for clicks.";
+      document.title = "dbrowse — Minimal Native HTML + CSS + L1 JS Browser in Dopant";
+    });
+  </script>
 </body>
 </html>

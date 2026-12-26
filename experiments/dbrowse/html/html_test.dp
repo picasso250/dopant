@@ -14,7 +14,7 @@ test "parse basic document with title and links" {
     assert(strings.contains(txt, "Main"))
     assert(strings.contains(txt, "Visit Example!"))
     assert(strings.contains(txt, "color:red"))
-    assert(!strings.contains(txt, "if (a < b)"))
+    assert(strings.contains(txt, "if (a < b)"))
 }
 
 test "tolerant auto-closing and stray tags" {

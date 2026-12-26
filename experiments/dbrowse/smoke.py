@@ -169,6 +169,24 @@ def find_blue_link_pixel(w: int, h: int, bgra: bytes):
     return None
 
 
+def find_green_button_pixel(w: int, h: int, bgra: bytes):
+    """Locate the solid lime-green (#b7ef48) JS test button."""
+    stride = w * 4
+    for y in range(CHROME_H + 10, h - 30):
+        base = y * stride
+        run = 0
+        for x in range(10, w - 20):
+            i = base + x * 4
+            b, g, r = bgra[i], bgra[i + 1], bgra[i + 2]
+            if g > 220 and r > 160 and b < 100:
+                run += 1
+                if run >= 14:
+                    return x - 6, y + 4
+            else:
+                run = 0
+    return None
+
+
 def get_gdi_count(pid: int) -> int:
     hproc = kernel32.OpenProcess(0x0400, False, pid)
     if not hproc:
@@ -196,7 +214,16 @@ def run_interactive_fixture(exe: str):
             f.write(
                 "<!doctype html><html><head><title>Page Two</title></head><body>"
                 "<h1>Second Page Reached!</h1>"
-                '<p>Navigation succeeded. <a href="page1.html">Back to first</a></p>'
+                '<p id="msg">Navigation succeeded. <a href="page1.html">Back to first</a></p>'
+                '<div style="display:flex;gap:8px;margin-top:8px"><button id="js-btn" style="background:#b7ef48;padding:10px">Run JS</button></div>'
+                "<script>"
+                "let c = 0;"
+                "document.getElementById('js-btn').addEventListener('click', () => {"
+                "  c++;"
+                "  document.getElementById('msg').textContent = 'JS updated DOM #' + c;"
+                "  document.title = 'JS Clicked ' + c;"
+                "});"
+                "</script>"
                 "</body></html>"
             )
 
@@ -232,6 +259,18 @@ def run_interactive_fixture(exe: str):
             lparam = (ly << 16) | (lx & 0xFFFF)
             user32.PostMessageW(hwnd, WM_LBUTTONDOWN, 1, lparam)
             t2 = wait_title(hwnd, "Page Two")
+            time.sleep(0.2)
+
+            # 2b) Click the L1 JS button on Page Two and verify live DOM + title update
+            w2, h2, img_p2 = capture_window_rgb(hwnd)
+            btn_pt = find_green_button_pixel(w2, h2, img_p2)
+            assert btn_pt is not None, "Expected rendered green JS button on Page Two"
+            bx, by = btn_pt
+            user32.PostMessageW(hwnd, WM_LBUTTONDOWN, 1, (by << 16) | (bx & 0xFFFF))
+            t_js = wait_title(hwnd, "JS Clicked 1")
+            time.sleep(0.2)
+            _, _, img_p2_after = capture_window_rgb(hwnd)
+            assert img_p2_after != img_p2, "Expected JS click to mutate DOM and repaint pixels"
 
             # 3) Click Back button via WM_COMMAND
             user32.PostMessageW(hwnd, WM_COMMAND, ID_BTN_BACK, 0)
@@ -245,7 +284,7 @@ def run_interactive_fixture(exe: str):
             out, err = proc.communicate(timeout=5)
             assert proc.returncode == 0, f"Non-zero exit {proc.returncode}: {err}"
             assert "DBROWSE_CLOSED" in out, f"Missing DBROWSE_CLOSED marker; stdout={out!r}"
-            print(f"SMOKE_PASS: title1={t1!r}, clicked={blue_pt} -> {t2!r}, back -> {t3!r}, gdi={gdi_before}->{gdi_after}")
+            print(f"SMOKE_PASS: title1={t1!r}, clicked={blue_pt} -> {t2!r}, js_btn={btn_pt} -> {t_js!r}, back -> {t3!r}, gdi={gdi_before}->{gdi_after}")
         finally:
             if proc.poll() is None:
                 proc.kill()

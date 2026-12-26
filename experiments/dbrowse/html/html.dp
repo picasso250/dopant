@@ -29,6 +29,14 @@ fun make_text(text: str): Node {
     ret Node { kind: NodeKind.Text, tag: "", attrs: map[str, str] {}, text: text, children: list[Node] {} }
 }
 
+pub fun make_element(tag: str): Node {
+    ret Node { kind: NodeKind.Element, tag: strings.lower_ascii(tag), attrs: map[str, str] {}, text: "", children: list[Node] {} }
+}
+
+pub fun make_text_node(text: str): Node {
+    ret Node { kind: NodeKind.Text, tag: "", attrs: map[str, str] {}, text: text, children: list[Node] {} }
+}
+
 pub fun attr(node: Node, name: str): str {
     ret node.attrs[name] ?? ""
 }
@@ -388,16 +396,18 @@ pub fun parse(src: str): Node {
         i = parsed.next_pos
         if parsed.tag.len == 0 { continue }
 
-        # Raw text elements: keep <style> content for CSS engine, skip <script>/<noscript>/<template>
+        # Raw text elements: keep <style> and <script> content, skip <noscript>/<template>
         if is_raw_text_tag(parsed.tag) && !parsed.self_closing {
             let close_pos = find_ci_close_tag(src, i, parsed.tag)
             let raw_end = src.len
             if close_pos >= 0 { raw_end = close_pos }
-            if parsed.tag == "style" && raw_end > i {
-                let selem = make_elem("style", parsed.attrs)
-                push(selem.children, make_text(src[i..raw_end]))
+            if (parsed.tag == "style" || parsed.tag == "script") && (raw_end > i || parsed.attrs.has("src")) {
+                let relem = make_elem(parsed.tag, parsed.attrs)
+                if raw_end > i {
+                    push(relem.children, make_text(src[i..raw_end]))
+                }
                 let parent = stack[stack.len - 1]
-                push(parent.children, selem)
+                push(parent.children, relem)
             }
             if close_pos < 0 { break }
             let gt = find_substr(src, close_pos + 2, ">")
@@ -430,6 +440,18 @@ pub fun text_content(node: Node): str {
     }
 }
 
+pub fun set_text_content(node: Node, text: str): void {
+    node.children = list[Node] {}
+    if text.len > 0 {
+        push(node.children, make_text(text))
+    }
+}
+
+pub fun set_inner_html(node: Node, markup: str): void {
+    let frag = parse(markup)
+    node.children = frag.children
+}
+
 pub fun find_title(root: Node): str {
     match root.kind {
         NodeKind.Element => {
@@ -444,4 +466,20 @@ pub fun find_title(root: Node): str {
         if t.len > 0 { ret t }
     }
     ret ""
+}
+
+pub fun set_title(root: Node, title: str): bool {
+    match root.kind {
+        NodeKind.Element => {
+            if root.tag == "title" {
+                set_text_content(root, title)
+                ret true
+            }
+        }
+        NodeKind.Document | NodeKind.Text => {}
+    }
+    for child in root.children {
+        if set_title(child, title) { ret true }
+    }
+    ret false
 }

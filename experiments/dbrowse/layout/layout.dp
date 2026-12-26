@@ -66,11 +66,20 @@ pub type LinkRect {
     href: str
 }
 
+pub type ClickRect {
+    x: i64
+    y: i64
+    w: i64
+    h: i64
+    node: html.Node
+}
+
 pub type LayoutDoc {
     title: str
     page_bg: i64
     items: list[DisplayItem]
     links: list[LinkRect]
+    clicks: list[ClickRect]
     total_height: i64
 }
 
@@ -103,6 +112,7 @@ type TextStyle {
     align: i64       # 0=left, 1=center, 2=right
     href: str
     inline_bg: i64   # -1 = none
+    click_node: option[html.Node]
 }
 
 type InlineRun {
@@ -111,6 +121,7 @@ type InlineRun {
     color: i64
     bg: i64
     href: str
+    click_node: option[html.Node]
     is_br: bool
 }
 
@@ -124,10 +135,12 @@ type PlacedRun {
     bg: i64
     text: str
     href: str
+    click_node: option[html.Node]
 }
 
 type Box {
     kind: BoxKind
+    dom_node: option[html.Node]
     dir: i64
     is_explicit_flex: bool
     wrap: bool
@@ -173,6 +186,7 @@ type Box {
 fun make_box(kind: BoxKind): Box {
     ret Box {
         kind: kind,
+        dom_node: none,
         dir: DIR_COL,
         is_explicit_flex: false,
         wrap: false,
@@ -215,11 +229,11 @@ fun make_box(kind: BoxKind): Box {
 }
 
 fun default_ts(): TextStyle {
-    ret TextStyle { color: -1, bold: false, italic: false, mono: false, underline: 0, size_lvl: 0, align: 0, href: "", inline_bg: -1 }
+    ret TextStyle { color: -1, bold: false, italic: false, mono: false, underline: 0, size_lvl: 0, align: 0, href: "", inline_bg: -1, click_node: none }
 }
 
 fun clone_ts(t: TextStyle): TextStyle {
-    ret TextStyle { color: t.color, bold: t.bold, italic: t.italic, mono: t.mono, underline: t.underline, size_lvl: t.size_lvl, align: t.align, href: t.href, inline_bg: t.inline_bg }
+    ret TextStyle { color: t.color, bold: t.bold, italic: t.italic, mono: t.mono, underline: t.underline, size_lvl: t.size_lvl, align: t.align, href: t.href, inline_bg: t.inline_bg, click_node: t.click_node }
 }
 
 fun clamp(v: i64, lo: i64, hi: i64): i64 {
@@ -318,8 +332,10 @@ fun compute_elem(bc: BuildCtx, node: html.Node, parent_ts: TextStyle, is_blk: bo
     let ts = clone_ts(parent_ts)
     if is_blk { ts.inline_bg = -1 }
     let b = make_box(BoxKind.Flex)
+    b.dom_node = some(node)
     b.text_align = ts.align
     let tag = node.tag
+    ts.click_node = some(node)
 
     # Semantic HTML defaults expressed purely as BoxStyle + TextStyle
     if tag == "h1" {
@@ -372,6 +388,15 @@ fun compute_elem(bc: BuildCtx, node: html.Node, parent_ts: TextStyle, is_blk: bo
     } else if tag == "a" {
         let href = strings.trim(html.attr(node, "href"))
         if href.len > 0 { ts.href = href }
+    } else if tag == "button" {
+        b.bg = rgb(238, 240, 236)
+        b.border_c = rgb(148, 155, 150)
+        b.pad_l = 12
+        b.pad_r = 12
+        b.pad_t = 5
+        b.pad_b = 5
+        ts.bold = true
+        if !is_blk { ts.inline_bg = rgb(238, 240, 236) }
     }
 
     let bgcolor = html.attr(node, "bgcolor")
@@ -581,7 +606,7 @@ fun collect_inline_runs(bc: BuildCtx, node: html.Node, ts: TextStyle, out: list[
     match node.kind {
         html.NodeKind.Text => {
             if node.text.len > 0 {
-                push(out, InlineRun { text: node.text, style: resolve_font_style(ts), color: resolve_text_color(ts), bg: ts.inline_bg, href: ts.href, is_br: false })
+                push(out, InlineRun { text: node.text, style: resolve_font_style(ts), color: resolve_text_color(ts), bg: ts.inline_bg, href: ts.href, click_node: ts.click_node, is_br: false })
             }
             ret
         }
@@ -594,13 +619,13 @@ fun collect_inline_runs(bc: BuildCtx, node: html.Node, ts: TextStyle, out: list[
     let tag = node.tag
     if is_skipped_tag(tag) { ret }
     if tag == "br" {
-        push(out, InlineRun { text: "", style: resolve_font_style(ts), color: resolve_text_color(ts), bg: -1, href: "", is_br: true })
+        push(out, InlineRun { text: "", style: resolve_font_style(ts), color: resolve_text_color(ts), bg: -1, href: "", click_node: none, is_br: true })
         ret
     }
     if tag == "img" {
         let alt = strings.trim(html.attr(node, "alt"))
         if alt.len > 0 {
-            push(out, InlineRun { text: "[" + alt + "]", style: STYLE_SMALL, color: rgb(107, 114, 128), bg: -1, href: ts.href, is_br: false })
+            push(out, InlineRun { text: "[" + alt + "]", style: STYLE_SMALL, color: rgb(107, 114, 128), bg: -1, href: ts.href, click_node: some(node), is_br: false })
         }
         ret
     }
@@ -704,7 +729,7 @@ fun build_element_box(bc: BuildCtx, node: html.Node, parent_ts: TextStyle, force
                 let alt = strings.trim(html.attr(node, "alt"))
                 if alt.len == 0 { ret none }
                 b.kind = BoxKind.Inline
-                push(b.runs, InlineRun { text: "[" + alt + "]", style: STYLE_SMALL, color: rgb(107, 114, 128), bg: -1, href: ts.href, is_br: false })
+                push(b.runs, InlineRun { text: "[" + alt + "]", style: STYLE_SMALL, color: rgb(107, 114, 128), bg: -1, href: ts.href, click_node: some(node), is_br: false })
                 ret some(b)
             }
         }
@@ -767,7 +792,7 @@ fun build_element_box(bc: BuildCtx, node: html.Node, parent_ts: TextStyle, force
                     bc.ol_counters[top] = n + 1
                 }
             }
-            push(b.runs, InlineRun { text: marker, style: STYLE_BODY, color: rgb(107, 114, 128), bg: -1, href: "", is_br: false })
+            push(b.runs, InlineRun { text: marker, style: STYLE_BODY, color: rgb(107, 114, 128), bg: -1, href: "", click_node: none, is_br: false })
         }
         for ch in node.children {
             collect_inline_runs(bc, ch, ts, b.runs)
@@ -792,7 +817,7 @@ fun build_element_box(bc: BuildCtx, node: html.Node, parent_ts: TextStyle, force
                 bc.ol_counters[top] = n + 1
             }
         }
-        push(pending, InlineRun { text: marker, style: STYLE_BODY, color: rgb(107, 114, 128), bg: -1, href: "", is_br: false })
+        push(pending, InlineRun { text: marker, style: STYLE_BODY, color: rgb(107, 114, 128), bg: -1, href: "", click_node: none, is_br: false })
     }
 
     for ch in node.children {
@@ -932,13 +957,13 @@ fun layout_inline_leaf(box: Box, avail_w: i64, shrink_wrap: bool, measure: fun(s
             }
             if sw > 0 {
                 if run.href.len > 0 && run.href == prev_href {
-                    push(ist.cur_line, PlacedRun { x: ist.cx, y: 0, w: sw, h: lh, style: run.style, color: run.color, bg: run.bg, text: " ", href: run.href })
+                    push(ist.cur_line, PlacedRun { x: ist.cx, y: 0, w: sw, h: lh, style: run.style, color: run.color, bg: run.bg, text: " ", href: run.href, click_node: run.click_node })
                 } else if run.bg >= 0 {
-                    push(ist.cur_line, PlacedRun { x: ist.cx, y: 0, w: sw, h: lh, style: run.style, color: run.color, bg: run.bg, text: " ", href: "" })
+                    push(ist.cur_line, PlacedRun { x: ist.cx, y: 0, w: sw, h: lh, style: run.style, color: run.color, bg: run.bg, text: " ", href: "", click_node: run.click_node })
                 }
                 ist.cx += sw
             }
-            push(ist.cur_line, PlacedRun { x: ist.cx, y: 0, w: tw, h: lh, style: run.style, color: run.color, bg: run.bg, text: tok, href: run.href })
+            push(ist.cur_line, PlacedRun { x: ist.cx, y: 0, w: tw, h: lh, style: run.style, color: run.color, bg: run.bg, text: tok, href: run.href, click_node: run.click_node })
             ist.cx += tw
             ist.need_space = false
             prev_href = run.href
@@ -967,7 +992,7 @@ fun layout_pre_leaf(box: Box, avail_w: i64, measure: fun(str, i64): i64): void {
         if ln.len > 0 {
             let exp = strings.replace_all(ln, "\t", "    ")
             let tw = measure(exp, STYLE_CODE)
-            push(box.placed, PlacedRun { x: box.pad_l, y: box.pad_t + cy, w: tw, h: lh, style: STYLE_CODE, color: box.pre_color, bg: -1, text: exp, href: "" })
+            push(box.placed, PlacedRun { x: box.pad_l, y: box.pad_t + cy, w: tw, h: lh, style: STYLE_CODE, color: box.pre_color, bg: -1, text: exp, href: "", click_node: box.dom_node })
         }
         cy += lh
     }
@@ -1207,9 +1232,16 @@ fun layout_box(box: Box, avail_w: i64, shrink_wrap: bool, measure: fun(str, i64)
 
 # ---- Stage 3: Paint Box Tree -> Flat Display List ----
 
-fun paint_box(box: Box, ax: i64, ay: i64, items: list[DisplayItem], links: list[LinkRect]): void {
+fun paint_box(box: Box, ax: i64, ay: i64, items: list[DisplayItem], links: list[LinkRect], clicks: list[ClickRect]): void {
     let x = ax + box.x
     let y = ay + box.y
+
+    if box.w > 0 && box.h > 0 {
+        match box.dom_node {
+            some(nd) => push(clicks, ClickRect { x: x, y: y, w: box.w, h: box.h, node: nd })
+            none => {}
+        }
+    }
 
     match box.kind {
         BoxKind.Rule => {
@@ -1272,10 +1304,14 @@ fun paint_box(box: Box, ax: i64, ay: i64, items: list[DisplayItem], links: list[
         if pr.href.len > 0 {
             push(links, LinkRect { x: rx, y: ry, w: pr.w, h: pr.h, href: pr.href })
         }
+        match pr.click_node {
+            some(nd) => push(clicks, ClickRect { x: rx, y: ry, w: pr.w, h: pr.h, node: nd })
+            none => {}
+        }
     }
 
     for ch in box.children {
-        paint_box(ch, x, y, items, links)
+        paint_box(ch, x, y, items, links, clicks)
     }
 }
 
@@ -1301,18 +1337,19 @@ pub fun build_layout_full(root: html.Node, viewport_w: i64, extra_css: list[str]
 
     let items: list[DisplayItem] = list[DisplayItem] {}
     let links: list[LinkRect] = list[LinkRect] {}
+    let clicks: list[ClickRect] = list[ClickRect] {}
     let total_h = 40
 
     match build_element_box(bc, root, default_ts(), true) {
         some(root_box) => {
             layout_box(root_box, content_w, false, measure)
-            paint_box(root_box, left, 14, items, links)
+            paint_box(root_box, left, 14, items, links, clicks)
             total_h = root_box.h + 44
         }
         none => {}
     }
 
-    ret LayoutDoc { title: html.find_title(root), page_bg: bc.page_bg, items: items, links: links, total_height: total_h }
+    ret LayoutDoc { title: html.find_title(root), page_bg: bc.page_bg, items: items, links: links, clicks: clicks, total_height: total_h }
 }
 
 pub fun build_layout(root: html.Node, viewport_w: i64, measure: fun(str, i64): i64): LayoutDoc {
@@ -1326,4 +1363,16 @@ pub fun hit_test_link(doc: LayoutDoc, x: i64, doc_y: i64): str {
         }
     }
     ret ""
+}
+
+pub fun hit_test_click(doc: LayoutDoc, x: i64, doc_y: i64): option[html.Node] {
+    let i = doc.clicks.len - 1
+    for i >= 0 {
+        let r = doc.clicks[i]
+        if x >= r.x && x <= r.x + r.w && doc_y >= r.y && doc_y <= r.y + r.h {
+            ret some(r.node)
+        }
+        i -= 1
+    }
+    ret none
 }

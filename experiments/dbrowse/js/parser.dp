@@ -1,0 +1,819 @@
+# L1 minimal JavaScript lexer, AST, and recursive-descent parser for dbrowse.
+# Intentionally small (~500 LOC) to power local interactive HTML+JS apps and
+# lightweight document scripts without bloating the browser.
+
+import "std/strings"
+
+enum TokKind {
+    Eof
+    Num
+    Str
+    Id
+    Kw
+    Punct
+}
+
+type Token {
+    kind: TokKind
+    text: str
+    num: f64
+    line: i64
+}
+
+fun is_id_start(b: u8): bool {
+    let v = i64(b)
+    if v >= 65 && v <= 90 { ret true }
+    if v >= 97 && v <= 122 { ret true }
+    ret b == '_' || b == '$'
+}
+
+fun is_id_part(b: u8): bool {
+    let v = i64(b)
+    if v >= 48 && v <= 57 { ret true }
+    ret is_id_start(b)
+}
+
+fun is_digit(b: u8): bool {
+    let v = i64(b)
+    ret v >= 48 && v <= 57
+}
+
+fun is_keyword(s: str): bool {
+    ret s == "let" || s == "const" || s == "var" || s == "function" || s == "return" || s == "if" || s == "else" || s == "while" || s == "for" || s == "of" || s == "break" || s == "continue" || s == "true" || s == "false" || s == "null" || s == "undefined" || s == "typeof" || s == "try" || s == "catch" || s == "throw" || s == "this" || s == "new"
+}
+
+fun lex(src: str): list[Token] {
+    let out: list[Token] = list[Token] {}
+    let i = 0
+    let line = 1
+    let n = src.len
+    for i < n {
+        let b = src[i]
+        if b == ' ' || b == '\t' || b == '\r' {
+            i += 1
+            continue
+        }
+        if b == '\n' {
+            line += 1
+            i += 1
+            continue
+        }
+        # Line comment //
+        if b == '/' && i + 1 < n && src[i + 1] == '/' {
+            i += 2
+            for i < n && src[i] != '\n' { i += 1 }
+            continue
+        }
+        # Block comment /* ... */
+        if b == '/' && i + 1 < n && src[i + 1] == '*' {
+            i += 2
+            for i + 1 < n && !(src[i] == '*' && src[i + 1] == '/') {
+                if src[i] == '\n' { line += 1 }
+                i += 1
+            }
+            if i + 1 < n { i += 2 } else { i = n }
+            continue
+        }
+        # String literal '...' or "..." or basic `...`
+        if b == '\'' || b == '"' || b == '`' {
+            let q = b
+            i += 1
+            let buf: list[u8] = list[u8] {}
+            for i < n && src[i] != q {
+                if src[i] == '\\' && i + 1 < n {
+                    i += 1
+                    let esc = src[i]
+                    if esc == 'n' { push(buf, '\n') }
+                    else if esc == 'r' { push(buf, '\r') }
+                    else if esc == 't' { push(buf, '\t') }
+                    else if esc == '0' { push(buf, u8(0)) }
+                    else { push(buf, esc) }
+                    i += 1
+                } else {
+                    if src[i] == '\n' { line += 1 }
+                    push(buf, src[i])
+                    i += 1
+                }
+            }
+            if i < n { i += 1 }
+            push(out, Token { kind: TokKind.Str, text: str(view(buf)), num: 0.0, line: line })
+            continue
+        }
+        # Number literal
+        if is_digit(b) || (b == '.' && i + 1 < n && is_digit(src[i + 1])) {
+            let start = i
+            if b == '0' && i + 1 < n && (src[i + 1] == 'x' || src[i + 1] == 'X') {
+                i += 2
+                let acc = 0
+                for i < n {
+                    let c = i64(src[i])
+                    if c >= 48 && c <= 57 { acc = acc * 16 + (c - 48) }
+                    else if c >= 65 && c <= 70 { acc = acc * 16 + (c - 55) }
+                    else if c >= 97 && c <= 102 { acc = acc * 16 + (c - 87) }
+                    else { break }
+                    i += 1
+                }
+                push(out, Token { kind: TokKind.Num, text: src[start..i], num: f64(acc), line: line })
+                continue
+            }
+            for i < n && is_digit(src[i]) { i += 1 }
+            if i < n && src[i] == '.' {
+                i += 1
+                for i < n && is_digit(src[i]) { i += 1 }
+            }
+            let raw = src[start..i]
+            let fv = parse_f64(raw) ?? 0.0
+            push(out, Token { kind: TokKind.Num, text: raw, num: fv, line: line })
+            continue
+        }
+        # Identifier or keyword
+        if is_id_start(b) {
+            let start = i
+            i += 1
+            for i < n && is_id_part(src[i]) { i += 1 }
+            let word = src[start..i]
+            let k = TokKind.Id
+            if is_keyword(word) { k = TokKind.Kw }
+            push(out, Token { kind: k, text: word, num: 0.0, line: line })
+            continue
+        }
+        # 3-char punctuators
+        if i + 2 < n {
+            let t3 = src[i..i + 3]
+            if t3 == "===" || t3 == "!==" {
+                push(out, Token { kind: TokKind.Punct, text: t3, num: 0.0, line: line })
+                i += 3
+                continue
+            }
+        }
+        # 2-char punctuators
+        if i + 1 < n {
+            let t2 = src[i..i + 2]
+            if t2 == "==" || t2 == "!=" || t2 == "<=" || t2 == ">=" || t2 == "&&" || t2 == "||" || t2 == "=>" || t2 == "+=" || t2 == "-=" || t2 == "*=" || t2 == "/=" || t2 == "++" || t2 == "--" || t2 == "??" {
+                push(out, Token { kind: TokKind.Punct, text: t2, num: 0.0, line: line })
+                i += 2
+                continue
+            }
+        }
+        # 1-char punctuator
+        push(out, Token { kind: TokKind.Punct, text: src[i..i + 1], num: 0.0, line: line })
+        i += 1
+    }
+    push(out, Token { kind: TokKind.Eof, text: "", num: 0.0, line: line })
+    ret out
+}
+
+# ---- AST ----
+
+enum ExprKind {
+    Num
+    Str
+    Bool
+    Null
+    Undef
+    This
+    Ident
+    Array
+    Object
+    Unary
+    Binary
+    Ternary
+    Assign
+    Update
+    Call
+    Member
+    Index
+    Fn
+}
+
+type ObjEntry {
+    key: str
+    val: Expr
+}
+
+type Expr {
+    kind: ExprKind
+    num: f64
+    text: str
+    flag: bool
+    op: str
+    a: option[Expr]
+    b: option[Expr]
+    c: option[Expr]
+    items: list[Expr]
+    entries: list[ObjEntry]
+    params: list[str]
+    body: list[Stmt]
+}
+
+enum StmtKind {
+    Empty
+    Expr
+    Block
+    Var
+    If
+    While
+    For
+    ForOf
+    Return
+    Break
+    Continue
+    FnDecl
+    Try
+    Throw
+}
+
+type Stmt {
+    kind: StmtKind
+    name: str
+    expr: option[Expr]
+    init: option[Stmt]
+    step: option[Expr]
+    body: list[Stmt]
+    alt: list[Stmt]
+    params: list[str]
+}
+
+fun mk_expr(kind: ExprKind): Expr {
+    ret Expr {
+        kind: kind, num: 0.0, text: "", flag: false, op: "",
+        a: none, b: none, c: none,
+        items: list[Expr] {}, entries: list[ObjEntry] {},
+        params: list[str] {}, body: list[Stmt] {}
+    }
+}
+
+fun mk_stmt(kind: StmtKind): Stmt {
+    ret Stmt {
+        kind: kind, name: "", expr: none, init: none, step: none,
+        body: list[Stmt] {}, alt: list[Stmt] {}, params: list[str] {}
+    }
+}
+
+type Parser {
+    toks: list[Token]
+    pos: i64
+    err_msg: str
+}
+
+fun p_peek(p: Parser, off: i64): Token {
+    let idx = p.pos + off
+    if idx < 0 || idx >= p.toks.len { ret p.toks[p.toks.len - 1] }
+    ret p.toks[idx]
+}
+
+fun p_at(p: Parser, text: str): bool {
+    let t = p_peek(p, 0)
+    match t.kind {
+        TokKind.Eof => ret false
+        TokKind.Str | TokKind.Num => ret false
+        TokKind.Id | TokKind.Kw | TokKind.Punct => ret t.text == text
+    }
+}
+
+fun p_eof(p: Parser): bool {
+    match p_peek(p, 0).kind {
+        TokKind.Eof => ret true
+        TokKind.Num | TokKind.Str | TokKind.Id | TokKind.Kw | TokKind.Punct => ret false
+    }
+}
+
+fun p_take(p: Parser): Token {
+    let t = p_peek(p, 0)
+    if p.pos + 1 < p.toks.len { p.pos += 1 }
+    ret t
+}
+
+fun p_eat(p: Parser, text: str): bool {
+    if p_at(p, text) {
+        p_take(p)
+        ret true
+    }
+    ret false
+}
+
+fun p_expect(p: Parser, text: str): void {
+    if !p_eat(p, text) && p.err_msg.len == 0 {
+        let t = p_peek(p, 0)
+        p.err_msg = f"line {t.line}: expected '{text}', got '{t.text}'"
+    }
+}
+
+fun p_fail(p: Parser, msg: str): void {
+    if p.err_msg.len == 0 {
+        let t = p_peek(p, 0)
+        p.err_msg = f"line {t.line}: {msg}"
+    }
+}
+
+fun parse_program(src: str): Parser {
+    let p = Parser { toks: lex(src), pos: 0, err_msg: "" }
+    ret p
+}
+
+fun parse_stmts(p: Parser): list[Stmt] {
+    let out: list[Stmt] = list[Stmt] {}
+    for !p_eof(p) && p.err_msg.len == 0 {
+        if p_at(p, "}") { break }
+        push(out, parse_stmt(p))
+    }
+    ret out
+}
+
+fun parse_block_or_one(p: Parser): list[Stmt] {
+    if p_eat(p, "{") {
+        let stmts = parse_stmts(p)
+        p_expect(p, "}")
+        ret stmts
+    }
+    let one: list[Stmt] = list[Stmt] {}
+    push(one, parse_stmt(p))
+    ret one
+}
+
+fun parse_params(p: Parser): list[str] {
+    let params: list[str] = list[str] {}
+    p_expect(p, "(")
+    for !p_eof(p) && !p_at(p, ")") && p.err_msg.len == 0 {
+        let t = p_take(p)
+        push(params, t.text)
+        if !p_eat(p, ",") { break }
+    }
+    p_expect(p, ")")
+    ret params
+}
+
+fun parse_stmt(p: Parser): Stmt {
+    if p_eat(p, ";") { ret mk_stmt(StmtKind.Empty) }
+    if p_eat(p, "{") {
+        let s = mk_stmt(StmtKind.Block)
+        s.body = parse_stmts(p)
+        p_expect(p, "}")
+        ret s
+    }
+    if p_at(p, "let") || p_at(p, "const") || p_at(p, "var") {
+        p_take(p)
+        let s = mk_stmt(StmtKind.Var)
+        s.name = p_take(p).text
+        if p_eat(p, "=") {
+            s.expr = some(parse_expr(p))
+        }
+        p_eat(p, ";")
+        ret s
+    }
+    if p_eat(p, "function") {
+        let s = mk_stmt(StmtKind.FnDecl)
+        s.name = p_take(p).text
+        s.params = parse_params(p)
+        p_expect(p, "{")
+        s.body = parse_stmts(p)
+        p_expect(p, "}")
+        ret s
+    }
+    if p_eat(p, "if") {
+        let s = mk_stmt(StmtKind.If)
+        p_expect(p, "(")
+        s.expr = some(parse_expr(p))
+        p_expect(p, ")")
+        s.body = parse_block_or_one(p)
+        if p_eat(p, "else") {
+            s.alt = parse_block_or_one(p)
+        }
+        ret s
+    }
+    if p_eat(p, "while") {
+        let s = mk_stmt(StmtKind.While)
+        p_expect(p, "(")
+        s.expr = some(parse_expr(p))
+        p_expect(p, ")")
+        s.body = parse_block_or_one(p)
+        ret s
+    }
+    if p_eat(p, "for") {
+        p_expect(p, "(")
+        # Check for (let/const/var x of iter)
+        let save = p.pos
+        let has_kw = p_at(p, "let") || p_at(p, "const") || p_at(p, "var")
+        if has_kw { p_take(p) }
+        let maybe_id = p_peek(p, 0)
+        let is_of = false
+        match maybe_id.kind {
+            TokKind.Id => {
+                let next = p_peek(p, 1)
+                if next.text == "of" { is_of = true }
+            }
+            TokKind.Eof | TokKind.Num | TokKind.Str | TokKind.Kw | TokKind.Punct => {}
+        }
+        if is_of {
+            let s = mk_stmt(StmtKind.ForOf)
+            s.name = p_take(p).text
+            p_take(p) # 'of'
+            s.expr = some(parse_expr(p))
+            p_expect(p, ")")
+            s.body = parse_block_or_one(p)
+            ret s
+        }
+        p.pos = save
+        let s = mk_stmt(StmtKind.For)
+        if !p_eat(p, ";") {
+            if p_at(p, "let") || p_at(p, "const") || p_at(p, "var") {
+                s.init = some(parse_stmt(p))
+            } else {
+                let es = mk_stmt(StmtKind.Expr)
+                es.expr = some(parse_expr(p))
+                s.init = some(es)
+                p_expect(p, ";")
+            }
+        }
+        if !p_at(p, ";") {
+            s.expr = some(parse_expr(p))
+        }
+        p_expect(p, ";")
+        if !p_at(p, ")") {
+            s.step = some(parse_expr(p))
+        }
+        p_expect(p, ")")
+        s.body = parse_block_or_one(p)
+        ret s
+    }
+    if p_eat(p, "return") {
+        let s = mk_stmt(StmtKind.Return)
+        if !p_at(p, ";") && !p_at(p, "}") && !p_eof(p) {
+            s.expr = some(parse_expr(p))
+        }
+        p_eat(p, ";")
+        ret s
+    }
+    if p_eat(p, "break") {
+        p_eat(p, ";")
+        ret mk_stmt(StmtKind.Break)
+    }
+    if p_eat(p, "continue") {
+        p_eat(p, ";")
+        ret mk_stmt(StmtKind.Continue)
+    }
+    if p_eat(p, "throw") {
+        let s = mk_stmt(StmtKind.Throw)
+        s.expr = some(parse_expr(p))
+        p_eat(p, ";")
+        ret s
+    }
+    if p_eat(p, "try") {
+        let s = mk_stmt(StmtKind.Try)
+        p_expect(p, "{")
+        s.body = parse_stmts(p)
+        p_expect(p, "}")
+        if p_eat(p, "catch") {
+            if p_eat(p, "(") {
+                s.name = p_take(p).text
+                p_expect(p, ")")
+            }
+            p_expect(p, "{")
+            s.alt = parse_stmts(p)
+            p_expect(p, "}")
+        }
+        ret s
+    }
+    let s = mk_stmt(StmtKind.Expr)
+    s.expr = some(parse_expr(p))
+    p_eat(p, ";")
+    ret s
+}
+
+# ---- Expressions ----
+
+fun parse_arrow_body(p: Parser, params: list[str]): Expr {
+    let e = mk_expr(ExprKind.Fn)
+    e.params = params
+    if p_eat(p, "{") {
+        e.body = parse_stmts(p)
+        p_expect(p, "}")
+    } else {
+        let rs = mk_stmt(StmtKind.Return)
+        rs.expr = some(parse_expr(p))
+        push(e.body, rs)
+    }
+    ret e
+}
+
+fun try_arrow(p: Parser): option[Expr] {
+    # Single param: x => ...
+    let t0 = p_peek(p, 0)
+    let t1 = p_peek(p, 1)
+    match t0.kind {
+        TokKind.Id => {
+            if t1.text == "=>" {
+                p_take(p)
+                p_take(p)
+                let ps: list[str] = list[str] { t0.text }
+                ret some(parse_arrow_body(p, ps))
+            }
+        }
+        TokKind.Eof | TokKind.Num | TokKind.Str | TokKind.Kw | TokKind.Punct => {}
+    }
+    # Parenthesized params: () => ... or (a, b) => ...
+    if p_at(p, "(") {
+        let save = p.pos
+        p_take(p)
+        let ps: list[str] = list[str] {}
+        let ok_params = true
+        for !p_eof(p) && !p_at(p, ")") {
+            let tk = p_take(p)
+            match tk.kind {
+                TokKind.Id => push(ps, tk.text)
+                TokKind.Eof | TokKind.Num | TokKind.Str | TokKind.Kw | TokKind.Punct => {
+                    ok_params = false
+                    break
+                }
+            }
+            if !p_eat(p, ",") { break }
+        }
+        if ok_params && p_eat(p, ")") && p_eat(p, "=>") {
+            ret some(parse_arrow_body(p, ps))
+        }
+        p.pos = save
+    }
+    ret none
+}
+
+fun parse_expr(p: Parser): Expr {
+    match try_arrow(p) {
+        some(fn_e) => ret fn_e
+        none => {}
+    }
+    let left = parse_ternary(p)
+    if p_at(p, "=") || p_at(p, "+=") || p_at(p, "-=") || p_at(p, "*=") || p_at(p, "/=") {
+        let op = p_take(p).text
+        let right = parse_expr(p)
+        let e = mk_expr(ExprKind.Assign)
+        e.op = op
+        e.a = some(left)
+        e.b = some(right)
+        ret e
+    }
+    ret left
+}
+
+fun parse_ternary(p: Parser): Expr {
+    let cond = parse_nullish(p)
+    if p_eat(p, "?") {
+        let t_br = parse_expr(p)
+        p_expect(p, ":")
+        let f_br = parse_expr(p)
+        let e = mk_expr(ExprKind.Ternary)
+        e.a = some(cond)
+        e.b = some(t_br)
+        e.c = some(f_br)
+        ret e
+    }
+    ret cond
+}
+
+fun parse_nullish(p: Parser): Expr {
+    let left = parse_or(p)
+    for p_eat(p, "??") {
+        let e = mk_expr(ExprKind.Binary)
+        e.op = "??"
+        e.a = some(left)
+        e.b = some(parse_or(p))
+        left = e
+    }
+    ret left
+}
+
+fun parse_or(p: Parser): Expr {
+    let left = parse_and(p)
+    for p_eat(p, "||") {
+        let e = mk_expr(ExprKind.Binary)
+        e.op = "||"
+        e.a = some(left)
+        e.b = some(parse_and(p))
+        left = e
+    }
+    ret left
+}
+
+fun parse_and(p: Parser): Expr {
+    let left = parse_eq(p)
+    for p_eat(p, "&&") {
+        let e = mk_expr(ExprKind.Binary)
+        e.op = "&&"
+        e.a = some(left)
+        e.b = some(parse_eq(p))
+        left = e
+    }
+    ret left
+}
+
+fun parse_eq(p: Parser): Expr {
+    let left = parse_rel(p)
+    for p_at(p, "===") || p_at(p, "!==") || p_at(p, "==") || p_at(p, "!=") {
+        let op = p_take(p).text
+        let e = mk_expr(ExprKind.Binary)
+        e.op = op
+        e.a = some(left)
+        e.b = some(parse_rel(p))
+        left = e
+    }
+    ret left
+}
+
+fun parse_rel(p: Parser): Expr {
+    let left = parse_add(p)
+    for p_at(p, "<") || p_at(p, "<=") || p_at(p, ">") || p_at(p, ">=") {
+        let op = p_take(p).text
+        let e = mk_expr(ExprKind.Binary)
+        e.op = op
+        e.a = some(left)
+        e.b = some(parse_add(p))
+        left = e
+    }
+    ret left
+}
+
+fun parse_add(p: Parser): Expr {
+    let left = parse_mul(p)
+    for p_at(p, "+") || p_at(p, "-") {
+        let op = p_take(p).text
+        let e = mk_expr(ExprKind.Binary)
+        e.op = op
+        e.a = some(left)
+        e.b = some(parse_mul(p))
+        left = e
+    }
+    ret left
+}
+
+fun parse_mul(p: Parser): Expr {
+    let left = parse_unary(p)
+    for p_at(p, "*") || p_at(p, "/") || p_at(p, "%") {
+        let op = p_take(p).text
+        let e = mk_expr(ExprKind.Binary)
+        e.op = op
+        e.a = some(left)
+        e.b = some(parse_unary(p))
+        left = e
+    }
+    ret left
+}
+
+fun parse_unary(p: Parser): Expr {
+    if p_at(p, "!") || p_at(p, "-") || p_at(p, "+") || p_at(p, "typeof") {
+        let op = p_take(p).text
+        let e = mk_expr(ExprKind.Unary)
+        e.op = op
+        e.a = some(parse_unary(p))
+        ret e
+    }
+    if p_at(p, "++") || p_at(p, "--") {
+        let op = p_take(p).text
+        let e = mk_expr(ExprKind.Update)
+        e.op = op
+        e.flag = true # prefix
+        e.a = some(parse_unary(p))
+        ret e
+    }
+    if p_eat(p, "new") {
+        # L1 minimal support: treat `new Foo(...)` like calling Foo(...)
+        ret parse_postfix(p)
+    }
+    ret parse_postfix(p)
+}
+
+fun parse_postfix(p: Parser): Expr {
+    let left = parse_primary(p)
+    for !p_eof(p) && p.err_msg.len == 0 {
+        if p_eat(p, ".") {
+            let prop = p_take(p).text
+            let e = mk_expr(ExprKind.Member)
+            e.a = some(left)
+            e.text = prop
+            left = e
+        } else if p_eat(p, "[") {
+            let idx = parse_expr(p)
+            p_expect(p, "]")
+            let e = mk_expr(ExprKind.Index)
+            e.a = some(left)
+            e.b = some(idx)
+            left = e
+        } else if p_eat(p, "(") {
+            let e = mk_expr(ExprKind.Call)
+            e.a = some(left)
+            for !p_eof(p) && !p_at(p, ")") && p.err_msg.len == 0 {
+                push(e.items, parse_expr(p))
+                if !p_eat(p, ",") { break }
+            }
+            p_expect(p, ")")
+            left = e
+        } else if p_at(p, "++") || p_at(p, "--") {
+            let op = p_take(p).text
+            let e = mk_expr(ExprKind.Update)
+            e.op = op
+            e.flag = false # postfix
+            e.a = some(left)
+            left = e
+        } else {
+            break
+        }
+    }
+    ret left
+}
+
+fun parse_primary(p: Parser): Expr {
+    let t = p_peek(p, 0)
+    match t.kind {
+        TokKind.Num => {
+            p_take(p)
+            let e = mk_expr(ExprKind.Num)
+            e.num = t.num
+            ret e
+        }
+        TokKind.Str => {
+            p_take(p)
+            let e = mk_expr(ExprKind.Str)
+            e.text = t.text
+            ret e
+        }
+        TokKind.Id => {
+            p_take(p)
+            let e = mk_expr(ExprKind.Ident)
+            e.text = t.text
+            ret e
+        }
+        TokKind.Kw => {
+            if t.text == "true" || t.text == "false" {
+                p_take(p)
+                let e = mk_expr(ExprKind.Bool)
+                e.flag = t.text == "true"
+                ret e
+            }
+            if t.text == "null" {
+                p_take(p)
+                ret mk_expr(ExprKind.Null)
+            }
+            if t.text == "undefined" {
+                p_take(p)
+                ret mk_expr(ExprKind.Undef)
+            }
+            if t.text == "this" {
+                p_take(p)
+                ret mk_expr(ExprKind.This)
+            }
+            if t.text == "function" {
+                p_take(p)
+                let e = mk_expr(ExprKind.Fn)
+                match p_peek(p, 0).kind {
+                    TokKind.Id => { e.text = p_take(p).text }
+                    TokKind.Eof | TokKind.Num | TokKind.Str | TokKind.Kw | TokKind.Punct => {}
+                }
+                e.params = parse_params(p)
+                p_expect(p, "{")
+                e.body = parse_stmts(p)
+                p_expect(p, "}")
+                ret e
+            }
+        }
+        TokKind.Punct => {
+            if t.text == "(" {
+                p_take(p)
+                let inner = parse_expr(p)
+                p_expect(p, ")")
+                ret inner
+            }
+            if t.text == "[" {
+                p_take(p)
+                let e = mk_expr(ExprKind.Array)
+                for !p_eof(p) && !p_at(p, "]") && p.err_msg.len == 0 {
+                    push(e.items, parse_expr(p))
+                    if !p_eat(p, ",") { break }
+                }
+                p_expect(p, "]")
+                ret e
+            }
+            if t.text == "{" {
+                p_take(p)
+                let e = mk_expr(ExprKind.Object)
+                for !p_eof(p) && !p_at(p, "}") && p.err_msg.len == 0 {
+                    let kt = p_take(p)
+                    let key = kt.text
+                    if p_eat(p, ":") {
+                        let v = parse_expr(p)
+                        push(e.entries, ObjEntry { key: key, val: v })
+                    } else {
+                        # Shorthand { x }
+                        let id = mk_expr(ExprKind.Ident)
+                        id.text = key
+                        push(e.entries, ObjEntry { key: key, val: id })
+                    }
+                    if !p_eat(p, ",") { break }
+                }
+                p_expect(p, "}")
+                ret e
+            }
+        }
+        TokKind.Eof => {}
+    }
+    p_fail(p, "unexpected token '" + t.text + "'")
+    p_take(p)
+    ret mk_expr(ExprKind.Undef)
+}

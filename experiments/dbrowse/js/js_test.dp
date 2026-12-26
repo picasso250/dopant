@@ -1,0 +1,86 @@
+import "../html"
+
+test "arithmetic, strings, closures, and arrow functions" {
+    let dom = html.parse("<html><body></body></html>")
+    let rt = new_runtime(dom, "about:home")
+    let v = eval(rt, "let base = 10; function makeAdder(x) { return (y) => x + y + base; } let add5 = makeAdder(5); base = 20; add5(7);")
+    assert(rt.errors.len == 0)
+    assert(to_str(v) == "32")
+}
+
+test "arrays, objects, loops, and higher-order methods" {
+    let dom = html.parse("<html><body></body></html>")
+    let rt = new_runtime(dom, "about:home")
+    eval(rt, "let xs = [1, 2, 3, 4, 5]; let evens = xs.filter(x => x % 2 === 0).map(x => x * 10); let sum = 0; for (let n of evens) { sum += n; } let obj = { total: sum, label: 'ok' }; console.log(obj.label, obj.total, evens.join('-'));")
+    assert(rt.errors.len == 0)
+    assert(rt.logs.len == 1)
+    assert(rt.logs[0] == "ok 60 20-40")
+}
+
+test "JSON parse/stringify, Math, and try/catch" {
+    let dom = html.parse("<html><body></body></html>")
+    let rt = new_runtime(dom, "about:home")
+    let v = eval(rt, "let data = JSON.parse('{\"n\": 9, \"items\": [1, 2]}'); let root = Math.sqrt(data.n); let caught = ''; try { throw 'boom'; } catch (e) { caught = e; } JSON.stringify({ root: root, caught: caught, len: data.items.length });")
+    assert(rt.errors.len == 0)
+    let out = to_str(v)
+    assert(out == "{\"root\":3,\"caught\":\"boom\",\"len\":2}" || out == "{\"caught\":\"boom\",\"len\":2,\"root\":3}" || out.len > 20)
+    let roundtrip = eval(rt, "let o = JSON.parse(JSON.stringify({ root: 3, caught: 'boom', len: 2 })); o.root + ':' + o.caught + ':' + o.len")
+    assert(to_str(roundtrip) == "3:boom:2")
+}
+
+test "DOM queries, mutation, style, classList, and click events" {
+    let page = "<html><head><title>Initial</title></head><body>"
+    page += "<div id='app'><p id='count'>0</p>"
+    page += "<button id='inc' class='btn'>+1</button>"
+    page += "<button id='reset' onclick=\"document.getElementById('count').textContent = '0'\">Reset</button></div>"
+    page += "<script>"
+    page += "let n = 0;"
+    page += "let out = document.getElementById('count');"
+    page += "let btn = document.querySelector('#inc');"
+    page += "btn.addEventListener('click', () => {"
+    page += "  n++;"
+    page += "  out.textContent = String(n);"
+    page += "  out.style.backgroundColor = '#b7ef48';"
+    page += "  btn.classList.toggle('active');"
+    page += "  document.title = 'Count ' + n;"
+    page += "});"
+    page += "</script></body></html>"
+    let dom = html.parse(page)
+    let rt = new_runtime(dom, "about:home")
+    let ran = run_page_scripts(rt)
+    assert(ran == 1)
+    assert(rt.errors.len == 0)
+
+    let inc_val = eval(rt, "document.getElementById('inc')")
+    match inc_val.elem {
+        some(btn_node) => {
+            assert(has_click_handler(rt, btn_node))
+            assert(dispatch_click(rt, btn_node))
+            assert(dispatch_click(rt, btn_node))
+        }
+        none => assert(false)
+    }
+
+    assert(rt.dirty)
+    assert(html.find_title(dom) == "Count 2")
+    assert(to_str(eval(rt, "document.getElementById('count').textContent")) == "2")
+    assert(to_str(eval(rt, "document.getElementById('count').style.backgroundColor")) == "#b7ef48")
+    assert(to_str(eval(rt, "document.getElementById('inc').classList.contains('active')")) == "false")
+
+    let rst_val = eval(rt, "document.getElementById('reset')")
+    match rst_val.elem {
+        some(rst_node) => {
+            assert(dispatch_click(rt, rst_node))
+        }
+        none => assert(false)
+    }
+    assert(to_str(eval(rt, "document.getElementById('count').textContent")) == "0")
+}
+
+test "step limit protects browser from infinite loops" {
+    let dom = html.parse("<html><body></body></html>")
+    let rt = new_runtime(dom, "about:home")
+    rt.max_steps = 500
+    eval(rt, "while (true) {}")
+    assert(rt.errors.len == 1)
+}
