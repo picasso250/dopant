@@ -1646,14 +1646,18 @@ fun asm_check_sources(ast: AstProgram, bag: DiagBag): i64 {
         let source = __str_new(source_bytes.data, source_bytes.len)
         let image = asm_image_new(source.len)
         image.section = 1
+        image.cur_file = path
         let start = 0
+        let line_no = 1
         for start < source.len {
             let end = start
             for end < source.len && source.data[end] != 10 {
                 end = end + 1
             }
+            image.cur_line = line_no
             asm_process_line(image, __str_new(source.data + start, end - start))
             start = end + 1
+            line_no = line_no + 1
         }
         # An assembly file may define multiple declared entry points.
         for other in ast.externs {
@@ -1702,12 +1706,16 @@ fun asm_check_sources(ast: AstProgram, bag: DiagBag): i64 {
             let source = __str_new(source_bytes.data, source_bytes.len)
             let image = asm_image_new(source.len)
             image.section = 1
+            image.cur_file = path
             let start = 0
+            let line_no = 1
             for start < source.len {
                 let end = start
                 for end < source.len && source.data[end] != 10 { end = end + 1 }
+                image.cur_line = line_no
                 asm_process_line(image, __str_new(source.data + start, end - start))
                 start = end + 1
+                line_no = line_no + 1
             }
             let index = asm_symbol_find(image, choice.entry)
             if index < 0 || image.symbols.data[index].defined == 0 || image.symbols.data[index].external == 1 || image.symbols.data[index].section != 1 {

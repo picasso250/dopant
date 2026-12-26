@@ -303,58 +303,77 @@ fun fresh_label(e: EmitterState): i64 {
 fun align16(n: i64): i64 {
     ret ((n + 15) / 16) * 16
 }
-fun emit_runtime(e: EmitterState, source: u8[]): i64 {
+fun emit_runtime_named(e: EmitterState, file: str, source: u8[]): i64 {
     if e.structured == 1 {
-        out_s(e, __str_new(source.data, source.len))
+        if e.asm_line.len > 0 {
+            asm_program_line(e.asm_program, __str_new(e.asm_line.data, e.asm_line.len))
+            e.asm_line.len = 0
+        }
+        let start = 0
+        let line_no = 1
+        for start < source.len {
+            let end = start
+            for end < source.len && source.data[end] != 10 {
+                end = end + 1
+            }
+            asm_program_set_source(e.asm_program, file, line_no)
+            asm_program_line(e.asm_program, __str_new(source.data + start, end - start))
+            start = end + 1
+            line_no = line_no + 1
+        }
+        asm_program_set_source(e.asm_program, "", 0)
     } else {
         extend(e.out_buf, source)
+        out_nl(e)
     }
-    out_nl(e)
     ret 0
 }
+fun emit_runtime(e: EmitterState, source: u8[]): i64 {
+    ret emit_runtime_named(e, "", source)
+}
 fun emit_runtime_helpers(e: EmitterState): i64 {
-    if e.cpu_dispatch_used == 1 { emit_runtime(e, embed("../runtime/cpu_features.asm")) }
-    emit_runtime(e, embed("../runtime/gc.asm"))
-    emit_runtime(e, embed("../runtime/map.asm"))
-    emit_runtime(e, embed("../runtime/str_alloc.asm"))
-    emit_runtime(e, embed("../runtime/bytes.asm"))
-    emit_runtime(e, embed("../runtime/str_cat.asm"))
-    emit_runtime(e, embed("../runtime/str_equal.asm"))
-    emit_runtime(e, embed("../runtime/str_slice.asm"))
-    emit_runtime(e, embed("../runtime/embed.asm"))
-    emit_runtime(e, embed("../runtime/arr_push.asm"))
-    emit_runtime(e, embed("../runtime/extend_u8.asm"))
-    emit_runtime(e, embed("../runtime/itoa.asm"))
-    emit_runtime(e, embed("../runtime/parse_i64.asm"))
+    if e.cpu_dispatch_used == 1 { emit_runtime_named(e, "runtime/cpu_features.asm", embed("../runtime/cpu_features.asm")) }
+    emit_runtime_named(e, "runtime/gc.asm", embed("../runtime/gc.asm"))
+    emit_runtime_named(e, "runtime/map.asm", embed("../runtime/map.asm"))
+    emit_runtime_named(e, "runtime/str_alloc.asm", embed("../runtime/str_alloc.asm"))
+    emit_runtime_named(e, "runtime/bytes.asm", embed("../runtime/bytes.asm"))
+    emit_runtime_named(e, "runtime/str_cat.asm", embed("../runtime/str_cat.asm"))
+    emit_runtime_named(e, "runtime/str_equal.asm", embed("../runtime/str_equal.asm"))
+    emit_runtime_named(e, "runtime/str_slice.asm", embed("../runtime/str_slice.asm"))
+    emit_runtime_named(e, "runtime/embed.asm", embed("../runtime/embed.asm"))
+    emit_runtime_named(e, "runtime/arr_push.asm", embed("../runtime/arr_push.asm"))
+    emit_runtime_named(e, "runtime/extend_u8.asm", embed("../runtime/extend_u8.asm"))
+    emit_runtime_named(e, "runtime/itoa.asm", embed("../runtime/itoa.asm"))
+    emit_runtime_named(e, "runtime/parse_i64.asm", embed("../runtime/parse_i64.asm"))
     if e.target == "linux" {
-        emit_runtime(e, embed("../runtime/linux_os.asm"))
+        emit_runtime_named(e, "runtime/linux_os.asm", embed("../runtime/linux_os.asm"))
     } else {
-        emit_runtime(e, embed("../runtime/windows_os.asm"))
+        emit_runtime_named(e, "runtime/windows_os.asm", embed("../runtime/windows_os.asm"))
     }
     # New std/os adapters are opt-in: frozen Stage 1 embeds the original
     # runtime. Compiler self-bootstrap must not link these extras unused.
     if e.os_used == 1 {
-        emit_runtime(e, embed("../runtime/os_common.asm"))
+        emit_runtime_named(e, "runtime/os_common.asm", embed("../runtime/os_common.asm"))
         if e.target == "linux" {
-            emit_runtime(e, embed("../runtime/linux_os_ext.asm"))
+            emit_runtime_named(e, "runtime/linux_os_ext.asm", embed("../runtime/linux_os_ext.asm"))
         } else {
-            emit_runtime(e, embed("../runtime/windows_os_ext.asm"))
+            emit_runtime_named(e, "runtime/windows_os_ext.asm", embed("../runtime/windows_os_ext.asm"))
         }
     }
     # Checked filesystem routines are opt-in to preserve the frozen Stage 1 bridge.
     if e.fs_used == 1 {
         if e.target == "linux" {
-            emit_runtime(e, embed("../runtime/linux_fs_checked.asm"))
+            emit_runtime_named(e, "runtime/linux_fs_checked.asm", embed("../runtime/linux_fs_checked.asm"))
         } else {
-            emit_runtime(e, embed("../runtime/windows_fs_checked.asm"))
+            emit_runtime_named(e, "runtime/windows_fs_checked.asm", embed("../runtime/windows_fs_checked.asm"))
         }
     }
     # Include OS networking only if a network intrinsic call was emitted.
     if e.net_used == 1 {
         if e.target == "linux" {
-            emit_runtime(e, embed("../runtime/linux_net.asm"))
+            emit_runtime_named(e, "runtime/linux_net.asm", embed("../runtime/linux_net.asm"))
         } else {
-            emit_runtime(e, embed("../runtime/windows_net.asm"))
+            emit_runtime_named(e, "runtime/windows_net.asm", embed("../runtime/windows_net.asm"))
         }
     }
     ret 0

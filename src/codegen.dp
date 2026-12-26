@@ -1080,7 +1080,7 @@ fun emit_asm_sources(e: EmitterState, ast: IrProgram): i64 {
         if duplicate { continue }
         push(seen, path)
         out_line(e, "section .text")
-        emit_runtime(e, asm_source_with_variant_names(ast, path))
+        emit_runtime_named(e, path, asm_source_with_variant_names(ast, path))
     }
     for fn in ast.funcs {
         for choice in fn.asm_choices {

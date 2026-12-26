@@ -26,6 +26,9 @@ type ExeImage {
     entry_offset: i64
     section: i64
     scope: str
+    cur_file: str
+    cur_line: i64
+    cur_text: str
 }
 type AsmOperand {
     kind: i64
@@ -39,10 +42,26 @@ type AsmOperand {
     disp: i64
 }
 
-fun asm_die(msg: str): i64 {
+fun asm_fail(image: ExeImage, msg: str): i64 {
     print("assembler: ")
+    if image.cur_file.len > 0 && image.cur_line > 0 {
+        print(image.cur_file + ":" + str(image.cur_line) + ": ")
+    } else if image.cur_file.len > 0 {
+        print(image.cur_file + ": ")
+    } else if image.cur_line > 0 {
+        print("line " + str(image.cur_line) + ": ")
+    }
     print(msg)
     print("\n")
+    if image.cur_text.len > 0 {
+        if image.cur_line > 0 {
+            print("  " + str(image.cur_line) + " | ")
+        } else {
+            print("  | ")
+        }
+        print(image.cur_text)
+        print("\n")
+    }
     exit(1)
     ret 0
 }
@@ -220,7 +239,7 @@ fun asm_parse_mem(image: ExeImage, text: str, width: i64): AsmOperand {
     let start = asm_find(s, 91)
     let stop = asm_find(s, 93)
     if start < 0 || stop <= start {
-        asm_die("bad memory operand: " + text)
+        asm_fail(image, "bad memory operand: " + text)
     }
     let body = asm_slice(s, start + 1, stop)
     if text_starts_with(body, "rel") == 1 {
@@ -247,10 +266,10 @@ fun asm_parse_mem(image: ExeImage, text: str, width: i64): AsmOperand {
             op.index = asm_reg(rn)
             op.scale = asm_number(asm_slice(term, star + 1, term.len))
             if op.index < 0 || sign < 0 || asm_reg_width(rn) != 64 {
-                asm_die("bad index operand: " + text)
+                asm_fail(image, "bad index operand: " + text)
             }
         } else if asm_reg(term) >= 0 {
-            if asm_reg_width(term) != 64 { asm_die("memory address requires a 64-bit register: " + text) }
+            if asm_reg_width(term) != 64 { asm_fail(image, "memory address requires a 64-bit register: " + text) }
             if op.base < 0 {
                 op.base = asm_reg(term)
             }
@@ -262,11 +281,11 @@ fun asm_parse_mem(image: ExeImage, text: str, width: i64): AsmOperand {
             op.disp = op.disp + sign * asm_number(term)
         } else {
             if op.symbol.len != 0 {
-                asm_die("complex symbol operand: " + text)
+                asm_fail(image, "complex symbol operand: " + text)
             }
             op.symbol = asm_qualify(image, term)
             if sign < 0 {
-                asm_die("negative symbol operand: " + text)
+                asm_fail(image, "negative symbol operand: " + text)
             }
         }
         pos = end
@@ -292,7 +311,7 @@ fun asm_parse_operand(image: ExeImage, raw: str, allow_xmm: i64): AsmOperand {
     if asm_find(text, 91) >= 0 {
         ret asm_parse_mem(image, text, width)
     }
-    if width != 0 { asm_die("size qualifier requires a memory operand: " + raw) }
+    if width != 0 { asm_fail(image, "size qualifier requires a memory operand: " + raw) }
     let op = asm_operand_empty()
     if allow_xmm == 1 && (text_starts_with(text, "xmm") == 1 || text_starts_with(text, "ymm") == 1) && text.len >= 4 && text.len <= 5 {
         let suffix = asm_slice(text, 3, text.len)
@@ -340,6 +359,9 @@ fun asm_image_new(source_size: i64): ExeImage {
         entry_offset: 0,
         section: 0,
         scope: "",
+        cur_file: "",
+        cur_line: 0,
+        cur_text: "",
     }
 }
 fun asm_offset(image: ExeImage): i64 {
@@ -356,7 +378,7 @@ fun asm_byte(image: ExeImage, value: i64): i64 {
         push(image.data, u8(value))
     }
     else {
-        asm_die("bytes outside a section")
+        asm_fail(image, "bytes outside a section")
     }
     ret 0
 }
@@ -420,8 +442,8 @@ fun asm_define(image: ExeImage, raw_name: str): i64 {
     let symbol_index = asm_symbol_intern(image, name)
     let sym = image.symbols.data[symbol_index]
     if sym.defined == 1 {
-        if sym.external == 1 { asm_die("symbol is both external and defined: " + name) }
-        asm_die("duplicate symbol: " + name)
+        if sym.external == 1 { asm_fail(image, "symbol is both external and defined: " + name) }
+        asm_fail(image, "duplicate symbol: " + name)
     }
     sym.section = image.section
     sym.offset = asm_offset(image)
@@ -439,7 +461,7 @@ fun asm_extern(image: ExeImage, name: str): i64 {
     let symbol_index = asm_symbol_intern(image, name)
     let sym = image.symbols.data[symbol_index]
     if sym.defined == 1 {
-        if sym.external == 0 { asm_die("symbol is both external and defined: " + name) }
+        if sym.external == 0 { asm_fail(image, "symbol is both external and defined: " + name) }
         ret 0
     }
     sym.external = 1
@@ -483,7 +505,7 @@ fun asm_modrm(image: ExeImage, mod: i64, reg: i64, rm: i64): i64 {
     asm_byte(image, (mod << 6) | ((reg & 7) << 3) | (rm & 7))
     ret 0
 }
-fun asm_scale_bits(scale: i64): i64 {
+fun asm_scale_bits(image: ExeImage, scale: i64): i64 {
     if scale == 1 {
         ret 0
     }
@@ -496,7 +518,7 @@ fun asm_scale_bits(scale: i64): i64 {
     if scale == 8 {
         ret 3
     }
-    asm_die("bad memory scale")
+    asm_fail(image, "bad memory scale")
     ret 0
 }
 fun asm_emit_rm(image: ExeImage, reg_field: i64, op: AsmOperand): i64 {
@@ -505,11 +527,11 @@ fun asm_emit_rm(image: ExeImage, reg_field: i64, op: AsmOperand): i64 {
         ret 0
     }
     if op.kind != 3 {
-        asm_die("expected register or memory operand")
+        asm_fail(image, "expected register or memory operand")
     }
     if op.symbol.len != 0 {
         if op.base >= 0 || op.index >= 0 {
-            asm_die("symbol plus register is unsupported")
+            asm_fail(image, "symbol plus register is unsupported")
         }
         asm_modrm(image, 0, reg_field, 5)
         asm_reloc(image, 2, op.symbol, op.disp)
@@ -518,7 +540,7 @@ fun asm_emit_rm(image: ExeImage, reg_field: i64, op: AsmOperand): i64 {
     }
     let base = op.base
     if base < 0 {
-        asm_die("memory operand has no base")
+        asm_fail(image, "memory operand has no base")
     }
     let need_sib = 0
     if op.index >= 0 || (base & 7) == 4 {
@@ -540,7 +562,7 @@ fun asm_emit_rm(image: ExeImage, reg_field: i64, op: AsmOperand): i64 {
         if op.index >= 0 {
             index = op.index
         }
-        asm_byte(image, (asm_scale_bits(op.scale) << 6) | ((index & 7) << 3) | (base & 7))
+        asm_byte(image, (asm_scale_bits(image, op.scale) << 6) | ((index & 7) << 3) | (base & 7))
     } else {
         asm_modrm(image, mod, reg_field, base)
     }
@@ -583,7 +605,7 @@ fun asm_effective_width(a: AsmOperand, b: AsmOperand): i64 {
 }
 fun asm_emit_mov(image: ExeImage, dst: AsmOperand, src: AsmOperand): i64 {
     if dst.width != 0 && src.width != 0 && dst.width != src.width {
-        asm_die("mov operand width mismatch")
+        asm_fail(image, "mov operand width mismatch")
     }
     let width = asm_effective_width(dst, src)
     if dst.kind == 1 && src.kind == 2 {
@@ -666,12 +688,12 @@ fun asm_emit_mov(image: ExeImage, dst: AsmOperand, src: AsmOperand): i64 {
         }
         ret 0
     }
-    asm_die("unsupported mov operands")
+    asm_fail(image, "unsupported mov operands")
     ret 0
 }
 fun asm_emit_lea(image: ExeImage, dst: AsmOperand, src: AsmOperand): i64 {
     if dst.kind != 1 || src.kind != 3 {
-        asm_die("unsupported lea operands")
+        asm_fail(image, "unsupported lea operands")
     }
     src.width = dst.width
     asm_emit_opcode_rm(image, 141, dst.reg, src)
@@ -679,10 +701,10 @@ fun asm_emit_lea(image: ExeImage, dst: AsmOperand, src: AsmOperand): i64 {
 }
 fun asm_emit_movzx(image: ExeImage, dst: AsmOperand, src: AsmOperand): i64 {
     if dst.kind != 1 || (src.kind != 1 && src.kind != 3) {
-        asm_die("unsupported movzx operands")
+        asm_fail(image, "unsupported movzx operands")
     }
     if (src.width != 8 && src.width != 16) || (dst.width != 16 && dst.width != 32 && dst.width != 64) || dst.width <= src.width {
-        asm_die("movzx requires an explicit byte/word source and a wider register destination")
+        asm_fail(image, "movzx requires an explicit byte/word source and a wider register destination")
     }
     let base = src.reg
     let index = 0 - 1
@@ -764,7 +786,7 @@ fun asm_alu_store_opcode(name: str, width: i64): i64 {
 }
 fun asm_emit_alu(image: ExeImage, name: str, dst: AsmOperand, src: AsmOperand): i64 {
     if (dst.width == 16 || src.width == 16) && dst.width != 0 && src.width != 0 && dst.width != src.width {
-        asm_die("16-bit ALU operand width mismatch")
+        asm_fail(image, "16-bit ALU operand width mismatch")
     }
     let width = asm_effective_width(dst, src)
     if src.kind == 2 && (dst.kind == 1 || dst.kind == 3) {
@@ -810,13 +832,40 @@ fun asm_emit_alu(image: ExeImage, name: str, dst: AsmOperand, src: AsmOperand): 
         asm_emit_rm(image, src.reg, dst)
         ret 0
     }
-    asm_die("unsupported " + name + " operands")
+    asm_fail(image, "unsupported " + name + " operands")
     ret 0
 }
 fun asm_emit_test(image: ExeImage, left: AsmOperand, right: AsmOperand): i64 {
     let width = asm_effective_width(left, right)
+    if (left.kind == 1 || left.kind == 3) && right.kind == 2 {
+        let opcode = 247
+        if width == 8 {
+            opcode = 246
+        }
+        let reloc_count = image.relocs.len
+        left.width = width
+        asm_emit_opcode_rm(image, opcode, 0, left)
+        if image.relocs.len > reloc_count {
+            let reloc = image.relocs.data[reloc_count]
+            if width == 8 {
+                reloc.addend = reloc.addend - 1
+            } else if width == 16 {
+                reloc.addend = reloc.addend - 2
+            } else {
+                reloc.addend = reloc.addend - 4
+            }
+        }
+        if width == 8 {
+            asm_byte(image, right.imm)
+        } else if width == 16 {
+            asm_u16(image, right.imm)
+        } else {
+            asm_u32(image, right.imm)
+        }
+        ret 0
+    }
     if (left.kind != 1 && left.kind != 3) || right.kind != 1 {
-        asm_die("unsupported test operands")
+        asm_fail(image, "unsupported test operands")
     }
     let base = left.reg
     if left.kind == 3 {
@@ -833,7 +882,7 @@ fun asm_emit_test(image: ExeImage, left: AsmOperand, right: AsmOperand): i64 {
 }
 fun asm_emit_imul(image: ExeImage, dst: AsmOperand, src: AsmOperand): i64 {
     if dst.kind != 1 {
-        asm_die("unsupported imul destination")
+        asm_fail(image, "unsupported imul destination")
     }
     if src.kind == 2 {
         asm_rex(image, asm_rex_bits(dst.width, dst.reg, 0 - 1, dst.reg), 0)
@@ -859,7 +908,7 @@ fun asm_emit_imul(image: ExeImage, dst: AsmOperand, src: AsmOperand): i64 {
         asm_emit_rm(image, dst.reg, src)
         ret 0
     }
-    asm_die("unsupported imul operands")
+    asm_fail(image, "unsupported imul operands")
     ret 0
 }
 fun asm_emit_group(image: ExeImage, opcode: i64, ext: i64, target: AsmOperand): i64 {
@@ -907,7 +956,7 @@ fun asm_jump_code(name: str): i64 {
 }
 fun asm_emit_jump(image: ExeImage, name: str, target: AsmOperand): i64 {
     if target.kind != 4 {
-        asm_die("jump target must be a label")
+        asm_fail(image, "jump target must be a label")
     }
     if name == "jmp" {
         asm_byte(image, 233)
@@ -915,7 +964,7 @@ fun asm_emit_jump(image: ExeImage, name: str, target: AsmOperand): i64 {
     else {
         let code = asm_jump_code(name)
         if code < 0 {
-            asm_die("unsupported jump: " + name)
+            asm_fail(image, "unsupported jump: " + name)
         }
         asm_byte(image, 15)
         asm_byte(image, code)
@@ -960,7 +1009,7 @@ fun asm_setcc_code(name: str): i64 {
 fun asm_emit_setcc(image: ExeImage, name: str, target: AsmOperand): i64 {
     let code = asm_setcc_code(name)
     if code < 0 || target.kind != 1 || target.width != 8 {
-        asm_die("unsupported setcc")
+        asm_fail(image, "unsupported setcc")
     }
     asm_rex(image, asm_rex_bits(8, 0, 0 - 1, target.reg), asm_force_rex8(target))
     asm_byte(image, 15)
@@ -1011,7 +1060,7 @@ fun asm_emit_simd(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand): i64
         map = 56
         opcode = 205
     } else {
-        asm_die("unsupported SIMD instruction: " + name)
+        asm_fail(image, "unsupported SIMD instruction: " + name)
     }
     let reg = a.reg
     let rm = b
@@ -1020,7 +1069,7 @@ fun asm_emit_simd(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand): i64
         rm = a
         opcode = 127
     } else if a.kind != 5 || (b.kind != 5 && b.kind != 3) {
-        asm_die("invalid SIMD operands: " + name)
+        asm_fail(image, "invalid SIMD operands: " + name)
     }
     if rm.kind == 5 { rm.kind = 1 }
     let base = rm.reg
@@ -1039,7 +1088,7 @@ fun asm_emit_simd(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand): i64
 }
 fun asm_emit_simd_imm(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand, imm: AsmOperand): i64 {
     if a.kind != 5 || (b.kind != 5 && b.kind != 3) || imm.kind != 2 || imm.imm < 0 || imm.imm > 255 {
-        asm_die("invalid SIMD immediate operands: " + name)
+        asm_fail(image, "invalid SIMD immediate operands: " + name)
     }
     let map = 0
     let opcode = 0
@@ -1055,7 +1104,7 @@ fun asm_emit_simd_imm(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand, 
         map = 58
         opcode = 68
     } else {
-        asm_die("unsupported SIMD immediate instruction: " + name)
+        asm_fail(image, "unsupported SIMD immediate instruction: " + name)
     }
     let rm = b
     if rm.kind == 5 { rm.kind = 1 }
@@ -1100,7 +1149,7 @@ fun asm_emit_avx2_2op(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand):
         } else if (a.kind == 5 || a.kind == 6) && (b.kind == a.kind || b.kind == 3) {
             if a.kind == 5 { l = 0 }
         } else {
-            asm_die("invalid vmovdqu operands")
+            asm_fail(image, "invalid vmovdqu operands")
         }
         if rm.kind == 5 || rm.kind == 6 { rm.kind = 1 }
         let base = rm.reg
@@ -1116,7 +1165,7 @@ fun asm_emit_avx2_2op(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand):
     }
     if name == "vpbroadcastb" {
         if (a.kind != 5 && a.kind != 6) || (b.kind != 5 && b.kind != 3) {
-            asm_die("invalid vpbroadcastb operands")
+            asm_fail(image, "invalid vpbroadcastb operands")
         }
         let l = 1
         if a.kind == 5 { l = 0 }
@@ -1135,7 +1184,7 @@ fun asm_emit_avx2_2op(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand):
     }
     if name == "vpmovmskb" {
         if a.kind != 1 || (a.width != 32 && a.width != 64) || (b.kind != 5 && b.kind != 6) {
-            asm_die("invalid vpmovmskb operands")
+            asm_fail(image, "invalid vpmovmskb operands")
         }
         let l = 1
         if b.kind == 5 { l = 0 }
@@ -1144,12 +1193,12 @@ fun asm_emit_avx2_2op(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand):
         asm_modrm(image, 3, a.reg, b.reg)
         ret 0
     }
-    asm_die("unsupported AVX2 instruction: " + name)
+    asm_fail(image, "unsupported AVX2 instruction: " + name)
     ret 0
 }
 fun asm_emit_avx2_3op(image: ExeImage, name: str, dst: AsmOperand, src1: AsmOperand, src2: AsmOperand): i64 {
     if (dst.kind != 5 && dst.kind != 6) || src1.kind != dst.kind || (src2.kind != dst.kind && src2.kind != 3) {
-        asm_die("invalid AVX2 3-operand instruction: " + name)
+        asm_fail(image, "invalid AVX2 3-operand instruction: " + name)
     }
     let l = 1
     if dst.kind == 5 { l = 0 }
@@ -1163,7 +1212,7 @@ fun asm_emit_avx2_3op(image: ExeImage, name: str, dst: AsmOperand, src1: AsmOper
     } else if name == "vpxor" {
         opcode = 239
     } else {
-        asm_die("unsupported AVX2 3-operand instruction: " + name)
+        asm_fail(image, "unsupported AVX2 3-operand instruction: " + name)
     }
     let rm = src2
     if rm.kind == 5 || rm.kind == 6 { rm.kind = 1 }
@@ -1229,7 +1278,7 @@ fun asm_emit_sse(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand): i64 
         }
     }
     if opcode == 0 {
-        asm_die("invalid scalar SSE2 instruction: " + name)
+        asm_fail(image, "invalid scalar SSE2 instruction: " + name)
     }
     if prefix == 0 && opcode != 46 {
         prefix = 243
@@ -1251,7 +1300,7 @@ fun asm_emit_sse(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand): i64 
 }
 fun asm_emit_instruction(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand): i64 {
     if (a.width == 16 || b.width == 16) && name != "mov" && name != "movzx" && name != "add" && name != "sub" && name != "and" && name != "or" && name != "xor" && name != "cmp" {
-        asm_die("unsupported 16-bit operands: " + name)
+        asm_fail(image, "unsupported 16-bit operands: " + name)
     }
     if name == "ldmxcsr" && a.kind == 3 && a.width == 32 && b.kind == 0 {
         asm_rex(image, asm_rex_bits(32, 2, a.index, a.base), 0)
@@ -1270,10 +1319,10 @@ fun asm_emit_instruction(image: ExeImage, name: str, a: AsmOperand, b: AsmOperan
     }
     if name == "bsf" || name == "tzcnt" {
         if a.kind != 1 || (a.width != 32 && a.width != 64) || (b.kind != 1 && b.kind != 3) {
-            asm_die("invalid bit-scan operands: " + name)
+            asm_fail(image, "invalid bit-scan operands: " + name)
         }
         if b.kind == 1 && b.width != a.width {
-            asm_die("bit-scan operand width mismatch: " + name)
+            asm_fail(image, "bit-scan operand width mismatch: " + name)
         }
         let base = b.reg
         let index = 0 - 1
@@ -1294,7 +1343,7 @@ fun asm_emit_instruction(image: ExeImage, name: str, a: AsmOperand, b: AsmOperan
         ret asm_emit_simd(image, name, a, b)
     }
     if (name == "psllw" || name == "psrlw" || name == "pslldq" || name == "psrldq") {
-        if a.kind != 5 || b.kind != 2 || b.imm < 0 || b.imm > 255 { asm_die("invalid SIMD shift immediate") }
+        if a.kind != 5 || b.kind != 2 || b.imm < 0 || b.imm > 255 { asm_fail(image, "invalid SIMD shift immediate") }
         let opcode = 113
         let ext = 6
         if name == "psrlw" { ext = 2 }
@@ -1352,7 +1401,7 @@ fun asm_emit_instruction(image: ExeImage, name: str, a: AsmOperand, b: AsmOperan
             ret 0
         }
         if a.kind != 4 {
-            asm_die("call target must be a symbol or 64-bit register")
+            asm_fail(image, "call target must be a symbol or 64-bit register")
         }
         asm_byte(image, 232)
         asm_reloc(image, 1, a.symbol, 0)
@@ -1387,13 +1436,13 @@ fun asm_emit_instruction(image: ExeImage, name: str, a: AsmOperand, b: AsmOperan
             ret 0
         }
         if b.kind != 1 || b.reg != 1 || b.width != 8 {
-            asm_die("shift count must be cl or immediate [0, 63]")
+            asm_fail(image, "shift count must be cl or immediate [0, 63]")
         }
         asm_emit_group(image, 211, ext, a)
         ret 0
     }
     if name == "bswap" && count == 1 {
-        if a.kind != 1 || a.width != 32 { asm_die("bswap requires 32-bit register") }
+        if a.kind != 1 || a.width != 32 { asm_fail(image, "bswap requires 32-bit register") }
         if a.reg >= 8 { asm_byte(image, 65) }
         asm_byte(image, 15)
         asm_byte(image, 200 + (a.reg & 7))
@@ -1434,6 +1483,10 @@ fun asm_emit_instruction(image: ExeImage, name: str, a: AsmOperand, b: AsmOperan
         asm_byte(image, opcode + (a.reg & 7))
         ret 0
     }
+    if name == "nop" && count == 0 {
+        asm_byte(image, 144)
+        ret 0
+    }
     if name == "ret" && count == 0 {
         asm_byte(image, 195)
         ret 0
@@ -1464,7 +1517,7 @@ fun asm_emit_instruction(image: ExeImage, name: str, a: AsmOperand, b: AsmOperan
         asm_byte(image, 171)
         ret 0
     }
-    asm_die("unsupported instruction: " + name)
+    asm_fail(image, "unsupported instruction: " + name)
     ret 0
 }
 
@@ -1487,7 +1540,7 @@ fun asm_emit_data_value(image: ExeImage, width: i64, raw: str): i64 {
         ret 0
     }
     if width != 8 {
-        asm_die("symbol data value must be dq")
+        asm_fail(image, "symbol data value must be dq")
     }
     asm_reloc(image, 3, asm_qualify(image, text), 0)
     asm_u64(image, 0)
@@ -1516,13 +1569,13 @@ fun asm_parse_data(image: ExeImage, line: str): i64 {
     if name == "times" {
         let p = asm_find(args, 32)
         if p < 0 {
-            asm_die("bad times directive")
+            asm_fail(image, "bad times directive")
         }
         let count = asm_number(asm_slice(args, 0, p))
         let rest = asm_trim(asm_slice(args, p + 1, args.len))
         let q = asm_find(rest, 32)
         if q < 0 {
-            asm_die("bad times value")
+            asm_fail(image, "bad times value")
         }
         let directive = asm_slice(rest, 0, q)
         let value = asm_trim(asm_slice(rest, q + 1, rest.len))
@@ -1537,7 +1590,7 @@ fun asm_parse_data(image: ExeImage, line: str): i64 {
             width = 8
         }
         else if directive != "db" {
-            asm_die("bad times directive: " + directive)
+            asm_fail(image, "bad times directive: " + directive)
         }
         let i = 0
         for i < count {
@@ -1575,10 +1628,10 @@ fun asm_parse_inst_line(image: ExeImage, line: str): i64 {
     }
     if name == "pshufd" || name == "palignr" || name == "pblendw" || name == "pclmulqdq" || name == "vpcmpeqb" || name == "vpand" || name == "vpor" || name == "vpxor" {
         let first = asm_find(args, 44)
-        if first < 0 { asm_die("expected three SIMD operands: " + name) }
+        if first < 0 { asm_fail(image, "expected three SIMD operands: " + name) }
         let rest = asm_slice(args, first + 1, args.len)
         let second = asm_find(rest, 44)
-        if second < 0 { asm_die("expected three SIMD operands: " + name) }
+        if second < 0 { asm_fail(image, "expected three SIMD operands: " + name) }
         let dst = asm_parse_operand(image, asm_slice(args, 0, first), 1)
         let src = asm_parse_operand(image, asm_slice(rest, 0, second), 1)
         let third = asm_parse_operand(image, asm_slice(rest, second + 1, rest.len), 1)
@@ -1614,6 +1667,7 @@ fun asm_process_line(image: ExeImage, raw: str): i64 {
     if line.len == 0 {
         ret 0
     }
+    image.cur_text = line
     if text_starts_with(line, "global ") == 1 || line == "default rel" {
         ret 0
     }
@@ -1644,7 +1698,7 @@ fun asm_process_line(image: ExeImage, raw: str): i64 {
         }
     }
     if image.section != 1 {
-        asm_die("instruction outside .text: " + line)
+        asm_fail(image, "instruction outside .text: " + line)
     }
     asm_parse_inst_line(image, line)
     ret 0
@@ -1659,13 +1713,24 @@ type AsmItem {
     a: AsmOperand
     b: AsmOperand
     raw: str
+    src_file: str
+    src_line: i64
 }
 type AsmProgram {
     items: AsmItem[]
     parse_state: ExeImage
+    cur_file: str
+    cur_line: i64
 }
 fun asm_program_new(): AsmProgram {
-    ret AsmProgram { items: list[AsmItem] {}, parse_state: asm_image_new(0) }
+    ret AsmProgram { items: list[AsmItem] {}, parse_state: asm_image_new(0), cur_file: "", cur_line: 0 }
+}
+fun asm_program_set_source(program: AsmProgram, file: str, line: i64): i64 {
+    program.cur_file = file
+    program.cur_line = line
+    program.parse_state.cur_file = file
+    program.parse_state.cur_line = line
+    ret 0
 }
 fun asm_program_line(program: AsmProgram, raw: str): i64 {
     let semi = asm_find(raw, 59)
@@ -1677,12 +1742,17 @@ fun asm_program_line(program: AsmProgram, raw: str): i64 {
     if line.len == 0 {
         ret 0
     }
+    program.parse_state.cur_file = program.cur_file
+    program.parse_state.cur_line = program.cur_line
+    program.parse_state.cur_text = line
     let item = AsmItem {
         kind: 0,
         name: "",
         a: asm_operand_empty(),
         b: asm_operand_empty(),
         raw: line,
+        src_file: program.cur_file,
+        src_line: program.cur_line,
     }
     if text_starts_with(line, "global ") == 1 || line == "default rel" || text_starts_with(line, "extern ") == 1 {
         push(program.items, item)
@@ -1730,7 +1800,6 @@ fun asm_program_line(program: AsmProgram, raw: str): i64 {
     }
     item.kind = 1
     item.name = name
-    item.raw = ""
     if args.len > 0 {
         let comma = asm_find(args, 44)
         if comma < 0 {
@@ -1746,7 +1815,7 @@ fun asm_program_line(program: AsmProgram, raw: str): i64 {
 # Direct typed constructors called by the high-frequency Codegen helpers.
 # No delimiters, whitespace or instruction-line parsing involved.
 fun asm_program_instruction(program: AsmProgram, name: str, a: AsmOperand, b: AsmOperand): i64 {
-    let item = AsmItem { kind: 1, name: name, a: a, b: b, raw: "" }
+    let item = AsmItem { kind: 1, name: name, a: a, b: b, raw: "", src_file: program.cur_file, src_line: program.cur_line }
     push(program.items, item)
     ret 0
 }
@@ -1777,6 +1846,13 @@ fun asm_program_encode(program: AsmProgram): ExeImage {
     let i = 0
     for i < program.items.len {
         let item = program.items.data[i]
+        image.cur_file = item.src_file
+        image.cur_line = item.src_line
+        if item.raw.len > 0 {
+            image.cur_text = item.raw
+        } else {
+            image.cur_text = item.name
+        }
         if item.kind == 1 {
             asm_emit_instruction(image, item.name, item.a, item.b)
         } else {
@@ -1784,6 +1860,9 @@ fun asm_program_encode(program: AsmProgram): ExeImage {
         }
         i = i + 1
     }
+    image.cur_file = ""
+    image.cur_line = 0
+    image.cur_text = ""
     asm_resolve_internal(image)
     ret image
 }
@@ -1793,10 +1872,10 @@ fun asm_resolve_internal(image: ExeImage): i64 {
         let r = image.relocs.data[i]
         let sym_index = r.symbol_index
         if sym_index < 0 || sym_index >= image.symbols.len {
-            asm_die("invalid relocation symbol index")
+            asm_fail(image, "invalid relocation symbol index")
         }
         if image.symbols.data[sym_index].defined == 0 {
-            asm_die("undefined symbol: " + image.symbols.data[sym_index].name)
+            asm_fail(image, "undefined symbol: " + image.symbols.data[sym_index].name)
         }
         i = i + 1
     }
@@ -1805,14 +1884,20 @@ fun asm_resolve_internal(image: ExeImage): i64 {
 fun assemble_text(src: str): ExeImage {
     let image = asm_image_new(src.len)
     let start = 0
+    let line_no = 1
     for start < src.len {
         let end = start
         for end < src.len && src.data[end] != 10 {
             end = end + 1
         }
+        image.cur_line = line_no
         asm_process_line(image, asm_slice(src, start, end))
         start = end + 1
+        line_no = line_no + 1
     }
+    image.cur_file = ""
+    image.cur_line = 0
+    image.cur_text = ""
     asm_resolve_internal(image)
     ret image
 }

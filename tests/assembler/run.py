@@ -69,8 +69,33 @@ def main() -> int:
             proc = subprocess.run([str(COMPILER), "build", "--target", host, "-o",
                                    str(folder / ("bad.exe" if host == "windows" else "bad")), str(bad)],
                                   cwd=ROOT, capture_output=True, text=True, timeout=30)
-            assert proc.returncode != 0 and message in proc.stdout + proc.stderr, (inst, proc)
-    print("  PASS  native word memory canaries, compare, arithmetic; PE/ELF; 9 invalid-width diagnostics")
+            combined = proc.stdout + proc.stderr
+            assert proc.returncode != 0 and message in combined, (inst, proc)
+            assert "bad.asm:2:" in combined and inst in combined, (inst, combined)
+
+        # Verify nop and test r/m, imm encodings
+        (folder / "test_imm.asm").write_text(
+            "check_low3:\n    nop\n    test rcx, 7\n    jnz .hit\n    mov rax, 10\n    ret\n.hit:\n    mov rax, 20\n    ret\n",
+            encoding="utf8",
+        )
+        test_imm_dp = folder / "test_imm.dp"
+        test_imm_dp.write_text(
+            'asm "./test_imm.asm" fun check_low3(x: i64): i64\n'
+            'fun main(): void {\n'
+            '    assert(check_low3(0) == 10)\n'
+            '    assert(check_low3(16) == 10)\n'
+            '    assert(check_low3(17) == 20)\n'
+            '    println("TEST_IMM_OK")\n'
+            '}\n',
+            encoding="utf8",
+        )
+        test_imm_exe = folder / ("test_imm.exe" if host == "windows" else "test_imm")
+        b_imm = subprocess.run([str(COMPILER), "build", "--target", host, "-o", str(test_imm_exe), str(test_imm_dp)],
+                               cwd=ROOT, capture_output=True, text=True, timeout=30)
+        assert b_imm.returncode == 0, (b_imm.stdout, b_imm.stderr)
+        r_imm = subprocess.run([str(test_imm_exe)], cwd=ROOT, capture_output=True, text=True, timeout=5)
+        assert r_imm.returncode == 0 and r_imm.stdout.strip() == "TEST_IMM_OK", r_imm
+    print("  PASS  native word memory canaries, compare, arithmetic; PE/ELF; 9 file:line diagnostics; nop + test r/m, imm")
     return 0
 
 
