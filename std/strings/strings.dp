@@ -23,8 +23,10 @@ pub fun upper_ascii(text: str): str {
 
 # Search from a valid byte offset; -1 is private to the implementation.
 fun index_from(text: str, sub: str, start: i64): i64 {
-    let last = text.len - sub.len
+    if start < 0 || start > text.len { ret -1 }
     if sub.len == 0 { ret start }
+    let last = text.len - sub.len
+    if start > last { ret -1 }
     for i in start..last + 1 {
         if text[i] != sub[0] { continue }
         let j = 1
@@ -38,6 +40,27 @@ pub fun find(text: str, sub: str): option[i64] {
     let index = index_from(text, sub, 0)
     if index < 0 { ret none }
     ret some(index)
+}
+
+pub fun find_from(text: str, sub: str, start: i64): option[i64] {
+    let index = index_from(text, sub, start)
+    if index < 0 { ret none }
+    ret some(index)
+}
+
+pub fun rfind(text: str, sub: str): option[i64] {
+    if sub.len == 0 { ret some(text.len) }
+    if sub.len > text.len { ret none }
+    let i = text.len - sub.len
+    for i >= 0 {
+        if text[i] == sub[0] {
+            let j = 1
+            for j < sub.len && text[i + j] == sub[j] { j += 1 }
+            if j == sub.len { ret some(i) }
+        }
+        i -= 1
+    }
+    ret none
 }
 
 pub fun contains(text: str, sub: str): bool {

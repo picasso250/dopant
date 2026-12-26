@@ -937,7 +937,17 @@ fun parse_enum_def(p: Parser): AstEnumDef {
         if check(p, TokenKind.LPAREN) == 1 {
             v.kind = "Tuple"
             v.payload_type = parse_type(p)
-            expect(p, TokenKind.RPAREN)
+            if peek_kind(p, TokenKind.COMMA) == 1 {
+                let t = peek(p)
+                let d = parser_err_tok(p, "E0101", t, "enum tuple variants hold a single value")
+                diag_detail(d, "RPAREN", "COMMA", "use struct variant syntax `" + vname.text + " { a: T, b: U }` for multiple fields")
+                for peek_kind(p, TokenKind.RPAREN) == 0 && peek_kind(p, TokenKind.NEWLINE) == 0 && peek_kind(p, TokenKind.RBRACE) == 0 && peek_kind(p, TokenKind.EOF) == 0 {
+                    advance(p)
+                }
+                check(p, TokenKind.RPAREN)
+            } else {
+                expect(p, TokenKind.RPAREN)
+            }
         } else if check(p, TokenKind.LBRACE) == 1 {
             v.kind = "Struct"
             skip_newlines(p)

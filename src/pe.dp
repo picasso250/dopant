@@ -383,7 +383,7 @@ fun pe_make_section(name: str, rva: i64, size: i64, raw: i64): PeSection {
     }
     ret sec
 }
-fun pe_build_headers(image: ExeImage, rdata: u8[], dlls: PeDll[], data_rva: i64, reloc: u8[]): u8[] {
+fun pe_build_headers(image: ExeImage, rdata: u8[], dlls: PeDll[], data_rva: i64, reloc: u8[], subsystem: i64): u8[] {
     let out: list[u8] = list[u8] {}
     let rdata_rva = bin_align(0x1000 + image.text.len, 0x1000)
     let text = pe_make_section(".text", 0x1000, image.text.len, 0x400)
@@ -430,7 +430,7 @@ fun pe_build_headers(image: ExeImage, rdata: u8[], dlls: PeDll[], data_rva: i64,
     bin_u32(out, image_size)  # SizeOfImage
     bin_u32(out, 0x400)  # SizeOfHeaders (1 KiB)
     bin_u32(out, 0)  # CheckSum
-    bin_u16(out, 3)  # Subsystem: WINDOWS_CUI (console)
+    bin_u16(out, subsystem)  # Subsystem: 3=WINDOWS_CUI (console), 2=WINDOWS_GUI
     bin_u16(out, 0x0160)  # NX_COMPAT | DYNAMIC_BASE | HIGH_ENTROPY_VA
     bin_u64(out, 0x800000)  # SizeOfStackReserve (8 MiB)
     bin_u64(out, 0x1000)  # SizeOfStackCommit (4 KiB)
@@ -475,7 +475,7 @@ fun pe_build_headers(image: ExeImage, rdata: u8[], dlls: PeDll[], data_rva: i64,
     }
     ret out
 }
-fun pe_build_exe(image: ExeImage, externs: AstExternDef[]): u8[] {
+fun pe_build_exe(image: ExeImage, externs: AstExternDef[], subsystem: i64): u8[] {
     let imports = pe_collect_imports(image, externs)
     let dlls = pe_make_dlls(imports)
     pe_add_thunks(image, imports)
@@ -485,7 +485,7 @@ fun pe_build_exe(image: ExeImage, externs: AstExternDef[]): u8[] {
     pe_patch_thunks(image, imports, rdata_rva)
     pe_patch_relocs(image, imports, data_rva)
     let reloc = pe_base_relocs(image, data_rva)
-    let out = pe_build_headers(image, rdata, dlls, data_rva, reloc)
+    let out = pe_build_headers(image, rdata, dlls, data_rva, reloc, subsystem)
     pe_append(out, image.text)
     pe_pad(out, 0x200, 0xCC)
     pe_append(out, rdata)
@@ -496,8 +496,8 @@ fun pe_build_exe(image: ExeImage, externs: AstExternDef[]): u8[] {
     pe_pad(out, 0x200, 0)
     ret out
 }
-fun pe_write_exe(path: str, image: ExeImage, externs: AstExternDef[]): i64 {
-    let out = pe_build_exe(image, externs)
+fun pe_write_exe(path: str, image: ExeImage, externs: AstExternDef[], subsystem: i64): i64 {
+    let out = pe_build_exe(image, externs, subsystem)
     let written = __fs_write_file(path, out)
     if written != out.len {
         pe_die("failed to write executable: " + path)

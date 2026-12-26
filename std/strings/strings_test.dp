@@ -54,3 +54,19 @@ test "repeat and large outputs" {
     assert(replace_all(large, "a", "ab").len == 40000)
     assert(join(view(list_fill(1000, "x")), ",").len == 1999)
 }
+
+test "find_from and rfind handle offsets boundaries and empty needles" {
+    assert(find_from("ababa", "ba", 0) == some(1))
+    assert(find_from("ababa", "ba", 2) == some(3))
+    assert(find_from("ababa", "ba", 4) == none)
+    assert(find_from("ababa", "ba", -1) == none)
+    assert(find_from("ababa", "ba", 6) == none)
+    assert(find_from("abc", "", 3) == some(3))
+    assert(find_from("abc", "", 4) == none)
+    assert(rfind("ababa", "ba") == some(3))
+    assert(rfind("/a/b/c.html", "/") == some(4))
+    assert(rfind("abc", "z") == none)
+    assert(rfind("abc", "abcd") == none)
+    assert(rfind("abc", "") == some(3))
+    assert(rfind("", "") == some(0))
+}

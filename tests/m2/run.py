@@ -540,6 +540,13 @@ fun main() {
             assert any(d["code"] == "E0119" and "nested patterns are not supported" in d["message"] and "compare or match" in d["hint"] for d in errors), (pat, errors)
         print("  PASS unsupported nested patterns: precise diagnostic and actionable hint")
 
+        (work / "multi_tuple_enum.dp").write_text("enum NetErr {\n    Http(str, i64)\n    Other\n}\n", encoding="utf8")
+        res = run_qi(compiler, work, "check", "--error-format=json", "multi_tuple_enum.dp")
+        assert res.returncode != 0, res.stdout
+        errors = json.loads(res.stdout)
+        assert len(errors) == 1 and errors[0]["code"] == "E0101" and "single value" in errors[0]["message"] and "struct variant syntax" in errors[0]["hint"], errors
+        print("  PASS multi-field tuple enum variant: single diagnostic with struct variant hint")
+
 
     return 0
 

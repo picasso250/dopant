@@ -679,6 +679,7 @@ type DriverOptions {
     asm_only: i64
     legacy_asm: i64
     target: str
+    subsystem: str
     std_root: str
     pkg_cache: str
     fmt_check: i64
@@ -701,7 +702,7 @@ fun driver_source_help(): str {
 }
 fun driver_help_text(mode: str): str {
     if mode == "build" {
-        ret "usage: dopant build [options] INPUT...\nBuild a native executable (default command).\n  INPUT is one package directory or one or more .dp files in a compilation unit.\n  -o FILE                  Output executable (default: a.exe or a.out)\n  --asm FILE               Write assembly listing\n  --asm-only               Write only assembly; requires --asm FILE\n  --legacy-asm             Use the legacy assembler path (debug)\n" + driver_compile_help() + "  -h, --help               Show this help\n"
+        ret "usage: dopant build [options] INPUT...\nBuild a native executable (default command).\n  INPUT is one package directory or one or more .dp files in a compilation unit.\n  -o FILE                  Output executable (default: a.exe or a.out)\n  --subsystem console|gui  Windows PE subsystem (default: console)\n  --asm FILE               Write assembly listing\n  --asm-only               Write only assembly; requires --asm FILE\n  --legacy-asm             Use the legacy assembler path (debug)\n" + driver_compile_help() + "  -h, --help               Show this help\n"
     }
     if mode == "run" {
         ret "usage: dopant run [options] INPUT... [-- ARGS...]\nBuild and run a native program; pass everything after -- to it.\n  INPUT is one package directory or one or more .dp files in a compilation unit.\n" + driver_run_help() + "  -h, --help               Show this help\n"
@@ -752,6 +753,7 @@ fun parse_driver_options(): DriverOptions {
         asm_only: 0,
         legacy_asm: 0,
         target: __os_platform(),
+        subsystem: "console",
         std_root: "",
         pkg_cache: "",
         fmt_check: 0,
@@ -791,6 +793,19 @@ fun parse_driver_options(): DriverOptions {
                 die_driver("--asm requires an output path")
             }
             options.asm_path = args.data[i]
+        } else if arg == "--subsystem=gui" {
+            options.subsystem = "gui"
+        } else if arg == "--subsystem=console" {
+            options.subsystem = "console"
+        } else if arg == "--subsystem" {
+            i = i + 1
+            if i >= args.len {
+                die_driver("--subsystem requires console or gui")
+            }
+            options.subsystem = args.data[i]
+            if options.subsystem != "console" && options.subsystem != "gui" {
+                die_driver("unsupported subsystem (expected console or gui)")
+            }
         } else if arg == "--target" {
             i = i + 1
             if i >= args.len {
@@ -844,6 +859,14 @@ fun parse_driver_options(): DriverOptions {
             push(options.inputs, arg)
         }
         i = i + 1
+    }
+    if options.subsystem == "gui" {
+        if options.mode != "build" {
+            die_driver("--subsystem gui requires build mode")
+        }
+        if options.target != "windows" {
+            die_driver("--subsystem gui is only supported for --target windows")
+        }
     }
     if options.lint_exact_only == 1 && options.mode != "lint" {
         die_driver("--exact-only requires lint mode")
@@ -1688,7 +1711,7 @@ fun asm_check_sources(ast: AstProgram, bag: DiagBag): i64 {
     ret 0
 }
 
-fun compile_ir_to_exe(ir: IrProgram, target: str, asm_path: str, output_path: str, asm_only: i64, legacy_asm: i64, std_root: str): i64 {
+fun compile_ir_to_exe(ir: IrProgram, target: str, subsystem: str, asm_path: str, output_path: str, asm_only: i64, legacy_asm: i64, std_root: str): i64 {
     let structured = 1
     if asm_path.len > 0 || legacy_asm == 1 {
         structured = 0
@@ -1706,7 +1729,9 @@ fun compile_ir_to_exe(ir: IrProgram, target: str, asm_path: str, output_path: st
     if target == "linux" {
         elf_write_exe(output_path, image)
     } else {
-        pe_write_exe(output_path, image, ir.externs)
+        let pe_sub = 3
+        if subsystem == "gui" { pe_sub = 2 }
+        pe_write_exe(output_path, image, ir.externs, pe_sub)
     }
     ret 0
 }
@@ -2006,7 +2031,7 @@ fun main(): void {
         if built.matched_count == 0 {
             die_driver("no tests matched")
         }
-        compile_ir_to_exe(built.program, options.target, options.asm_path, runner_path, 0, options.legacy_asm, options.std_root)
+        compile_ir_to_exe(built.program, options.target, "console", options.asm_path, runner_path, 0, options.legacy_asm, options.std_root)
         if options.emit_only == 1 {
             print(runner_path)
             print("\n")
@@ -2038,7 +2063,7 @@ fun main(): void {
     if options.mode == "run" {
         let runner = unique_tmp_base(options.target, "run")
         if options.target == "windows" { runner += ".exe" }
-        compile_ir_to_exe(ir, options.target, "", runner, 0, options.legacy_asm, options.std_root)
+        compile_ir_to_exe(ir, options.target, "console", "", runner, 0, options.legacy_asm, options.std_root)
         let rc = match process.run(runner, options.run_args) {
             ok(v) => v
             err(e) => -1
@@ -2047,7 +2072,7 @@ fun main(): void {
         if rc < 0 { die_driver("failed to execute program: " + runner) }
         exit(rc)
     }
-    compile_ir_to_exe(ir, options.target, options.asm_path, options.output_path, options.asm_only, options.legacy_asm, options.std_root)
+    compile_ir_to_exe(ir, options.target, options.subsystem, options.asm_path, options.output_path, options.asm_only, options.legacy_asm, options.std_root)
     if options.asm_only == 1 {
         print(options.asm_path)
     } else {

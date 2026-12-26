@@ -11,7 +11,7 @@ QI = ROOT / "build" / ("dopant.exe" if sys.platform == "win32" else "dopant")
 
 def main():
     commands = {
-        "build": ("-o FILE", "--asm-only"),
+        "build": ("-o FILE", "--subsystem", "--asm-only"),
         "run": ("-- ARGS", "host"),
         "check": ("compilation unit", "--error-format"),
         "test": ("--filter", "--emit-only"),

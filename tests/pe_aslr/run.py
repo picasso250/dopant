@@ -19,6 +19,7 @@ def inspect(path):
     opt = pe+24
     assert u16(opt) == 0x20b
     assert u16(pe+22) & 1 == 0  # RELOCS_STRIPPED clear
+    subsystem = u16(opt+68)
     assert u16(opt+70) & 0x160 == 0x160
     base = u64(opt+24)
     rva, size = struct.unpack_from("<II", b, opt+112+5*8)
@@ -65,18 +66,28 @@ def inspect(path):
     assert any(sections[b".text"][1]<=s<sections[b".text"][1]+sections[b".text"][0] for s in sites)
     assert any(sections[b".data"][1]<=s<sections[b".data"][1]+sections[b".data"][0] for s in sites)
     assert len(pages)>=3, pages
-    return base,len(sites),len(pages),size
+    return base,len(sites),len(pages),size,subsystem
 
 def main():
     with tempfile.TemporaryDirectory(dir=ROOT/"build") as td:
         exe=Path(td)/"aslr.exe"
         cmd=[str(QI),"build","--target","windows","-o",str(exe),str(HERE/"main.dp")]
         subprocess.run(cmd,cwd=ROOT,check=True,timeout=60)
-        preferred, count, pages, size=inspect(exe)
+        preferred, count, pages, size, subsystem=inspect(exe)
+        assert subsystem == 3, f"expected console subsystem 3, got {subsystem}"
         original=exe.read_bytes()
         subprocess.run(cmd,cwd=ROOT,check=True,timeout=60)
         assert exe.read_bytes()==original
-        print(f"PASS PE ASLR: {count} DIR64 relocations in {pages} blocks, {size} bytes; deterministic")
+
+        gui_exe=Path(td)/"aslr_gui.exe"
+        subprocess.run([str(QI),"build","--target","windows","--subsystem","gui","-o",str(gui_exe),str(HERE/"main.dp")],cwd=ROOT,check=True,timeout=60)
+        _, _, _, _, gui_sub = inspect(gui_exe)
+        assert gui_sub == 2, f"expected GUI subsystem 2, got {gui_sub}"
+
+        bad = subprocess.run([str(QI),"build","--target","linux","--subsystem","gui","-o",str(Path(td)/"bad"),str(HERE/"main.dp")],cwd=ROOT,capture_output=True,text=True,timeout=60)
+        assert bad.returncode != 0, "expected --subsystem gui on linux target to fail"
+
+        print(f"PASS PE ASLR + subsystem: {count} DIR64 relocations in {pages} blocks, {size} bytes; console=3, gui=2; deterministic")
         if os.name=="nt":
             p=subprocess.run([str(exe)],capture_output=True,check=True,timeout=10)
             actual=int(p.stdout.strip())
