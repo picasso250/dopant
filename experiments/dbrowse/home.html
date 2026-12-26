@@ -1,30 +1,52 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <title>dbrowse — Minimal Native HTML Browser in Dopant</title>
+  <title>dbrowse — Minimal Native HTML + CSS Browser in Dopant</title>
+  <style>
+    :root {
+      --paper: #f1f0eb;
+      --card: #faf9f5;
+      --ink: #171b1b;
+      --muted: #5a6360;
+      --line: #d5d6ce;
+      --green: #b7ef48;
+      --panel: #171d1d;
+      --code: #e7eee8;
+    }
+    body { background: var(--paper); color: var(--ink); }
+    .topline { height: 5px; background: var(--ink); }
+    .badge { background: var(--green); color: var(--ink); font-weight: bold; }
+    .card { background: var(--card); border: 1px solid var(--line); padding: 12px; margin-top: 10px; }
+    .dark-code { background: var(--panel); color: var(--code); border: 1px solid #303a36; }
+    .muted { color: var(--muted); }
+    .foot { text-align: center; color: var(--muted); margin-top: 12px; }
+  </style>
 </head>
 <body>
+  <div class="topline"></div>
   <h1>dbrowse</h1>
-  <p>A tiny native Windows HTML browser written from scratch in <b>Dopant</b> — no LLVM, no GCC, no MSVC, no libc, no browser engine.</p>
+  <p>A <span class="badge"> ~241 KB </span> native Windows HTML + basic CSS browser written from scratch in <b>Dopant</b> — no LLVM, no GCC, no MSVC, no libc, no browser engine.</p>
 
-  <h2>Try Real Pages</h2>
-  <ul>
-    <li><a href="http://info.cern.ch/hypertext/WWW/TheProject.html">World Wide Web (info.cern.ch)</a> — the original 1991 website</li>
-    <li><a href="https://example.com/">Example Domain (HTTPS)</a> — TLS + WinHTTP verification</li>
-    <li><a href="https://news.ycombinator.com/">Hacker News</a> — table-based real-world HTML stress test</li>
-    <li><a href="https://dopant.pages.dev/">Dopant Homepage</a> — dogfooding Dopant's own site</li>
-    <li><a href="https://lite.cnn.com/">CNN Lite</a> — text-first news site</li>
-  </ul>
+  <div class="card">
+    <h2>Try Real Pages</h2>
+    <ul>
+      <li><a href="https://dopant.pages.dev/">Dopant Homepage</a> — dogfooding Dopant's own site with CSS variables &amp; dark code cards</li>
+      <li><a href="https://news.ycombinator.com/">Hacker News</a> — iconic orange header bar &amp; table-based real-world HTML</li>
+      <li><a href="http://info.cern.ch/hypertext/WWW/TheProject.html">World Wide Web (info.cern.ch)</a> — the original 1991 website</li>
+      <li><a href="https://example.com/">Example Domain (HTTPS)</a> — TLS + WinHTTP verification</li>
+      <li><a href="https://lite.cnn.com/">CNN Lite</a> — text-first news site</li>
+    </ul>
+  </div>
 
   <h2>What Works</h2>
-  <p>This browser parses tolerant HTML5-subset tags, decodes named and numeric UTF-8 entities, measures text with real Win32 ClearType GDI fonts (including 中文自动换行测试), renders into a flicker-free double buffer, and resolves relative links.</p>
+  <p>Tolerant HTML5-subset parsing, <code>&lt;style&gt;</code> &amp; inline <code>style=""</code> CSS cascade (<code>:root</code> vars, colors, backgrounds, borders, <code>display: none</code>, alignment), real Win32 ClearType GDI fonts (including 中文自动换行测试), double-buffered scrolling, and relative link navigation.</p>
 
   <blockquote>
-    "The best way to feel a programming language is to build a real multi-module application with trees, layout, network I/O, and an interactive window."
+    "The best way to feel a programming language is to build a real multi-module application with trees, CSS cascade, layout, network I/O, and an interactive window."
   </blockquote>
 
   <h3>Keyboard Shortcuts</h3>
-  <pre>Mouse wheel / Up / Down : Scroll
+  <pre class="dark-code">Mouse wheel / Up / Down : Scroll
 PageUp / PageDown       : Page scroll
 Home / End              : Jump to top / bottom
 Click any blue link     : Navigate
@@ -32,7 +54,6 @@ Backspace / Alt+Left    : Back
 Ctrl+L                  : Focus URL bar
 F5                      : Reload</pre>
 
-  <hr>
-  <p><small>Built with Dopant native x86-64 PE32+ compiler &middot; HTML-only v1</small></p>
+  <p class="foot"><small>Built with Dopant native x86-64 PE32+ compiler (--subsystem gui) &middot; HTML + basic CSS</small></p>
 </body>
 </html>

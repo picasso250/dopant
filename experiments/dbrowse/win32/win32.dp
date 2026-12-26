@@ -418,7 +418,13 @@ pub fun render_doc(win: Window, doc: layout.LayoutDoc, scroll_y: i64, status_tex
     let vp_h = viewport_height(win)
 
     let full_rc = Rect { left: i32(0), top: i32(0), right: i32(w), bottom: i32(vp_h) }
-    FillRect(dc, ptr(full_rc), win.bg_brush)
+    let page_brush = CreateSolidBrush(doc.page_bg)
+    if page_brush != 0 {
+        FillRect(dc, ptr(full_rc), page_brush)
+        DeleteObject(page_brush)
+    } else {
+        FillRect(dc, ptr(full_rc), win.bg_brush)
+    }
     SetBkMode(dc, 1)  # TRANSPARENT
 
     let cur_style = -1

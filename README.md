@@ -26,6 +26,7 @@ Every metric below is measured on commodity hardware (AMD Ryzen 5 6600H, Go 1.25
 | Hello World binary size | **12.4 KB** static zero-libc Linux ELF64 · **13.5 KB** Windows PE32+ | `dopant build examples/00_hello_world.dp` |
 | **`dgrep` vs `ripgrep 16.0.0 -F`** | **21.5 ms** vs **38.4 ms** (**1.78×**) on 50 MiB log (**25.5 KB** binary; **1.06×** steady-state on 200 MiB after subtracting startup) | `python experiments/dgrep/bench.py` |
 | SHA-256: pure vs built-in `.asm` | **16.6 MiB/s** pure Dopant → **2,119 MiB/s** (**127×**, matching Go 1.25.6 stdlib) | `python tests/sha256_asm/bench_qpc.py` |
+| **`dbrowse` native browser** | **241 KB** Windows GUI `.exe` (`--subsystem gui`, **~0.25 s** build) rendering real HTTPS pages | `python experiments/dbrowse/smoke.py` |
 
 *(Honest disclosures: `dgrep` is fixed-string single-file literal search only—not a general regex engine—using 100% original AVX2 assembly in `experiments/dgrep/scan_avx2.asm`; ~15 ms of the 50 MiB win is lower startup on a 25.5 KB binary, while 200 MiB net steady-state scan is 63.5 ms vs 67.5 ms. The SHA-NI instruction sequence in `std/crypto/sha256/sha256_shani.asm` is adapted from Go's BSD-licensed core—see [GO_LICENSE.txt](tests/sha256_asm/GO_LICENSE.txt).)*
 
@@ -141,7 +142,11 @@ Native `.asm` functions currently support `i64`/`i32` parameters and `i64`/`i32`
 
 [experiments/gpu_sm89](experiments/gpu_sm89/README.md) is a pure-Dopant program that parses SASS-like GPU kernel text ([vector_add.sass](experiments/gpu_sm89/vector_add.sass)), encodes 128-bit NVIDIA SM89 machine instructions, builds an ELF64 CUBIN in memory, and executes parallel vector addition directly on an RTX 4050 through `nvcuda.dll` — verified byte-for-byte against reference machine code across 10 scalar and 8 parallel vector lengths (`n=1` to `65537` with guard sentinels).
 
-### 4. More experiments (including honest partial & negative records)
+### 4. `dbrowse` — 241 KB native Windows HTML + basic CSS browser (zero WebView / C / libc)
+
+[experiments/dbrowse](experiments/dbrowse/README.md) is a 3.5k-LOC, 6-package native Windows browser built from scratch in Dopant (`dopant build --subsystem gui`, ~0.25 s build, **246,784-byte** PE32+ executable): tolerant HTML5-subset parser, O(1) bucket-indexed CSS engine (`<style>`, `style=""`, `:root` vars), unified **Flex + Inline** 2-primitive Box-tree layout, native `winhttp.dll` HTTPS + gzip fetcher, and double-buffered UTF-16 Win32 ClearType GDI rendering with wheel scrolling, clickable links, and history navigation — verified on `dopant.pages.dev`, `news.ycombinator.com`, `info.cern.ch`, and `example.com`, alongside an honest [language ergonomics report](experiments/dbrowse/FRICTION.md) that directly drove `strings.find_from`/`rfind`, enum parser hints, and `--subsystem gui`. *(Scope: HTML5-subset + basic CSS; no JS, external stylesheets, or image decoding yet.)*
+
+### 5. More experiments (including honest partial & negative records)
 
 Every experiment—including ones that fell short—is preserved under [experiments/README.md](experiments/README.md):
 

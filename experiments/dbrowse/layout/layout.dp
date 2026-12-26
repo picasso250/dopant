@@ -1,9 +1,12 @@
-# Pure flow layout engine for HTML subset.
-# Takes an abstract text-width callback so layout is fully unit-testable without GDI.
+# Unified 2-primitive layout engine:
+#   1. Flex Box container (row / column / wrap / space-between / grid-degraded columns)
+#   2. Inline text-flow leaf (ASCII word + CJK char wrapping, links, inline highlights)
+# Pipeline: DOM -> O(1) CSS Style -> Box Tree -> Flex/Inline Layout -> Paint Display List.
 
 import "std/strings"
 import "std/encoding/utf8"
 import "../html"
+import "../css"
 
 pub let STYLE_BODY = 0
 pub let STYLE_BOLD = 1
@@ -15,9 +18,20 @@ pub let STYLE_H2 = 6
 pub let STYLE_H3 = 7
 pub let STYLE_SMALL = 8
 
-# Windows COLORREF (0x00BBGGRR)
+let DIR_COL = 0
+let DIR_ROW = 1
+
+let JUSTIFY_START = 0
+let JUSTIFY_BETWEEN = 1
+let JUSTIFY_CENTER = 2
+let JUSTIFY_END = 3
+
+let ALIGN_START = 0
+let ALIGN_CENTER = 1
+let ALIGN_STRETCH = 2
+
 pub fun rgb(r: i64, g: i64, b: i64): i64 {
-    ret r | (g << 8) | (b << 16)
+    ret css.rgb(r, g, b)
 }
 
 pub enum DrawKind {
@@ -48,529 +62,1129 @@ pub type LinkRect {
 
 pub type LayoutDoc {
     title: str
+    page_bg: i64
     items: list[DisplayItem]
     links: list[LinkRect]
     total_height: i64
 }
 
 pub fun style_line_height(style: i64): i64 {
-    if style == STYLE_H1 { ret 40 }
-    if style == STYLE_H2 { ret 33 }
-    if style == STYLE_H3 { ret 28 }
-    if style == STYLE_CODE { ret 22 }
-    if style == STYLE_SMALL { ret 20 }
-    ret 25
+    if style == STYLE_H1 { ret 38 }
+    if style == STYLE_H2 { ret 32 }
+    if style == STYLE_H3 { ret 27 }
+    if style == STYLE_CODE { ret 21 }
+    if style == STYLE_SMALL { ret 19 }
+    ret 24
 }
 
-type LineRun {
+# ---- Internal Box Tree ----
+
+enum BoxKind {
+    Flex
+    Inline
+    Pre
+    Rule
+}
+
+type TextStyle {
+    color: i64       # -1 = default
+    bold: bool
+    italic: bool
+    mono: bool
+    underline: i64   # 0 = default, 1 = underline, -1 = none
+    size_lvl: i64    # 0 = default, 1=small, 2=body, 3=h3, 4=h2, 5=h1
+    align: i64       # 0=left, 1=center, 2=right
+    href: str
+    inline_bg: i64   # -1 = none
+}
+
+type InlineRun {
+    text: str
+    style: i64
+    color: i64
+    bg: i64
+    href: str
+    is_br: bool
+}
+
+type PlacedRun {
     x: i64
+    y: i64
     w: i64
     h: i64
     style: i64
     color: i64
+    bg: i64
     text: str
     href: str
 }
 
-type State {
-    measure: fun(str, i64): i64
-    items: list[DisplayItem]
-    links: list[LinkRect]
-    line: list[LineRun]
-    left_margin: i64
-    right_edge: i64
-    indent: i64
-    cursor_x: i64
-    cursor_y: i64
-    line_has_content: bool
-    need_space: bool
-    in_pre: bool
-    bold: i64
-    italic: i64
-    code: i64
-    heading: i64
-    small: i64
-    href: str
-    link_started: bool
-    list_depth: i64
-    ol_counters: list[i64]
-    quote_depth: i64
+type Box {
+    kind: BoxKind
+    dir: i64
+    is_explicit_flex: bool
+    wrap: bool
+    justify: i64
+    align_items: i64
+    gap: i64
+    cols: i64
+    col_span_full: bool
+    width_pct: i64
+    fixed_w: i64
+    max_width: i64
+    fixed_h: i64
+    pad_t: i64
+    pad_r: i64
+    pad_b: i64
+    pad_l: i64
+    mar_t: i64
+    mar_b: i64
+    margin_auto_h: bool
+    bg: i64
+    border_c: i64
+    border_l_c: i64
+    border_b_c: i64
+    border_t_c: i64
+    text_align: i64
+    # Content
+    children: list[Box]
+    runs: list[InlineRun]
+    pre_text: str
+    pre_color: i64
+    # Computed geometry (relative to parent)
+    x: i64
+    y: i64
+    w: i64
+    h: i64
+    placed: list[PlacedRun]
 }
 
-fun current_style(st: State): i64 {
-    if st.heading == 1 { ret STYLE_H1 }
-    if st.heading == 2 { ret STYLE_H2 }
-    if st.heading >= 3 { ret STYLE_H3 }
-    if st.code > 0 || st.in_pre { ret STYLE_CODE }
-    if st.href.len > 0 { ret STYLE_LINK }
-    if st.bold > 0 { ret STYLE_BOLD }
-    if st.italic > 0 { ret STYLE_ITALIC }
-    if st.small > 0 { ret STYLE_SMALL }
+fun make_box(kind: BoxKind): Box {
+    ret Box {
+        kind: kind,
+        dir: DIR_COL,
+        is_explicit_flex: false,
+        wrap: false,
+        justify: JUSTIFY_START,
+        align_items: ALIGN_START,
+        gap: 0,
+        cols: 0,
+        col_span_full: false,
+        width_pct: 0,
+        fixed_w: 0,
+        max_width: 0,
+        fixed_h: 0,
+        pad_t: 0,
+        pad_r: 0,
+        pad_b: 0,
+        pad_l: 0,
+        mar_t: 0,
+        mar_b: 0,
+        margin_auto_h: false,
+        bg: -1,
+        border_c: -1,
+        border_l_c: -1,
+        border_b_c: -1,
+        border_t_c: -1,
+        text_align: 0,
+        children: list[Box] {},
+        runs: list[InlineRun] {},
+        pre_text: "",
+        pre_color: rgb(31, 41, 55),
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        placed: list[PlacedRun] {}
+    }
+}
+
+fun default_ts(): TextStyle {
+    ret TextStyle { color: -1, bold: false, italic: false, mono: false, underline: 0, size_lvl: 0, align: 0, href: "", inline_bg: -1 }
+}
+
+fun clone_ts(t: TextStyle): TextStyle {
+    ret TextStyle { color: t.color, bold: t.bold, italic: t.italic, mono: t.mono, underline: t.underline, size_lvl: t.size_lvl, align: t.align, href: t.href, inline_bg: t.inline_bg }
+}
+
+fun clamp(v: i64, lo: i64, hi: i64): i64 {
+    if v < lo { ret lo }
+    if v > hi { ret hi }
+    ret v
+}
+
+fun resolve_font_style(ts: TextStyle): i64 {
+    if ts.size_lvl == 5 { ret STYLE_H1 }
+    if ts.size_lvl == 4 { ret STYLE_H2 }
+    if ts.size_lvl == 3 { ret STYLE_H3 }
+    if ts.mono { ret STYLE_CODE }
+    if ts.underline == 1 { ret STYLE_LINK }
+    if ts.href.len > 0 && ts.underline != -1 { ret STYLE_LINK }
+    if ts.bold { ret STYLE_BOLD }
+    if ts.italic { ret STYLE_ITALIC }
+    if ts.size_lvl == 1 { ret STYLE_SMALL }
     ret STYLE_BODY
 }
 
-fun current_color(st: State): i64 {
-    if st.href.len > 0 { ret rgb(24, 88, 206) }
-    if st.heading > 0 { ret rgb(17, 24, 39) }
-    if st.code > 0 || st.in_pre { ret rgb(31, 41, 55) }
-    if st.quote_depth > 0 { ret rgb(75, 85, 99) }
-    if st.small > 0 { ret rgb(107, 114, 128) }
+fun resolve_text_color(ts: TextStyle): i64 {
+    if ts.color >= 0 { ret ts.color }
+    if ts.href.len > 0 { ret rgb(24, 88, 206) }
     ret rgb(31, 41, 55)
-}
-
-fun content_left(st: State): i64 {
-    ret st.left_margin + st.indent
-}
-
-fun flush_line(st: State): void {
-    if st.line.len == 0 {
-        st.cursor_x = content_left(st)
-        st.line_has_content = false
-        st.need_space = false
-        ret
-    }
-    let max_h = 22
-    for run in st.line {
-        if run.h > max_h { max_h = run.h }
-    }
-    for run in st.line {
-        let y_off = st.cursor_y + (max_h - run.h)
-        push(st.items, DisplayItem { kind: DrawKind.Text, x: run.x, y: y_off, w: run.w, h: run.h, style: run.style, color: run.color, text: run.text, href: run.href })
-        if run.href.len > 0 {
-            push(st.links, LinkRect { x: run.x, y: y_off, w: run.w, h: run.h, href: run.href })
-        }
-    }
-    truncate(st.line, 0)
-    st.cursor_y += max_h + 2
-    st.cursor_x = content_left(st)
-    st.line_has_content = false
-    st.need_space = false
-}
-
-fun ensure_gap(st: State, gap: i64): void {
-    flush_line(st)
-    if st.items.len > 0 {
-        st.cursor_y += gap
-    }
-}
-
-fun is_ws(b: u8): bool {
-    ret b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == u8(12)
-}
-
-fun emit_token(st: State, tok: str, leading_space: bool): void {
-    if tok.len == 0 { ret }
-    let style = current_style(st)
-    let color = current_color(st)
-    let lh = style_line_height(style)
-    let space_w = 0
-    if leading_space && st.line_has_content {
-        space_w = st.measure(" ", style)
-    }
-    let w = st.measure(tok, style)
-    let left = content_left(st)
-    if st.line_has_content && st.cursor_x + space_w + w > st.right_edge {
-        flush_line(st)
-        space_w = 0
-    }
-    if space_w > 0 {
-        if st.href.len > 0 && st.link_started {
-            # Keep link underline contiguous across spaces inside the same <a>
-            push(st.line, LineRun { x: st.cursor_x, w: space_w, h: lh, style: style, color: color, text: " ", href: st.href })
-        }
-        st.cursor_x += space_w
-    }
-    if st.cursor_x < left { st.cursor_x = left }
-    push(st.line, LineRun { x: st.cursor_x, w: w, h: lh, style: style, color: color, text: tok, href: st.href })
-    st.cursor_x += w
-    st.line_has_content = true
-    st.need_space = false
-    if st.href.len > 0 { st.link_started = true }
-}
-
-# Emit text with ASCII word wrapping AND per-character CJK wrapping.
-fun emit_flow_text(st: State, text: str): void {
-    let i = 0
-    for i < text.len {
-        if is_ws(text[i]) {
-            for i < text.len && is_ws(text[i]) { i += 1 }
-            if st.line_has_content { st.need_space = true }
-            continue
-        }
-        let b = i64(text[i])
-        if b >= 128 {
-            # Multi-byte UTF-8 character (e.g. CJK): emit as individual wrappable unit
-            let width = 1
-            match utf8.decode(text, i) {
-                ok(r) => { width = r.width }
-                err(_) => { width = 1 }
-            }
-            let ch = text[i..i + width]
-            emit_token(st, ch, st.need_space)
-            i += width
-            continue
-        }
-        # ASCII run until whitespace or non-ASCII
-        let start = i
-        for i < text.len && !is_ws(text[i]) && i64(text[i]) < 128 {
-            i += 1
-        }
-        let word = text[start..i]
-        # Break very long unspaced ASCII tokens (e.g. long URLs) so they don't clip off-screen
-        let style = current_style(st)
-        let max_w = st.right_edge - content_left(st)
-        if max_w > 80 && st.measure(word, style) > max_w {
-            let chunk_start = 0
-            let k = 1
-            for k <= word.len {
-                let piece = word[chunk_start..k]
-                if st.measure(piece, style) > max_w && k - chunk_start > 1 {
-                    emit_token(st, word[chunk_start..k - 1], st.need_space)
-                    flush_line(st)
-                    chunk_start = k - 1
-                }
-                k += 1
-            }
-            if chunk_start < word.len {
-                emit_token(st, word[chunk_start..], st.need_space)
-            }
-        } else {
-            emit_token(st, word, st.need_space)
-        }
-    }
-}
-
-fun emit_pre_text(st: State, text: str): void {
-    let lines = strings.split(strings.replace_all(text, "\r\n", "\n"), "\n")
-    let style = STYLE_CODE
-    let color = rgb(31, 41, 55)
-    let lh = style_line_height(style)
-    for idx in 0..lines.len {
-        let ln = lines[idx]
-        if ln.len > 0 {
-            let expanded = strings.replace_all(ln, "\t", "    ")
-            let w = st.measure(expanded, style)
-            push(st.line, LineRun { x: st.cursor_x, w: w, h: lh, style: style, color: color, text: expanded, href: st.href })
-            st.cursor_x += w
-            st.line_has_content = true
-        }
-        if idx + 1 < lines.len {
-            if !st.line_has_content {
-                st.cursor_y += lh
-            } else {
-                flush_line(st)
-            }
-        }
-    }
 }
 
 fun is_skipped_tag(tag: str): bool {
     ret tag == "head" || tag == "title" || tag == "script" || tag == "style" || tag == "noscript" || tag == "template" || tag == "svg" || tag == "meta" || tag == "link"
 }
 
-fun layout_children(st: State, node: html.Node): void {
-    for child in node.children {
-        layout_node(st, child)
-    }
+fun is_block_tag(tag: str): bool {
+    ret tag == "html" || tag == "body" || tag == "center" || tag == "div" || tag == "section" || tag == "article" || tag == "header" || tag == "footer" || tag == "nav" || tag == "main" || tag == "aside" || tag == "figure" || tag == "figcaption" || tag == "details" || tag == "summary" || tag == "p" || tag == "h1" || tag == "h2" || tag == "h3" || tag == "h4" || tag == "h5" || tag == "h6" || tag == "pre" || tag == "blockquote" || tag == "ul" || tag == "ol" || tag == "li" || tag == "table" || tag == "thead" || tag == "tbody" || tag == "tfoot" || tag == "tr" || tag == "td" || tag == "th" || tag == "form" || tag == "dl" || tag == "dt" || tag == "dd" || tag == "hr"
 }
 
-fun layout_node(st: State, node: html.Node): void {
-    match node.kind {
-        html.NodeKind.Document => {
-            layout_children(st, node)
-            ret
+# ---- Stage 1: DOM + CSS -> Unified Box Tree ----
+
+type BuildCtx {
+    sheet: css.Stylesheet
+    ancestors: list[html.Node]
+    page_bg: i64
+    ol_counters: list[i64]
+}
+
+fun parse_box_spacing(raw: str, vars: map[str, str]): list[i64] {
+    let resolved = css.resolve_vars(raw, vars)
+    let nums: list[i64] = list[i64] {}
+    for tok in strings.split(resolved, " ") {
+        let t = strings.trim(tok)
+        if t.len == 0 { continue }
+        match css.parse_px(t, vars) {
+            some(n) => push(nums, n)
+            none => {}
         }
-        html.NodeKind.Text => {
-            if st.in_pre {
-                emit_pre_text(st, node.text)
+    }
+    ret nums
+}
+
+type StyledElem {
+    hidden: bool
+    has_color_decl: bool
+    is_flex_or_grid: bool
+    box: Box
+    ts: TextStyle
+}
+
+fun compute_elem(bc: BuildCtx, node: html.Node, parent_ts: TextStyle, is_blk: bool): StyledElem {
+    let ts = clone_ts(parent_ts)
+    if is_blk { ts.inline_bg = -1 }
+    let b = make_box(BoxKind.Flex)
+    b.text_align = ts.align
+    let tag = node.tag
+
+    # Semantic HTML defaults expressed purely as BoxStyle + TextStyle
+    if tag == "h1" {
+        ts.size_lvl = 5
+        b.mar_t = 16
+        b.mar_b = 8
+        b.border_b_c = rgb(215, 220, 226)
+        b.pad_b = 6
+    } else if tag == "h2" {
+        ts.size_lvl = 4
+        b.mar_t = 14
+        b.mar_b = 6
+    } else if tag == "h3" || tag == "h4" || tag == "h5" || tag == "h6" {
+        ts.size_lvl = 3
+        b.mar_t = 10
+        b.mar_b = 4
+    } else if tag == "p" {
+        b.mar_t = 6
+        b.mar_b = 6
+    } else if tag == "ul" || tag == "ol" {
+        b.pad_l = 22
+        b.mar_t = 6
+        b.mar_b = 6
+        b.gap = 3
+    } else if tag == "blockquote" {
+        b.pad_l = 16
+        b.pad_t = 4
+        b.pad_b = 4
+        b.mar_t = 8
+        b.mar_b = 8
+        b.border_l_c = rgb(156, 163, 175)
+        if ts.color < 0 { ts.color = rgb(75, 85, 99) }
+    } else if tag == "b" || tag == "strong" || tag == "th" || tag == "dt" {
+        ts.bold = true
+    } else if tag == "i" || tag == "em" {
+        ts.italic = true
+    } else if tag == "code" || tag == "tt" || tag == "kbd" || tag == "pre" {
+        ts.mono = true
+    } else if tag == "small" || tag == "sub" || tag == "sup" {
+        ts.size_lvl = 1
+    } else if tag == "dd" {
+        b.pad_l = 22
+        b.mar_b = 4
+    } else if tag == "tr" {
+        b.dir = DIR_ROW
+        b.gap = 8
+        b.mar_b = 2
+    } else if tag == "td" || tag == "th" {
+        b.dir = DIR_COL
+    } else if tag == "a" {
+        let href = strings.trim(html.attr(node, "href"))
+        if href.len > 0 { ts.href = href }
+    }
+
+    let bgcolor = html.attr(node, "bgcolor")
+    if bgcolor.len > 0 {
+        match css.parse_color(bgcolor, bc.sheet.vars) {
+            some(c) => { b.bg = c }
+            none => {}
+        }
+    }
+
+    let hidden = false
+    let has_color = false
+    let is_fg = false
+    let decls = css.matched_decls(bc.sheet, node, bc.ancestors)
+
+    for d in decls {
+        let p = d.prop
+        let v = strings.lower_ascii(css.resolve_vars(d.val, bc.sheet.vars))
+        if p == "display" {
+            if v == "none" {
+                hidden = true
             } else {
-                emit_flow_text(st, node.text)
+                hidden = false
+                if v == "flex" || v == "inline-flex" {
+                    b.dir = DIR_ROW
+                    b.is_explicit_flex = true
+                    is_fg = true
+                } else if v == "grid" || v == "inline-grid" {
+                    b.dir = DIR_ROW
+                    b.wrap = true
+                    b.is_explicit_flex = true
+                    is_fg = true
+                } else if v == "block" {
+                    b.dir = DIR_COL
+                }
+            }
+        } else if p == "visibility" {
+            if v == "hidden" { hidden = true }
+        } else if p == "flex-direction" {
+            if strings.starts_with(v, "column") { b.dir = DIR_COL } else if strings.starts_with(v, "row") { b.dir = DIR_ROW }
+        } else if p == "flex-wrap" {
+            b.wrap = strings.contains(v, "wrap") && v != "nowrap"
+        } else if p == "justify-content" {
+            if v == "space-between" || v == "space-around" || v == "space-evenly" { b.justify = JUSTIFY_BETWEEN } else if v == "center" { b.justify = JUSTIFY_CENTER } else if v == "flex-end" || v == "end" || v == "right" { b.justify = JUSTIFY_END } else { b.justify = JUSTIFY_START }
+        } else if p == "align-items" {
+            if v == "center" { b.align_items = ALIGN_CENTER } else if v == "stretch" { b.align_items = ALIGN_STRETCH } else { b.align_items = ALIGN_START }
+        } else if p == "gap" || p == "column-gap" || p == "row-gap" {
+            let sp = parse_box_spacing(d.val, bc.sheet.vars)
+            if sp.len > 0 { b.gap = clamp(sp[0], 0, 28) }
+        } else if p == "grid-template-columns" {
+            let c = css.parse_grid_cols(d.val, bc.sheet.vars)
+            if c >= 2 {
+                b.cols = c
+                b.dir = DIR_ROW
+                b.wrap = true
+                b.align_items = ALIGN_STRETCH
+            }
+        } else if p == "grid-column" {
+            if strings.contains(v, "-1") { b.col_span_full = true }
+        } else if p == "width" {
+            match css.parse_pct(d.val, bc.sheet.vars) {
+                some(pct) => { b.width_pct = clamp(pct, 1, 100) }
+                none => {
+                    match css.parse_px(d.val, bc.sheet.vars) {
+                        some(px) => { b.fixed_w = clamp(px, 0, 900) }
+                        none => {}
+                    }
+                }
+            }
+        } else if p == "max-width" {
+            match css.parse_px(d.val, bc.sheet.vars) {
+                some(px) => { if px >= 120 { b.max_width = px } }
+                none => {}
+            }
+        } else if p == "height" {
+            match css.parse_px(d.val, bc.sheet.vars) {
+                some(px) => { b.fixed_h = clamp(px, 0, 44) }
+                none => {}
+            }
+        } else if p == "color" {
+            has_color = true
+            if v == "inherit" {
+                ts.color = parent_ts.color
+                if ts.color < 0 { ts.color = rgb(31, 41, 55) }
+            } else {
+                match css.parse_color(d.val, bc.sheet.vars) {
+                    some(c) => { ts.color = c }
+                    none => {}
+                }
+            }
+        } else if p == "background-color" || p == "background" {
+            if v == "transparent" || v == "none" {
+                b.bg = -1
+                if !is_blk { ts.inline_bg = -1 }
+            } else {
+                match css.parse_color(d.val, bc.sheet.vars) {
+                    some(c) => {
+                        b.bg = c
+                        if !is_blk { ts.inline_bg = c }
+                    }
+                    none => {}
+                }
+            }
+        } else if p == "font-weight" {
+            if strings.contains(v, "bold") {
+                ts.bold = true
+            } else if v == "normal" {
+                ts.bold = false
+            } else {
+                match parse_i64(v) {
+                    some(w) => { ts.bold = w >= 600 }
+                    none => {}
+                }
+            }
+        } else if p == "font-style" {
+            if v == "italic" || v == "oblique" { ts.italic = true } else if v == "normal" { ts.italic = false }
+        } else if p == "text-decoration" || p == "text-decoration-line" {
+            if strings.contains(v, "underline") { ts.underline = 1 } else if strings.contains(v, "none") { ts.underline = -1 }
+        } else if p == "font-family" {
+            if strings.contains(v, "mono") || strings.contains(v, "consolas") || strings.contains(v, "courier") { ts.mono = true } else { ts.mono = false }
+        } else if p == "font-size" {
+            match css.parse_px(d.val, bc.sheet.vars) {
+                some(px) => {
+                    if px <= 13 { ts.size_lvl = 1 } else if px <= 17 { ts.size_lvl = 2 } else if px <= 21 { ts.size_lvl = 3 } else if px <= 26 { ts.size_lvl = 4 } else { ts.size_lvl = 5 }
+                }
+                none => {}
+            }
+        } else if p == "text-align" {
+            if v == "center" { ts.align = 1 } else if v == "right" { ts.align = 2 } else if v == "left" { ts.align = 0 }
+            b.text_align = ts.align
+        } else if p == "padding" {
+            let sp = parse_box_spacing(d.val, bc.sheet.vars)
+            if sp.len == 1 {
+                let x = clamp(sp[0], 0, 20)
+                b.pad_t = x
+                b.pad_r = x
+                b.pad_b = x
+                b.pad_l = x
+            } else if sp.len >= 2 {
+                let pv = clamp(sp[0], 0, 20)
+                let ph = clamp(sp[1], 0, 20)
+                b.pad_t = pv
+                b.pad_b = pv
+                b.pad_l = ph
+                b.pad_r = ph
+            }
+        } else if p == "padding-top" {
+            let sp = parse_box_spacing(d.val, bc.sheet.vars)
+            if sp.len > 0 { b.pad_t = clamp(sp[0], 0, 20) }
+        } else if p == "padding-bottom" {
+            let sp = parse_box_spacing(d.val, bc.sheet.vars)
+            if sp.len > 0 { b.pad_b = clamp(sp[0], 0, 20) }
+        } else if p == "padding-left" {
+            let sp = parse_box_spacing(d.val, bc.sheet.vars)
+            if sp.len > 0 { b.pad_l = clamp(sp[0], 0, 22) }
+        } else if p == "padding-right" {
+            let sp = parse_box_spacing(d.val, bc.sheet.vars)
+            if sp.len > 0 { b.pad_r = clamp(sp[0], 0, 22) }
+        } else if p == "margin" {
+            if strings.contains(v, "auto") { b.margin_auto_h = true }
+            let sp = parse_box_spacing(d.val, bc.sheet.vars)
+            if sp.len >= 1 {
+                b.mar_t = clamp(sp[0], 0, 22)
+                b.mar_b = clamp(sp[0], 0, 22)
+            }
+        } else if p == "margin-top" {
+            let sp = parse_box_spacing(d.val, bc.sheet.vars)
+            if sp.len > 0 { b.mar_t = clamp(sp[0], 0, 24) }
+        } else if p == "margin-bottom" {
+            let sp = parse_box_spacing(d.val, bc.sheet.vars)
+            if sp.len > 0 { b.mar_b = clamp(sp[0], 0, 20) }
+        } else if p == "border" {
+            if v == "none" || v == "0" {
+                b.border_c = -1
+            } else {
+                match css.parse_color(d.val, bc.sheet.vars) {
+                    some(c) => { b.border_c = c }
+                    none => {}
+                }
+            }
+        } else if p == "border-left" {
+            match css.parse_color(d.val, bc.sheet.vars) {
+                some(c) => { b.border_l_c = c }
+                none => {}
+            }
+        } else if p == "border-bottom" {
+            match css.parse_color(d.val, bc.sheet.vars) {
+                some(c) => { b.border_b_c = c }
+                none => {}
+            }
+        } else if p == "border-top" {
+            match css.parse_color(d.val, bc.sheet.vars) {
+                some(c) => { b.border_t_c = c }
+                none => {}
+            }
+        }
+    }
+
+    if tag == "a" && ts.href.len > 0 && !has_color {
+        ts.color = rgb(24, 88, 206)
+    }
+
+    ret StyledElem { hidden: hidden, has_color_decl: has_color, is_flex_or_grid: is_fg, box: b, ts: ts }
+}
+
+fun collect_inline_runs(bc: BuildCtx, node: html.Node, ts: TextStyle, out: list[InlineRun]): void {
+    match node.kind {
+        html.NodeKind.Text => {
+            if node.text.len > 0 {
+                push(out, InlineRun { text: node.text, style: resolve_font_style(ts), color: resolve_text_color(ts), bg: ts.inline_bg, href: ts.href, is_br: false })
             }
             ret
+        }
+        html.NodeKind.Document => {
+            for ch in node.children { collect_inline_runs(bc, ch, ts, out) }
+            ret
+        }
+        html.NodeKind.Element => {}
+    }
+    let tag = node.tag
+    if is_skipped_tag(tag) { ret }
+    if tag == "br" {
+        push(out, InlineRun { text: "", style: resolve_font_style(ts), color: resolve_text_color(ts), bg: -1, href: "", is_br: true })
+        ret
+    }
+    if tag == "img" {
+        let alt = strings.trim(html.attr(node, "alt"))
+        if alt.len > 0 {
+            push(out, InlineRun { text: "[" + alt + "]", style: STYLE_SMALL, color: rgb(107, 114, 128), bg: -1, href: ts.href, is_br: false })
+        }
+        ret
+    }
+    let se = compute_elem(bc, node, ts, false)
+    if se.hidden { ret }
+    push(bc.ancestors, node)
+    for ch in node.children {
+        collect_inline_runs(bc, ch, se.ts, out)
+    }
+    pop(bc.ancestors)
+}
+
+fun has_non_ws(runs: list[InlineRun]): bool {
+    for r in runs {
+        if r.is_br { ret true }
+        for i in 0..r.text.len {
+            let b = r.text[i]
+            if b != ' ' && b != '\t' && b != '\r' && b != '\n' { ret true }
+        }
+    }
+    ret false
+}
+
+fun build_element_box(bc: BuildCtx, node: html.Node, parent_ts: TextStyle, force_box: bool): option[Box] {
+    match node.kind {
+        html.NodeKind.Document => {
+            let root_box = make_box(BoxKind.Flex)
+            for ch in node.children {
+                match build_element_box(bc, ch, parent_ts, false) {
+                    some(cb) => push(root_box.children, cb)
+                    none => {}
+                }
+            }
+            ret some(root_box)
+        }
+        html.NodeKind.Text => {
+            let runs: list[InlineRun] = list[InlineRun] {}
+            collect_inline_runs(bc, node, parent_ts, runs)
+            if !has_non_ws(runs) { ret none }
+            let ib = make_box(BoxKind.Inline)
+            ib.runs = runs
+            ib.text_align = parent_ts.align
+            ret some(ib)
         }
         html.NodeKind.Element => {}
     }
 
     let tag = node.tag
-    if is_skipped_tag(tag) { ret }
+    if is_skipped_tag(tag) { ret none }
 
-    if tag == "br" {
-        if st.line_has_content {
-            flush_line(st)
-        } else {
-            st.cursor_y += style_line_height(current_style(st))
-        }
-        ret
+    let is_blk = is_block_tag(tag) || force_box
+    let se = compute_elem(bc, node, parent_ts, is_blk)
+    if se.hidden { ret none }
+    let b = se.box
+    let ts = se.ts
+
+    if (tag == "html" || tag == "body") && b.bg >= 0 {
+        bc.page_bg = b.bg
+        b.bg = -1
     }
 
     if tag == "hr" {
-        ensure_gap(st, 8)
-        let left = content_left(st)
-        let w = st.right_edge - left
-        if w < 20 { w = 20 }
-        push(st.items, DisplayItem { kind: DrawKind.Rule, x: left, y: st.cursor_y + 4, w: w, h: 1, style: 0, color: rgb(209, 213, 219), text: "", href: "" })
-        st.cursor_y += 14
-        ret
-    }
-
-    if tag == "img" {
-        let alt = strings.trim(html.attr(node, "alt"))
-        if alt.len > 0 {
-            st.small += 1
-            emit_flow_text(st, "[" + alt + "]")
-            st.small -= 1
-            st.need_space = true
-        }
-        ret
-    }
-
-    if tag == "h1" || tag == "h2" || tag == "h3" || tag == "h4" || tag == "h5" || tag == "h6" {
-        let lvl = 3
-        if tag == "h1" { lvl = 1 } else if tag == "h2" { lvl = 2 }
-        let top_gap = 14
-        if lvl == 1 { top_gap = 18 }
-        ensure_gap(st, top_gap)
-        let prev_h = st.heading
-        st.heading = lvl
-        layout_children(st, node)
-        flush_line(st)
-        st.heading = prev_h
-        if lvl == 1 {
-            let left = content_left(st)
-            push(st.items, DisplayItem { kind: DrawKind.Rule, x: left, y: st.cursor_y + 2, w: st.right_edge - left, h: 1, style: 0, color: rgb(229, 231, 235), text: "", href: "" })
-            st.cursor_y += 10
-        } else {
-            st.cursor_y += 6
-        }
-        ret
-    }
-
-    if tag == "p" {
-        ensure_gap(st, 8)
-        layout_children(st, node)
-        flush_line(st)
-        st.cursor_y += 4
-        ret
+        let rb = make_box(BoxKind.Rule)
+        rb.mar_t = 8
+        rb.mar_b = 8
+        rb.border_b_c = rgb(209, 213, 219)
+        if b.border_c >= 0 { rb.border_b_c = b.border_c }
+        ret some(rb)
     }
 
     if tag == "pre" {
-        ensure_gap(st, 8)
-        let bg_idx = st.items.len
-        let left = content_left(st)
-        let start_y = st.cursor_y
-        # Reserve background rect slot behind text items
-        push(st.items, DisplayItem { kind: DrawKind.Rect, x: left, y: start_y, w: st.right_edge - left, h: 0, style: 0, color: rgb(243, 244, 246), text: "", href: "" })
-        st.indent += 12
-        st.cursor_x = content_left(st)
-        st.cursor_y += 8
-        let prev_pre = st.in_pre
-        st.in_pre = true
-        layout_children(st, node)
-        flush_line(st)
-        st.in_pre = prev_pre
-        st.indent -= 12
-        st.cursor_x = content_left(st)
-        st.cursor_y += 6
-        st.items[bg_idx].h = st.cursor_y - start_y
-        st.cursor_y += 6
-        ret
-    }
-
-    if tag == "blockquote" {
-        ensure_gap(st, 8)
-        let bar_idx = st.items.len
-        let bar_x = content_left(st) + 4
-        let start_y = st.cursor_y
-        push(st.items, DisplayItem { kind: DrawKind.Rect, x: bar_x, y: start_y, w: 3, h: 0, style: 0, color: rgb(156, 163, 175), text: "", href: "" })
-        st.indent += 18
-        st.quote_depth += 1
-        st.cursor_x = content_left(st)
-        layout_children(st, node)
-        flush_line(st)
-        st.quote_depth -= 1
-        st.indent -= 18
-        st.cursor_x = content_left(st)
-        let end_y = st.cursor_y
-        if end_y > start_y {
-            st.items[bar_idx].h = end_y - start_y - 2
-        }
-        st.cursor_y += 6
-        ret
+        let pb = b
+        pb.kind = BoxKind.Pre
+        pb.pre_text = html.text_content(node)
+        pb.pre_color = resolve_text_color(ts)
+        let tc = pb.pre_color
+        let lum = ((tc & 255) * 3 + ((tc >> 8) & 255) * 6 + ((tc >> 16) & 255)) / 10
+        if pb.bg < 0 && lum < 150 { pb.bg = rgb(243, 244, 246) }
+        if pb.pad_l < 12 { pb.pad_l = 12 }
+        if pb.pad_r < 12 { pb.pad_r = 12 }
+        if pb.pad_t < 8 { pb.pad_t = 8 }
+        if pb.pad_b < 8 { pb.pad_b = 8 }
+        if pb.mar_t < 6 { pb.mar_t = 6 }
+        if pb.mar_b < 6 { pb.mar_b = 6 }
+        ret some(pb)
     }
 
     if tag == "ul" || tag == "ol" {
-        ensure_gap(st, 6)
-        st.indent += 22
-        st.list_depth += 1
-        let start_counter = 0
-        if tag == "ol" { start_counter = 1 }
-        push(st.ol_counters, start_counter)
-        st.cursor_x = content_left(st)
-        layout_children(st, node)
-        flush_line(st)
-        pop(st.ol_counters)
-        st.list_depth -= 1
-        st.indent -= 22
-        st.cursor_x = content_left(st)
-        st.cursor_y += 4
-        ret
+        let start_n = 0
+        if tag == "ol" { start_n = 1 }
+        push(bc.ol_counters, start_n)
     }
 
-    if tag == "li" {
-        flush_line(st)
-        let marker = "• "
-        if st.ol_counters.len > 0 {
-            let top_idx = st.ol_counters.len - 1
-            let n = st.ol_counters[top_idx]
-            if n > 0 {
-                marker = str(n) + ". "
-                st.ol_counters[top_idx] = n + 1
+    # Check if this element has any block children (or is an explicit Flex/Grid row container)
+    let row_items = b.dir == DIR_ROW
+    let has_blk_child = false
+    if row_items {
+        has_blk_child = true
+    } else {
+        for ch in node.children {
+            match ch.kind {
+                html.NodeKind.Element => {
+                    if !is_skipped_tag(ch.tag) && is_block_tag(ch.tag) {
+                        has_blk_child = true
+                        break
+                    }
+                }
+                html.NodeKind.Document | html.NodeKind.Text => {}
             }
         }
-        let m_w = st.measure(marker, STYLE_BODY)
-        let m_x = content_left(st) - m_w
-        if m_x < st.left_margin { m_x = st.left_margin }
-        push(st.line, LineRun { x: m_x, w: m_w, h: style_line_height(STYLE_BODY), style: STYLE_BODY, color: rgb(107, 114, 128), text: marker, href: "" })
-        st.cursor_x = content_left(st)
-        layout_children(st, node)
-        flush_line(st)
-        st.cursor_y += 2
-        ret
     }
 
-    if tag == "a" {
-        let href = strings.trim(html.attr(node, "href"))
-        let prev_href = st.href
-        let prev_started = st.link_started
-        if href.len > 0 {
-            st.href = href
-            st.link_started = false
+    push(bc.ancestors, node)
+
+    if !has_blk_child {
+        # Pure Inline leaf box (keeps padding, bg, border, alignment from CSS!)
+        b.kind = BoxKind.Inline
+        if tag == "li" {
+            let marker = "• "
+            if bc.ol_counters.len > 0 {
+                let top = bc.ol_counters.len - 1
+                let n = bc.ol_counters[top]
+                if n > 0 {
+                    marker = str(n) + ". "
+                    bc.ol_counters[top] = n + 1
+                }
+            }
+            push(b.runs, InlineRun { text: marker, style: STYLE_BODY, color: rgb(107, 114, 128), bg: -1, href: "", is_br: false })
         }
-        layout_children(st, node)
-        st.href = prev_href
-        st.link_started = prev_started
-        ret
-    }
-
-    if tag == "b" || tag == "strong" || tag == "th" {
-        st.bold += 1
-        layout_children(st, node)
-        st.bold -= 1
-        if tag == "th" { st.need_space = true }
-        ret
-    }
-
-    if tag == "i" || tag == "em" {
-        st.italic += 1
-        layout_children(st, node)
-        st.italic -= 1
-        ret
-    }
-
-    if tag == "code" || tag == "tt" || tag == "kbd" {
-        st.code += 1
-        layout_children(st, node)
-        st.code -= 1
-        ret
-    }
-
-    if tag == "small" || tag == "sub" || tag == "sup" {
-        st.small += 1
-        layout_children(st, node)
-        st.small -= 1
-        ret
-    }
-
-    if tag == "tr" {
-        flush_line(st)
-        layout_children(st, node)
-        flush_line(st)
-        st.cursor_y += 2
-        ret
-    }
-
-    if tag == "td" {
-        if st.line_has_content {
-            st.need_space = true
+        for ch in node.children {
+            collect_inline_runs(bc, ch, ts, b.runs)
         }
-        layout_children(st, node)
-        if st.line_has_content {
-            st.need_space = true
+        pop(bc.ancestors)
+        if tag == "ul" || tag == "ol" { pop(bc.ol_counters) }
+        if !has_non_ws(b.runs) && b.bg < 0 && b.fixed_h == 0 && b.border_c < 0 {
+            ret none
         }
+        ret some(b)
+    }
+
+    # Flex container: every child is a Box; consecutive inline siblings merge into one Inline leaf
+    let pending: list[InlineRun] = list[InlineRun] {}
+    if tag == "li" {
+        let marker = "• "
+        if bc.ol_counters.len > 0 {
+            let top = bc.ol_counters.len - 1
+            let n = bc.ol_counters[top]
+            if n > 0 {
+                marker = str(n) + ". "
+                bc.ol_counters[top] = n + 1
+            }
+        }
+        push(pending, InlineRun { text: marker, style: STYLE_BODY, color: rgb(107, 114, 128), bg: -1, href: "", is_br: false })
+    }
+
+    for ch in node.children {
+        let treat_as_box = false
+        match ch.kind {
+            html.NodeKind.Element => {
+                if is_skipped_tag(ch.tag) { continue }
+                if row_items || is_block_tag(ch.tag) { treat_as_box = true }
+            }
+            html.NodeKind.Document | html.NodeKind.Text => {}
+        }
+
+        if treat_as_box {
+            if has_non_ws(pending) {
+                let anon = make_box(BoxKind.Inline)
+                anon.runs = pending
+                anon.text_align = ts.align
+                push(b.children, anon)
+                pending = list[InlineRun] {}
+            } else {
+                truncate(pending, 0)
+            }
+            match build_element_box(bc, ch, ts, row_items) {
+                some(cb) => push(b.children, cb)
+                none => {}
+            }
+        } else {
+            collect_inline_runs(bc, ch, ts, pending)
+        }
+    }
+
+    if has_non_ws(pending) {
+        let anon = make_box(BoxKind.Inline)
+        anon.runs = pending
+        anon.text_align = ts.align
+        push(b.children, anon)
+    }
+
+    pop(bc.ancestors)
+    if tag == "ul" || tag == "ol" { pop(bc.ol_counters) }
+
+    if b.children.len == 0 && b.bg < 0 && b.fixed_h == 0 && b.border_c < 0 {
+        ret none
+    }
+    ret some(b)
+}
+
+# ---- Stage 2: Layout (ONLY 2 primitives: Inline Flow + Flex Box) ----
+
+fun is_ws(b: u8): bool {
+    ret b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == u8(12)
+}
+
+type InlineState {
+    cur_line: list[PlacedRun]
+    cx: i64
+    cy: i64
+    max_w: i64
+    need_space: bool
+}
+
+fun flush_inline_line(ist: InlineState, box: Box, inner_w: i64, shrink_wrap: bool): void {
+    if ist.cur_line.len == 0 {
+        ist.cx = 0
+        ist.need_space = false
+        ret
+    }
+    let lh = 20
+    let lw = 0
+    for pr in ist.cur_line {
+        if pr.h > lh { lh = pr.h }
+        if pr.x + pr.w > lw { lw = pr.x + pr.w }
+    }
+    if lw > ist.max_w { ist.max_w = lw }
+    let shift = 0
+    if !shrink_wrap {
+        if box.text_align == 1 && inner_w > lw { shift = (inner_w - lw) / 2 } else if box.text_align == 2 && inner_w > lw { shift = inner_w - lw }
+    }
+    for pr in ist.cur_line {
+        pr.x += box.pad_l + shift
+        pr.y = box.pad_t + ist.cy + (lh - pr.h)
+        push(box.placed, pr)
+    }
+    truncate(ist.cur_line, 0)
+    ist.cy += lh + 2
+    ist.cx = 0
+    ist.need_space = false
+}
+
+fun layout_inline_leaf(box: Box, avail_w: i64, shrink_wrap: bool, measure: fun(str, i64): i64): void {
+    let target_w = avail_w
+    if box.fixed_w > 0 && box.fixed_w < target_w { target_w = box.fixed_w }
+    if box.width_pct > 0 { target_w = (avail_w * box.width_pct) / 100 }
+    if box.max_width > 0 && target_w > box.max_width { target_w = box.max_width }
+    let inner_w = target_w - box.pad_l - box.pad_r
+    if inner_w < 16 { inner_w = 16 }
+
+    truncate(box.placed, 0)
+    let ist = InlineState { cur_line: list[PlacedRun] {}, cx: 0, cy: 0, max_w: 0, need_space: false }
+    let prev_href = ""
+
+    for run in box.runs {
+        if run.is_br {
+            if ist.cur_line.len > 0 { flush_inline_line(ist, box, inner_w, shrink_wrap) } else { ist.cy += style_line_height(run.style) }
+            prev_href = ""
+            continue
+        }
+        let lh = style_line_height(run.style)
+        let text = run.text
+        let i = 0
+        for i < text.len {
+            if is_ws(text[i]) {
+                for i < text.len && is_ws(text[i]) { i += 1 }
+                if ist.cur_line.len > 0 { ist.need_space = true }
+                continue
+            }
+            let tok = ""
+            if i64(text[i]) >= 128 {
+                let width = 1
+                match utf8.decode(text, i) {
+                    ok(r) => { width = r.width }
+                    err(_) => { width = 1 }
+                }
+                tok = text[i..i + width]
+                i += width
+            } else {
+                let start = i
+                for i < text.len && !is_ws(text[i]) && i64(text[i]) < 128 { i += 1 }
+                tok = text[start..i]
+            }
+            let sw = 0
+            if ist.need_space && ist.cur_line.len > 0 { sw = measure(" ", run.style) }
+            let tw = measure(tok, run.style)
+            if ist.cur_line.len > 0 && ist.cx + sw + tw > inner_w {
+                flush_inline_line(ist, box, inner_w, shrink_wrap)
+                sw = 0
+            }
+            if sw > 0 {
+                if run.href.len > 0 && run.href == prev_href {
+                    push(ist.cur_line, PlacedRun { x: ist.cx, y: 0, w: sw, h: lh, style: run.style, color: run.color, bg: run.bg, text: " ", href: run.href })
+                } else if run.bg >= 0 {
+                    push(ist.cur_line, PlacedRun { x: ist.cx, y: 0, w: sw, h: lh, style: run.style, color: run.color, bg: run.bg, text: " ", href: "" })
+                }
+                ist.cx += sw
+            }
+            push(ist.cur_line, PlacedRun { x: ist.cx, y: 0, w: tw, h: lh, style: run.style, color: run.color, bg: run.bg, text: tok, href: run.href })
+            ist.cx += tw
+            ist.need_space = false
+            prev_href = run.href
+        }
+    }
+    flush_inline_line(ist, box, inner_w, shrink_wrap)
+
+    if shrink_wrap && box.width_pct == 0 && box.fixed_w == 0 {
+        box.w = ist.max_w + box.pad_l + box.pad_r
+        if box.w > target_w { box.w = target_w }
+    } else {
+        box.w = target_w
+    }
+    box.h = ist.cy + box.pad_t + box.pad_b
+    if box.fixed_h > box.h { box.h = box.fixed_h }
+}
+
+fun layout_pre_leaf(box: Box, avail_w: i64, measure: fun(str, i64): i64): void {
+    let target_w = avail_w
+    if box.max_width > 0 && target_w > box.max_width { target_w = box.max_width }
+    truncate(box.placed, 0)
+    let lh = style_line_height(STYLE_CODE)
+    let lines = strings.split(strings.replace_all(box.pre_text, "\r\n", "\n"), "\n")
+    let cy = 0
+    for ln in lines {
+        if ln.len > 0 {
+            let exp = strings.replace_all(ln, "\t", "    ")
+            let tw = measure(exp, STYLE_CODE)
+            push(box.placed, PlacedRun { x: box.pad_l, y: box.pad_t + cy, w: tw, h: lh, style: STYLE_CODE, color: box.pre_color, bg: -1, text: exp, href: "" })
+        }
+        cy += lh
+    }
+    box.w = target_w
+    box.h = cy + box.pad_t + box.pad_b
+}
+
+fun layout_box(box: Box, avail_w: i64, shrink_wrap: bool, measure: fun(str, i64): i64): void {
+    match box.kind {
+        BoxKind.Inline => {
+            layout_inline_leaf(box, avail_w, shrink_wrap, measure)
+            ret
+        }
+        BoxKind.Pre => {
+            layout_pre_leaf(box, avail_w, measure)
+            ret
+        }
+        BoxKind.Rule => {
+            box.w = avail_w
+            box.h = 1
+            ret
+        }
+        BoxKind.Flex => {}
+    }
+
+    let target_w = avail_w
+    if box.fixed_w > 0 && box.fixed_w < target_w { target_w = box.fixed_w }
+    if box.width_pct > 0 { target_w = (avail_w * box.width_pct) / 100 }
+    if box.max_width > 0 && target_w > box.max_width { target_w = box.max_width }
+    if target_w < 8 { target_w = 8 }
+    let inner_w = target_w - box.pad_l - box.pad_r
+    if inner_w < 8 { inner_w = 8 }
+
+    if box.children.len == 0 {
+        if shrink_wrap && box.width_pct == 0 && box.fixed_w == 0 {
+            box.w = box.pad_l + box.pad_r
+        } else {
+            box.w = target_w
+        }
+        box.h = box.pad_t + box.pad_b
+        if box.fixed_h > box.h { box.h = box.fixed_h }
         ret
     }
 
-    if tag == "dt" {
-        ensure_gap(st, 6)
-        st.bold += 1
-        layout_children(st, node)
-        st.bold -= 1
-        flush_line(st)
+    if box.dir == DIR_COL {
+        let cy = box.pad_t
+        for i in 0..box.children.len {
+            let ch = box.children[i]
+            if i > 0 { cy += box.gap }
+            cy += ch.mar_t
+            layout_box(ch, inner_w, false, measure)
+            let cx = box.pad_l
+            if ch.margin_auto_h && inner_w > ch.w {
+                cx = box.pad_l + (inner_w - ch.w) / 2
+            }
+            ch.x = cx
+            ch.y = cy
+            cy += ch.h + ch.mar_b
+        }
+        box.w = target_w
+        box.h = cy + box.pad_b
+        if box.fixed_h > box.h { box.h = box.fixed_h }
         ret
     }
 
-    if tag == "dd" {
-        flush_line(st)
-        st.indent += 22
-        st.cursor_x = content_left(st)
-        layout_children(st, node)
-        flush_line(st)
-        st.indent -= 22
-        st.cursor_x = content_left(st)
-        st.cursor_y += 4
+    # DIR_ROW: degraded grid (fixed cols) OR standard Flex Row
+    if box.cols >= 2 {
+        let cols = box.cols
+        if inner_w < 420 && cols > 2 { cols = 2 }
+        let col_w = (inner_w - box.gap * (cols - 1)) / cols
+        if col_w < 80 { col_w = 80 }
+        let cy = box.pad_t
+        let col_idx = 0
+        let row_start = 0
+        let row_h = 0
+
+        for i in 0..box.children.len {
+            let ch = box.children[i]
+            if ch.col_span_full {
+                if col_idx > 0 {
+                    for k in row_start..i { box.children[k].h = row_h }
+                    cy += row_h + box.gap
+                    col_idx = 0
+                    row_h = 0
+                }
+                layout_box(ch, inner_w, false, measure)
+                ch.x = box.pad_l
+                ch.y = cy
+                cy += ch.h + box.gap
+                row_start = i + 1
+                continue
+            }
+            if col_idx == cols {
+                for k in row_start..i { box.children[k].h = row_h }
+                cy += row_h + box.gap
+                col_idx = 0
+                row_h = 0
+                row_start = i
+            }
+            layout_box(ch, col_w, false, measure)
+            ch.x = box.pad_l + col_idx * (col_w + box.gap)
+            ch.y = cy
+            if ch.h > row_h { row_h = ch.h }
+            col_idx += 1
+        }
+        if col_idx > 0 {
+            for k in row_start..box.children.len { box.children[k].h = row_h }
+            cy += row_h
+        }
+        box.w = target_w
+        box.h = cy + box.pad_b
+        if box.fixed_h > box.h { box.h = box.fixed_h }
         ret
     }
 
-    # Generic block containers
-    if tag == "div" || tag == "section" || tag == "article" || tag == "header" || tag == "footer" || tag == "nav" || tag == "main" || tag == "aside" || tag == "table" || tag == "form" || tag == "dl" {
-        flush_line(st)
-        layout_children(st, node)
-        flush_line(st)
-        ret
+    # Standard Flex Row: measure natural shrink-wrapped child widths first
+    let n = box.children.len
+    let nat_w: list[i64] = list[i64] {}
+    for ch in box.children {
+        let slot = inner_w
+        if ch.width_pct > 0 { slot = (inner_w * ch.width_pct) / 100 }
+        layout_box(ch, slot, ch.width_pct == 0, measure)
+        push(nat_w, ch.w)
     }
 
-    # Inline / unknown tags: flow children transparently
-    layout_children(st, node)
+    let cy = box.pad_t
+    let max_row_w = 0
+    let idx = 0
+    for idx < n {
+        let row_end = idx + 1
+        let sum_w = nat_w[idx]
+        if box.wrap {
+            for row_end < n {
+                let next_w = sum_w + box.gap + nat_w[row_end]
+                if next_w > inner_w { break }
+                sum_w = next_w
+                row_end += 1
+            }
+        } else {
+            row_end = n
+            for k in idx + 1..n { sum_w += box.gap + nat_w[k] }
+        }
+
+        let count = row_end - idx
+        let total_gaps = box.gap * (count - 1)
+        let avail_for_items = inner_w - total_gaps
+        let items_sum = sum_w - total_gaps
+
+        # Proportionally shrink wide children if non-wrapping row overflows inner_w
+        if items_sum > avail_for_items && avail_for_items > 40 {
+            for k in idx..row_end {
+                let ch = box.children[k]
+                let scaled = (nat_w[k] * avail_for_items) / items_sum
+                if scaled < 24 { scaled = 24 }
+                layout_box(ch, scaled, false, measure)
+            }
+            items_sum = avail_for_items
+        }
+
+        let row_h = 0
+        let actual_sum = 0
+        for k in idx..row_end {
+            let ch = box.children[k]
+            if ch.h > row_h { row_h = ch.h }
+            actual_sum += ch.w
+        }
+        let row_total = actual_sum + total_gaps
+        if row_total > max_row_w { max_row_w = row_total }
+
+        let extra = inner_w - row_total
+        if extra < 0 { extra = 0 }
+        let start_x = box.pad_l
+        let gap_x = box.gap
+        if !shrink_wrap {
+            if box.justify == JUSTIFY_CENTER {
+                start_x = box.pad_l + extra / 2
+            } else if box.justify == JUSTIFY_END {
+                start_x = box.pad_l + extra
+            } else if box.justify == JUSTIFY_BETWEEN && count > 1 {
+                gap_x = box.gap + extra / (count - 1)
+            }
+        }
+
+        let cx = start_x
+        for k in idx..row_end {
+            let ch = box.children[k]
+            ch.x = cx
+            if box.align_items == ALIGN_CENTER && row_h > ch.h {
+                ch.y = cy + (row_h - ch.h) / 2
+            } else {
+                ch.y = cy
+                if box.align_items == ALIGN_STRETCH { ch.h = row_h }
+            }
+            cx += ch.w + gap_x
+        }
+
+        cy += row_h
+        if row_end < n { cy += box.gap }
+        idx = row_end
+    }
+
+    if shrink_wrap && box.width_pct == 0 {
+        box.w = max_row_w + box.pad_l + box.pad_r
+        if box.w > target_w { box.w = target_w }
+    } else {
+        box.w = target_w
+    }
+    box.h = cy + box.pad_b
+    if box.fixed_h > box.h { box.h = box.fixed_h }
+}
+
+# ---- Stage 3: Paint Box Tree -> Flat Display List ----
+
+fun paint_box(box: Box, ax: i64, ay: i64, items: list[DisplayItem], links: list[LinkRect]): void {
+    let x = ax + box.x
+    let y = ay + box.y
+
+    match box.kind {
+        BoxKind.Rule => {
+            let c = box.border_b_c
+            if c < 0 { c = rgb(209, 213, 219) }
+            push(items, DisplayItem { kind: DrawKind.Rule, x: x, y: y, w: box.w, h: 1, style: 0, color: c, text: "", href: "" })
+            ret
+        }
+        BoxKind.Flex | BoxKind.Inline | BoxKind.Pre => {}
+    }
+
+    if box.bg >= 0 && box.w > 0 && box.h > 0 {
+        push(items, DisplayItem { kind: DrawKind.Rect, x: x, y: y, w: box.w, h: box.h, style: 0, color: box.bg, text: "", href: "" })
+    }
+    if box.w > 0 && box.h > 0 {
+        if box.border_c >= 0 {
+            push(items, DisplayItem { kind: DrawKind.Rule, x: x, y: y, w: box.w, h: 1, style: 0, color: box.border_c, text: "", href: "" })
+            push(items, DisplayItem { kind: DrawKind.Rule, x: x, y: y + box.h - 1, w: box.w, h: 1, style: 0, color: box.border_c, text: "", href: "" })
+            push(items, DisplayItem { kind: DrawKind.Rect, x: x, y: y, w: 1, h: box.h, style: 0, color: box.border_c, text: "", href: "" })
+            push(items, DisplayItem { kind: DrawKind.Rect, x: x + box.w - 1, y: y, w: 1, h: box.h, style: 0, color: box.border_c, text: "", href: "" })
+        } else {
+            if box.border_l_c >= 0 {
+                push(items, DisplayItem { kind: DrawKind.Rect, x: x, y: y, w: 3, h: box.h, style: 0, color: box.border_l_c, text: "", href: "" })
+            }
+            if box.border_t_c >= 0 {
+                push(items, DisplayItem { kind: DrawKind.Rule, x: x, y: y, w: box.w, h: 1, style: 0, color: box.border_t_c, text: "", href: "" })
+            }
+            if box.border_b_c >= 0 {
+                push(items, DisplayItem { kind: DrawKind.Rule, x: x, y: y + box.h - 1, w: box.w, h: 1, style: 0, color: box.border_b_c, text: "", href: "" })
+            }
+        }
+    }
+
+    for pr in box.placed {
+        let rx = x + pr.x
+        let ry = y + pr.y
+        if pr.bg >= 0 {
+            push(items, DisplayItem { kind: DrawKind.Rect, x: rx - 2, y: ry - 1, w: pr.w + 4, h: pr.h + 1, style: 0, color: pr.bg, text: "", href: "" })
+        }
+        push(items, DisplayItem { kind: DrawKind.Text, x: rx, y: ry, w: pr.w, h: pr.h, style: pr.style, color: pr.color, text: pr.text, href: pr.href })
+        if pr.href.len > 0 {
+            push(links, LinkRect { x: rx, y: ry, w: pr.w, h: pr.h, href: pr.href })
+        }
+    }
+
+    for ch in box.children {
+        paint_box(ch, x, y, items, links)
+    }
 }
 
 pub fun build_layout(root: html.Node, viewport_w: i64, measure: fun(str, i64): i64): LayoutDoc {
     let w = viewport_w
     if w < 240 { w = 240 }
-    let max_content = 860
-    let left = 28
-    let right = w - 28
-    if right - left > max_content {
+    let max_content = 940
+    let left = 24
+    let content_w = w - 48
+    if content_w > max_content {
+        content_w = max_content
         left = (w - max_content) / 2
-        right = left + max_content
     }
-    let st = State {
-        measure: measure,
-        items: list[DisplayItem] {},
-        links: list[LinkRect] {},
-        line: list[LineRun] {},
-        left_margin: left,
-        right_edge: right,
-        indent: 0,
-        cursor_x: left,
-        cursor_y: 20,
-        line_has_content: false,
-        need_space: false,
-        in_pre: false,
-        bold: 0,
-        italic: 0,
-        code: 0,
-        heading: 0,
-        small: 0,
-        href: "",
-        link_started: false,
-        list_depth: 0,
-        ol_counters: list[i64] {},
-        quote_depth: 0
+
+    let sheet = css.extract_stylesheet(root)
+    let bc = BuildCtx {
+        sheet: sheet,
+        ancestors: list[html.Node] {},
+        page_bg: rgb(252, 252, 253),
+        ol_counters: list[i64] {}
     }
-    layout_node(st, root)
-    flush_line(st)
-    let total_h = st.cursor_y + 32
-    ret LayoutDoc { title: html.find_title(root), items: st.items, links: st.links, total_height: total_h }
+
+    let items: list[DisplayItem] = list[DisplayItem] {}
+    let links: list[LinkRect] = list[LinkRect] {}
+    let total_h = 40
+
+    match build_element_box(bc, root, default_ts(), true) {
+        some(root_box) => {
+            layout_box(root_box, content_w, false, measure)
+            paint_box(root_box, left, 14, items, links)
+            total_h = root_box.h + 44
+        }
+        none => {}
+    }
+
+    ret LayoutDoc { title: html.find_title(root), page_bg: bc.page_bg, items: items, links: links, total_height: total_h }
 }
 
 pub fun hit_test_link(doc: LayoutDoc, x: i64, doc_y: i64): str {

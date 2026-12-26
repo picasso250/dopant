@@ -388,9 +388,17 @@ pub fun parse(src: str): Node {
         i = parsed.next_pos
         if parsed.tag.len == 0 { continue }
 
-        # Skip raw text elements like <script> and <style>
+        # Raw text elements: keep <style> content for CSS engine, skip <script>/<noscript>/<template>
         if is_raw_text_tag(parsed.tag) && !parsed.self_closing {
             let close_pos = find_ci_close_tag(src, i, parsed.tag)
+            let raw_end = src.len
+            if close_pos >= 0 { raw_end = close_pos }
+            if parsed.tag == "style" && raw_end > i {
+                let selem = make_elem("style", parsed.attrs)
+                push(selem.children, make_text(src[i..raw_end]))
+                let parent = stack[stack.len - 1]
+                push(parent.children, selem)
+            }
             if close_pos < 0 { break }
             let gt = find_substr(src, close_pos + 2, ">")
             if gt < 0 { break }

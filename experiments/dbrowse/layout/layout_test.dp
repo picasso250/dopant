@@ -31,7 +31,7 @@ test "layout handles pre code blocks and lists" {
                 if it.h > 0 { has_rect = true }
             }
             DrawKind.Text => {
-                if it.text == "2. " { has_num = true }
+                if it.text == "2." { has_num = true }
             }
             DrawKind.Rule => {}
         }
@@ -48,4 +48,62 @@ test "layout wraps cjk characters cleanly" {
         if it.y > max_y { max_y = it.y }
     }
     assert(max_y > 60)
+}
+
+test "layout applies css colors background and display none" {
+    let src = "<html><head><style>:root { --bg: #f1f0eb; --accent: #b7ef48; } body { background: var(--bg); } .hidden { display: none; } .card { background: #171d1d; color: #e7eee8; } .hi { color: #ff0000; }</style></head><body><div class=\"hidden\">secret</div><div class=\"card\"><p class=\"hi\">Visible</p></div></body></html>"
+    let doc = build_layout(html.parse(src), 640, fixed_measure)
+    assert(doc.page_bg == rgb(0xf1, 0xf0, 0xeb))
+    let saw_secret = false
+    let saw_red_text = false
+    let saw_dark_rect = false
+    for it in doc.items {
+        match it.kind {
+            DrawKind.Text => {
+                if it.text == "secret" { saw_secret = true }
+                if it.text == "Visible" && it.color == rgb(255, 0, 0) { saw_red_text = true }
+            }
+            DrawKind.Rect => {
+                if it.color == rgb(0x17, 0x1d, 0x1d) && it.h > 0 { saw_dark_rect = true }
+            }
+            DrawKind.Rule => {}
+        }
+    }
+    assert(!saw_secret)
+    assert(saw_red_text)
+    assert(saw_dark_rect)
+}
+
+test "flex row space-between and degraded grid columns" {
+    let src = "<html><head><style>.nav { display: flex; justify-content: space-between; } .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }</style></head><body><div class=\"nav\"><div>LEFT</div><div>RIGHT</div></div><div class=\"grid\"><div>A</div><div>B</div><div>C</div></div></body></html>"
+    let doc = build_layout(html.parse(src), 640, fixed_measure)
+    let lx = -1
+    let ly = -1
+    let rx = -1
+    let ry = -1
+    let ax = -1
+    let bx = -1
+    let cx = -1
+    for it in doc.items {
+        match it.kind {
+            DrawKind.Text => {
+                if it.text == "LEFT" {
+                    lx = it.x
+                    ly = it.y
+                } else if it.text == "RIGHT" {
+                    rx = it.x
+                    ry = it.y
+                } else if it.text == "A" {
+                    ax = it.x
+                } else if it.text == "B" {
+                    bx = it.x
+                } else if it.text == "C" {
+                    cx = it.x
+                }
+            }
+            DrawKind.Rect | DrawKind.Rule => {}
+        }
+    }
+    assert(lx >= 0 && rx > lx + 200 && ly == ry)
+    assert(ax >= 0 && bx > ax + 100 && cx > bx + 100)
 }

@@ -1,0 +1,602 @@
+# Bucket-indexed O(1) CSS parser, :root custom property resolver, selector matcher, and value parsers.
+
+import "std/strings"
+import "../html"
+
+pub type Decl {
+    prop: str
+    val: str
+}
+
+# One simple selector segment (e.g. "a.button.primary" or "#main" or "div").
+pub type SimpleSel {
+    tag: str
+    id: str
+    classes: list[str]
+    universal: bool
+    invalid: bool
+}
+
+# Descendant chain: parts[0] ... parts[len-1] where last matches the target node.
+pub type Selector {
+    parts: list[SimpleSel]
+    spec: i64
+}
+
+pub type Rule {
+    selector: Selector
+    decls: list[Decl]
+    order: i64
+}
+
+pub type Stylesheet {
+    rules: list[Rule]
+    by_id: map[str, list[Rule]]
+    by_class: map[str, list[Rule]]
+    by_tag: map[str, list[Rule]]
+    universal: list[Rule]
+    vars: map[str, str]
+}
+
+# Windows COLORREF (0x00BBGGRR)
+pub fun rgb(r: i64, g: i64, b: i64): i64 {
+    let rr = r
+    let gg = g
+    let bb = b
+    if rr < 0 { rr = 0 }
+    if rr > 255 { rr = 255 }
+    if gg < 0 { gg = 0 }
+    if gg > 255 { gg = 255 }
+    if bb < 0 { bb = 0 }
+    if bb > 255 { bb = 255 }
+    ret rr | (gg << 8) | (bb << 16)
+}
+
+fun strip_comments(src: str): str {
+    let out: list[u8] = list[u8] {}
+    let i = 0
+    for i < src.len {
+        if i + 1 < src.len && src[i] == '/' && src[i + 1] == '*' {
+            match strings.find_from(src, "*/", i + 2) {
+                some(end) => {
+                    i = end + 2
+                    continue
+                }
+                none => break
+            }
+        }
+        push(out, src[i])
+        i += 1
+    }
+    ret str(view(out))
+}
+
+fun strip_important(v: str): str {
+    let s = strings.trim(v)
+    let lower = strings.lower_ascii(s)
+    match strings.rfind(lower, "!important") {
+        some(idx) => ret strings.trim(s[0..idx])
+        none => ret s
+    }
+}
+
+pub fun parse_decls(block: str): list[Decl] {
+    let out: list[Decl] = list[Decl] {}
+    let parts = strings.split(block, ";")
+    for raw in parts {
+        let item = strings.trim(raw)
+        if item.len == 0 { continue }
+        match strings.find(item, ":") {
+            some(colon) => {
+                let p = strings.lower_ascii(strings.trim(item[0..colon]))
+                let v = strip_important(item[colon + 1..])
+                if p.len > 0 && v.len > 0 {
+                    push(out, Decl { prop: p, val: v })
+                }
+            }
+            none => {}
+        }
+    }
+    ret out
+}
+
+fun parse_simple_selector(raw: str): SimpleSel {
+    let s = strings.trim(raw)
+    let res = SimpleSel { tag: "", id: "", classes: list[str] {}, universal: false, invalid: false }
+    if s.len == 0 {
+        res.invalid = true
+        ret res
+    }
+    if s == "*" {
+        res.universal = true
+        ret res
+    }
+    if s == ":root" {
+        res.tag = "html"
+        ret res
+    }
+    if strings.contains(s, ":") || strings.contains(s, "[") || strings.contains(s, "+") || strings.contains(s, "~") || strings.contains(s, ">") {
+        res.invalid = true
+        ret res
+    }
+    let i = 0
+    for i < s.len {
+        let ch = s[i]
+        if ch == '.' || ch == '#' {
+            i += 1
+            let start = i
+            for i < s.len && s[i] != '.' && s[i] != '#' { i += 1 }
+            let name = s[start..i]
+            if name.len == 0 {
+                res.invalid = true
+                ret res
+            }
+            if ch == '#' {
+                res.id = name
+            } else {
+                push(res.classes, name)
+            }
+        } else {
+            let start = i
+            for i < s.len && s[i] != '.' && s[i] != '#' { i += 1 }
+            res.tag = strings.lower_ascii(s[start..i])
+        }
+    }
+    ret res
+}
+
+fun parse_selector(raw: str): option[Selector] {
+    let s = strings.trim(raw)
+    if s.len == 0 { ret none }
+    let norm = strings.replace_all(strings.replace_all(strings.replace_all(s, "\r", " "), "\n", " "), "\t", " ")
+    let raw_parts = strings.split(norm, " ")
+    let parts: list[SimpleSel] = list[SimpleSel] {}
+    let ids = 0
+    let classes = 0
+    let tags = 0
+    for rp in raw_parts {
+        let tok = strings.trim(rp)
+        if tok.len == 0 { continue }
+        let sp = parse_simple_selector(tok)
+        if sp.invalid { ret none }
+        if sp.id.len > 0 { ids += 1 }
+        classes += sp.classes.len
+        if sp.tag.len > 0 { tags += 1 }
+        push(parts, sp)
+    }
+    if parts.len == 0 { ret none }
+    let spec = ids * 10000 + classes * 100 + tags
+    ret some(Selector { parts: parts, spec: spec })
+}
+
+fun skip_at_rule(src: str, start: i64): i64 {
+    let i = start
+    for i < src.len {
+        if src[i] == ';' { ret i + 1 }
+        if src[i] == '{' {
+            let depth = 1
+            i += 1
+            for i < src.len && depth > 0 {
+                if src[i] == '{' { depth += 1 } else if src[i] == '}' { depth -= 1 }
+                i += 1
+            }
+            ret i
+        }
+        i += 1
+    }
+    ret src.len
+}
+
+fun bucket_push(buckets: map[str, list[Rule]], key: str, r: Rule): void {
+    match buckets[key] {
+        some(xs) => push(xs, r)
+        none => {
+            let xs: list[Rule] = list[Rule] { r }
+            buckets[key] = xs
+        }
+    }
+}
+
+fun index_rule(sheet: Stylesheet, r: Rule): void {
+    let last = r.selector.parts[r.selector.parts.len - 1]
+    if last.id.len > 0 {
+        bucket_push(sheet.by_id, last.id, r)
+        ret
+    }
+    if last.classes.len > 0 {
+        bucket_push(sheet.by_class, last.classes[0], r)
+        ret
+    }
+    if last.tag.len > 0 {
+        bucket_push(sheet.by_tag, last.tag, r)
+        ret
+    }
+    push(sheet.universal, r)
+}
+
+pub fun empty_stylesheet(): Stylesheet {
+    ret Stylesheet {
+        rules: list[Rule] {},
+        by_id: map[str, list[Rule]] {},
+        by_class: map[str, list[Rule]] {},
+        by_tag: map[str, list[Rule]] {},
+        universal: list[Rule] {},
+        vars: map[str, str] {}
+    }
+}
+
+pub fun parse_stylesheet(src: str): Stylesheet {
+    let clean = strip_comments(src)
+    let sheet = empty_stylesheet()
+    let order = 0
+    let i = 0
+    for i < clean.len {
+        for i < clean.len && (clean[i] == ' ' || clean[i] == '\t' || clean[i] == '\r' || clean[i] == '\n') {
+            i += 1
+        }
+        if i >= clean.len { break }
+        if clean[i] == '@' {
+            i = skip_at_rule(clean, i + 1)
+            continue
+        }
+        let open = strings.find_from(clean, "{", i) ?? -1
+        if open < 0 { break }
+        let close = strings.find_from(clean, "}", open + 1) ?? -1
+        if close < 0 { break }
+        let sel_text = strings.trim(clean[i..open])
+        let body_text = clean[open + 1..close]
+        i = close + 1
+
+        let decls = parse_decls(body_text)
+        if decls.len == 0 { continue }
+
+        let sel_list = strings.split(sel_text, ",")
+        for raw_sel in sel_list {
+            let st = strings.trim(raw_sel)
+            if st == ":root" || st == "html" || st == "body" {
+                for d in decls {
+                    if strings.starts_with(d.prop, "--") {
+                        sheet.vars[d.prop] = d.val
+                    }
+                }
+            }
+            match parse_selector(st) {
+                some(sel) => {
+                    let rule = Rule { selector: sel, decls: decls, order: order }
+                    push(sheet.rules, rule)
+                    index_rule(sheet, rule)
+                    order += 1
+                }
+                none => {}
+            }
+        }
+    }
+    ret sheet
+}
+
+fun collect_style_text(node: html.Node, out: list[u8]): void {
+    match node.kind {
+        html.NodeKind.Element => {
+            if node.tag == "style" {
+                extend(out, html.text_content(node))
+                push(out, '\n')
+                ret
+            }
+        }
+        html.NodeKind.Document | html.NodeKind.Text => {}
+    }
+    for child in node.children {
+        collect_style_text(child, out)
+    }
+}
+
+pub fun extract_stylesheet(root: html.Node): Stylesheet {
+    let buf: list[u8] = list[u8] {}
+    collect_style_text(root, buf)
+    if buf.len == 0 { ret empty_stylesheet() }
+    ret parse_stylesheet(str(view(buf)))
+}
+
+fun class_list(node: html.Node): list[str] {
+    let cls = html.attr(node, "class")
+    let out: list[str] = list[str] {}
+    if cls.len == 0 { ret out }
+    let norm = strings.replace_all(strings.replace_all(cls, "\t", " "), "\n", " ")
+    for p in strings.split(norm, " ") {
+        if p.len > 0 { push(out, p) }
+    }
+    ret out
+}
+
+fun has_class(node: html.Node, want: str): bool {
+    let cls = html.attr(node, "class")
+    if cls.len == 0 { ret false }
+    let norm = strings.replace_all(strings.replace_all(cls, "\t", " "), "\n", " ")
+    for p in strings.split(norm, " ") {
+        if p == want { ret true }
+    }
+    ret false
+}
+
+fun matches_simple(node: html.Node, sel: SimpleSel): bool {
+    if sel.invalid { ret false }
+    if sel.universal { ret true }
+    if sel.tag.len > 0 && node.tag != sel.tag { ret false }
+    if sel.id.len > 0 && html.attr(node, "id") != sel.id { ret false }
+    for c in sel.classes {
+        if !has_class(node, c) { ret false }
+    }
+    ret true
+}
+
+pub fun matches_selector(node: html.Node, ancestors: list[html.Node], sel: Selector): bool {
+    if sel.parts.len == 0 { ret false }
+    let last = sel.parts.len - 1
+    if !matches_simple(node, sel.parts[last]) { ret false }
+    if last == 0 { ret true }
+    let pi = last - 1
+    let ai = ancestors.len - 1
+    for pi >= 0 && ai >= 0 {
+        if matches_simple(ancestors[ai], sel.parts[pi]) {
+            pi -= 1
+        }
+        ai -= 1
+    }
+    ret pi < 0
+}
+
+pub fun resolve_vars(val: str, vars: map[str, str]): str {
+    let cur = val
+    for step in 0..4 {
+        let start = strings.find(cur, "var(") ?? -1
+        if start < 0 { break }
+        let end = strings.find_from(cur, ")", start + 4) ?? -1
+        if end < 0 { break }
+        let inner = strings.trim(cur[start + 4..end])
+        let name = inner
+        let fallback = ""
+        match strings.find(inner, ",") {
+            some(comma) => {
+                name = strings.trim(inner[0..comma])
+                fallback = strings.trim(inner[comma + 1..])
+            }
+            none => {}
+        }
+        let rep = vars[name] ?? fallback
+        cur = cur[0..start] + rep + cur[end + 1..]
+    }
+    ret strings.trim(cur)
+}
+
+fun hex_nibble(b: u8): i64 {
+    let v = i64(b)
+    if v >= 48 && v <= 57 { ret v - 48 }
+    if v >= 65 && v <= 70 { ret v - 65 + 10 }
+    if v >= 97 && v <= 102 { ret v - 97 + 10 }
+    ret -1
+}
+
+fun parse_hex_byte(a: u8, b: u8): i64 {
+    let hi = hex_nibble(a)
+    let lo = hex_nibble(b)
+    if hi < 0 || lo < 0 { ret -1 }
+    ret hi * 16 + lo
+}
+
+fun named_color(name: str): option[i64] {
+    if name == "black" { ret some(rgb(0, 0, 0)) }
+    if name == "white" { ret some(rgb(255, 255, 255)) }
+    if name == "red" { ret some(rgb(220, 38, 38)) }
+    if name == "green" { ret some(rgb(22, 163, 74)) }
+    if name == "blue" { ret some(rgb(37, 99, 235)) }
+    if name == "gray" || name == "grey" { ret some(rgb(107, 114, 128)) }
+    if name == "lightgray" || name == "lightgrey" { ret some(rgb(211, 211, 211)) }
+    if name == "darkgray" || name == "darkgrey" { ret some(rgb(80, 80, 80)) }
+    if name == "orange" { ret some(rgb(249, 115, 22)) }
+    if name == "yellow" { ret some(rgb(234, 179, 8)) }
+    if name == "purple" { ret some(rgb(147, 51, 234)) }
+    if name == "navy" { ret some(rgb(0, 0, 128)) }
+    if name == "teal" { ret some(rgb(13, 148, 136)) }
+    if name == "silver" { ret some(rgb(192, 192, 192)) }
+    if name == "maroon" { ret some(rgb(128, 0, 0)) }
+    if name == "olive" { ret some(rgb(128, 128, 0)) }
+    if name == "lime" { ret some(rgb(132, 204, 22)) }
+    if name == "aqua" || name == "cyan" { ret some(rgb(6, 182, 212)) }
+    if name == "fuchsia" || name == "magenta" { ret some(rgb(217, 70, 239)) }
+    ret none
+}
+
+pub fun parse_color(raw: str, vars: map[str, str]): option[i64] {
+    let v = strings.lower_ascii(resolve_vars(raw, vars))
+    if v.len == 0 || v == "transparent" || v == "none" || v == "inherit" || v == "initial" {
+        ret none
+    }
+    if strings.starts_with(v, "light-dark(") && strings.ends_with(v, ")") {
+        let inner = v[11..v.len - 1]
+        match strings.find(inner, ",") {
+            some(c) => ret parse_color(inner[0..c], vars)
+            none => ret none
+        }
+    }
+    if v[0] == '#' {
+        if v.len == 4 {
+            let r = hex_nibble(v[1])
+            let g = hex_nibble(v[2])
+            let b = hex_nibble(v[3])
+            if r < 0 || g < 0 || b < 0 { ret none }
+            ret some(rgb(r * 17, g * 17, b * 17))
+        }
+        if v.len == 7 || v.len == 9 {
+            let r = parse_hex_byte(v[1], v[2])
+            let g = parse_hex_byte(v[3], v[4])
+            let b = parse_hex_byte(v[5], v[6])
+            if r < 0 || g < 0 || b < 0 { ret none }
+            if v.len == 9 {
+                let a = parse_hex_byte(v[7], v[8])
+                if a == 0 { ret none }
+            }
+            ret some(rgb(r, g, b))
+        }
+        ret none
+    }
+    if strings.starts_with(v, "rgb(") || strings.starts_with(v, "rgba(") {
+        let open = strings.find(v, "(") ?? -1
+        let close = strings.find_from(v, ")", open + 1) ?? -1
+        if open < 0 || close < 0 { ret none }
+        let parts = strings.split(v[open + 1..close], ",")
+        if parts.len < 3 { ret none }
+        let r = parse_i64(strings.trim(parts[0])) ?? -1
+        let g = parse_i64(strings.trim(parts[1])) ?? -1
+        let b = parse_i64(strings.trim(parts[2])) ?? -1
+        if r < 0 || g < 0 || b < 0 { ret none }
+        if parts.len >= 4 {
+            let astr = strings.trim(parts[3])
+            if astr == "0" || astr == "0.0" || astr == ".0" { ret none }
+        }
+        ret some(rgb(r, g, b))
+    }
+    if strings.contains(v, " ") {
+        for tok in strings.split(v, " ") {
+            let t = strings.trim(tok)
+            if t.len == 0 { continue }
+            match parse_color(t, vars) {
+                some(c) => ret some(c)
+                none => {}
+            }
+        }
+        ret none
+    }
+    ret named_color(v)
+}
+
+pub fun parse_px(raw: str, vars: map[str, str]): option[i64] {
+    let v = strings.lower_ascii(resolve_vars(raw, vars))
+    if v.len == 0 { ret none }
+    if v == "0" { ret some(0) }
+    if strings.ends_with(v, "px") {
+        let num = strings.trim(v[0..v.len - 2])
+        match parse_i64(num) {
+            some(n) => ret some(n)
+            none => {
+                match parse_f64(num) {
+                    some(f) => ret some(i64(f))
+                    none => ret none
+                }
+            }
+        }
+    }
+    if strings.ends_with(v, "rem") || strings.ends_with(v, "em") {
+        let trim_n = 2
+        if strings.ends_with(v, "rem") { trim_n = 3 }
+        let num = strings.trim(v[0..v.len - trim_n])
+        match parse_f64(num) {
+            some(f) => ret some(i64(f * 16.0))
+            none => ret none
+        }
+    }
+    ret none
+}
+
+pub fun parse_pct(raw: str, vars: map[str, str]): option[i64] {
+    let v = strings.trim(resolve_vars(raw, vars))
+    if !strings.ends_with(v, "%") { ret none }
+    let num = strings.trim(v[0..v.len - 1])
+    match parse_i64(num) {
+        some(n) => ret some(n)
+        none => {
+            match parse_f64(num) {
+                some(f) => ret some(i64(f + 0.5))
+                none => ret none
+            }
+        }
+    }
+}
+
+# Degrade grid-template-columns into an integer column count for Flex row-wrap mapping.
+pub fun parse_grid_cols(raw: str, vars: map[str, str]): i64 {
+    let v = strings.lower_ascii(resolve_vars(raw, vars))
+    if v.len == 0 { ret 0 }
+    if strings.starts_with(v, "repeat(") {
+        let close = strings.find_from(v, ",", 7) ?? -1
+        if close > 7 {
+            let n = parse_i64(strings.trim(v[7..close])) ?? 0
+            if n >= 1 && n <= 8 { ret n }
+        }
+        ret 0
+    }
+    let count = 0
+    for tok in strings.split(v, " ") {
+        let t = strings.trim(tok)
+        if t.len > 0 { count += 1 }
+    }
+    if count >= 1 && count <= 8 { ret count }
+    ret 0
+}
+
+fun collect_bucket(out: list[Rule], seen: map[i64, bool], bucket: list[Rule], node: html.Node, ancestors: list[html.Node]): void {
+    for r in bucket {
+        if seen.has(r.order) { continue }
+        if matches_selector(node, ancestors, r.selector) {
+            seen[r.order] = true
+            push(out, r)
+        }
+    }
+}
+
+# O(1) bucket lookup + specificity sort + inline style="...".
+pub fun matched_decls(sheet: Stylesheet, node: html.Node, ancestors: list[html.Node]): list[Decl] {
+    let matched: list[Rule] = list[Rule] {}
+    let seen: map[i64, bool] = map[i64, bool] {}
+
+    let nid = html.attr(node, "id")
+    if nid.len > 0 {
+        match sheet.by_id[nid] {
+            some(b) => collect_bucket(matched, seen, b, node, ancestors)
+            none => {}
+        }
+    }
+    for cls in class_list(node) {
+        match sheet.by_class[cls] {
+            some(b) => collect_bucket(matched, seen, b, node, ancestors)
+            none => {}
+        }
+    }
+    if node.tag.len > 0 {
+        match sheet.by_tag[node.tag] {
+            some(b) => collect_bucket(matched, seen, b, node, ancestors)
+            none => {}
+        }
+    }
+    if sheet.universal.len > 0 {
+        collect_bucket(matched, seen, sheet.universal, node, ancestors)
+    }
+
+    let i = 1
+    for i < matched.len {
+        let cur = matched[i]
+        let j = i - 1
+        for j >= 0 {
+            let prev = matched[j]
+            let swap = prev.selector.spec > cur.selector.spec || (prev.selector.spec == cur.selector.spec && prev.order > cur.order)
+            if !swap { break }
+            matched[j + 1] = prev
+            j -= 1
+        }
+        matched[j + 1] = cur
+        i += 1
+    }
+
+    let out: list[Decl] = list[Decl] {}
+    for r in matched {
+        for d in r.decls {
+            push(out, d)
+        }
+    }
+    let inline = html.attr(node, "style")
+    if inline.len > 0 {
+        for d in parse_decls(inline) {
+            push(out, d)
+        }
+    }
+    ret out
+}

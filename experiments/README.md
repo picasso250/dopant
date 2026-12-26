@@ -21,6 +21,7 @@ These reports are indexed, not copied or revalidated. Paths are relative to the 
 
 ## Compiler and runtime experiments
 
+- [dbrowse — 241 KB native Windows HTML + basic CSS browser (Flex + Inline layout)](dbrowse/README.md)
 - [dgrep — original AVX2 fixed-string log search vs ripgrep 16.0.0 -F](dgrep/README.md)
 - [Typed IR](typed-ir.md)
 - [AES-GCM](aes_gcm/README.md)

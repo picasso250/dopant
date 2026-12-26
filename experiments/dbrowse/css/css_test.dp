@@ -1,0 +1,41 @@
+import "../html"
+
+test "parse stylesheet with root vars comments and at-rules" {
+    let src = "/* comment */ :root { --paper: #f1f0eb; --ink: #171b1b; } @media (max-width: 600px) { body { color: red; } } body { background: var(--paper); color: var(--ink); } .card h2 { color: #b7ef48; }"
+    let sheet = parse_stylesheet(src)
+    assert(sheet.vars["--paper"] == some("#f1f0eb"))
+    assert(sheet.rules.len == 3)
+    assert(parse_color("var(--paper)", sheet.vars) == some(rgb(0xf1, 0xf0, 0xeb)))
+    assert(parse_color("#eee", sheet.vars) == some(rgb(0xee, 0xee, 0xee)))
+    assert(parse_color("light-dark(#eee, #222)", sheet.vars) == some(rgb(0xee, 0xee, 0xee)))
+    assert(parse_color("rgb(24, 88, 206)", sheet.vars) == some(rgb(24, 88, 206)))
+    assert(parse_color("1px solid #d5d6ce", sheet.vars) == some(rgb(0xd5, 0xd6, 0xce)))
+}
+
+test "selector matching specificity and inline override" {
+    let doc = html.parse("<html><head><style>.box p { color: #111111; } p { color: #222222; } #hero { color: #333333; }</style></head><body><div class=\"box\"><p id=\"hero\" style=\"color: #444444\">Hi</p></div></body></html>")
+    let sheet = extract_stylesheet(doc)
+    let html_el = doc.children[0]
+    let body_el = html_el.children[1]
+    let div_el = body_el.children[0]
+    let p_el = div_el.children[0]
+    let anc: list[html.Node] = list[html.Node] { html_el, body_el, div_el }
+    let decls = matched_decls(sheet, p_el, anc)
+    assert(decls.len == 4)
+    # Last declaration wins: p (1) < .box p (101) < #hero (10000) < inline
+    assert(decls[0].val == "#222222")
+    assert(decls[1].val == "#111111")
+    assert(decls[2].val == "#333333")
+    assert(decls[3].val == "#444444")
+}
+
+test "parse px and em lengths" {
+    let vars: map[str, str] = map[str, str] {}
+    assert(parse_px("24px", vars) == some(24))
+    assert(parse_px("1.5rem", vars) == some(24))
+    assert(parse_px("0", vars) == some(0))
+    assert(parse_pct("56%", vars) == some(56))
+    assert(parse_pct("18.4%", vars) == some(18))
+    assert(parse_grid_cols("repeat(5, 1fr)", vars) == 5)
+    assert(parse_grid_cols("1.18fr .82fr", vars) == 2)
+}

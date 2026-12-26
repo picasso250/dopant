@@ -209,7 +209,7 @@ fun main(): void {
     defer { win32.destroy_resources(win) }
 
     let empty_dom = html.parse("")
-    let empty_doc = layout.LayoutDoc { title: "", items: list[layout.DisplayItem] {}, links: list[layout.LinkRect] {}, total_height: 0 }
+    let empty_doc = layout.LayoutDoc { title: "", page_bg: layout.rgb(252, 252, 253), items: list[layout.DisplayItem] {}, links: list[layout.LinkRect] {}, total_height: 0 }
     let app = BrowserApp {
         win: win,
         current_url: "",
