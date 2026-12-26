@@ -96,7 +96,17 @@ def bootstrap(clean: bool = False, cold: bool = False) -> Path:
             print("=== Live Gen 1 -> native Gen 2 ===", flush=True)
             t2 = compile_self(gen1, gen2, STAGE2_SOURCES)
             if gen1.read_bytes() != gen2.read_bytes():
-                raise RuntimeError("native generations differ")
+                # Codegen/assembler/runtime edits naturally make Gen 1 (built by
+                # the previous compiler) differ from Gen 2 (built by Gen 1).
+                # Advance one more step to verify the true fixed point Gen 2 == Gen 3.
+                print("=== Live Gen 2 -> native Gen 3 (fixed-point convergence) ===", flush=True)
+                t3 = compile_self(gen2, gen3, STAGE2_SOURCES)
+                if gen2.read_bytes() != gen3.read_bytes():
+                    raise RuntimeError("native generations did not converge")
+                shutil.copy2(gen2, gen1)
+                shutil.copy2(gen3, gen2)
+                gen3.unlink(missing_ok=True)
+                t1, t2 = t2, t3
             mode = "native"
         except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
             native_seconds = time.perf_counter() - before
