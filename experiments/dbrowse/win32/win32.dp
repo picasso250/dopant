@@ -5,6 +5,7 @@
 import "std/ffi"
 import "std/encoding/utf16"
 import "../layout"
+import "../img"
 
 extern "user32.dll" fun SetProcessDPIAware(): i64
 extern "user32.dll" fun RegisterClassW(wc: i64): i64
@@ -42,6 +43,9 @@ extern "gdi32.dll" fun CreateCompatibleDC(dc: i64): i64
 extern "gdi32.dll" fun CreateCompatibleBitmap(dc: i64, w: i64, h: i64): i64
 extern "gdi32.dll" fun DeleteDC(dc: i64): i64
 extern "gdi32.dll" fun BitBlt(dst: i64, dx: i64, dy: i64, w: i64, h: i64, src: i64, sx: i64, sy: i64, rop: i64): i64
+extern "gdi32.dll" fun SetStretchBltMode(dc: i64, mode: i64): i64
+extern "gdi32.dll" fun SetBrushOrgEx(dc: i64, x: i64, y: i64, prev: i64): i64
+extern "gdi32.dll" fun StretchDIBits(dc: i64, dx: i64, dy: i64, dw: i64, dh: i64, sx: i64, sy: i64, sw: i64, sh: i64, bits: i64, bmi: i64, usage: i64, rop: i64): i64
 extern "gdi32.dll" fun CreateSolidBrush(color: i64): i64
 extern "gdi32.dll" fun CreateFontW(height: i64, width: i64, esc: i64, orient: i64, weight: i64, italic: i64, underline: i64, strike: i64, charset: i64, out_prec: i64, clip_prec: i64, quality: i64, pitch: i64, face: i64): i64
 extern "gdi32.dll" fun SelectObject(dc: i64, obj: i64): i64
@@ -92,6 +96,20 @@ pub type Rect {
 pub type Size {
     cx: i32
     cy: i32
+}
+
+type BitmapInfoHeader {
+    size: u32
+    width: i32
+    height: i32
+    planes: u16
+    bit_count: u16
+    compression: u32
+    size_image: u32
+    x_ppm: i32
+    y_ppm: i32
+    clr_used: u32
+    clr_important: u32
 }
 
 pub type WinMsg {
@@ -411,7 +429,7 @@ fun draw_text_w(dc: i64, x: i64, y: i64, text: str): void {
     TextOutW(dc, x, y, ptr(wbuf.data), units)
 }
 
-pub fun render_doc(win: Window, doc: layout.LayoutDoc, scroll_y: i64, status_text: str): void {
+pub fun render_doc(win: Window, doc: layout.LayoutDoc, images: map[str, img.DecodedImage], scroll_y: i64, status_text: str): void {
     let dc = win.shared.mem_dc
     let w = win.shared.bmp_w
     let h = win.shared.bmp_h
@@ -461,6 +479,29 @@ pub fun render_doc(win: Window, doc: layout.LayoutDoc, scroll_y: i64, status_tex
                 }
                 SetTextColor(dc, item.color)
                 draw_text_w(dc, item.x, sy, item.text)
+            }
+            layout.DrawKind.Image => {
+                match images[item.text] {
+                    some(im) => {
+                        let bmi = BitmapInfoHeader {
+                            size: u32(40),
+                            width: i32(im.w),
+                            height: i32(-im.h),
+                            planes: u16(1),
+                            bit_count: u16(32),
+                            compression: u32(0),
+                            size_image: u32(0),
+                            x_ppm: i32(0),
+                            y_ppm: i32(0),
+                            clr_used: u32(0),
+                            clr_important: u32(0)
+                        }
+                        SetStretchBltMode(dc, 4)  # HALFTONE
+                        SetBrushOrgEx(dc, 0, 0, 0)
+                        StretchDIBits(dc, item.x, sy, item.w, item.h, 0, 0, im.w, im.h, ptr(im.bgra.data), ptr(bmi), 0, SRCCOPY)
+                    }
+                    none => {}
+                }
             }
         }
     }

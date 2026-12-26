@@ -25,7 +25,7 @@
 <body>
   <div class="topline"></div>
   <h1>dbrowse</h1>
-  <p>A <span class="badge"> ~241 KB </span> native Windows HTML + basic CSS browser written from scratch in <b>Dopant</b> — no LLVM, no GCC, no MSVC, no libc, no browser engine.</p>
+  <p>A <span class="badge"> ~300 KB </span> native Windows HTML + CSS + image browser written from scratch in <b>Dopant</b> — no LLVM, no GCC, no MSVC, no libc, no browser engine.</p>
 
   <div class="card">
     <h2>Try Real Pages</h2>
@@ -39,7 +39,7 @@
   </div>
 
   <h2>What Works</h2>
-  <p>Tolerant HTML5-subset parsing, <code>&lt;style&gt;</code> &amp; inline <code>style=""</code> CSS cascade (<code>:root</code> vars, colors, backgrounds, borders, <code>display: none</code>, alignment), real Win32 ClearType GDI fonts (including 中文自动换行测试), double-buffered scrolling, and relative link navigation.</p>
+  <p>Tolerant HTML5-subset parsing, external <code>&lt;link rel="stylesheet"&gt;</code> + <code>&lt;style&gt;</code> + inline <code>style=""</code> CSS cascade (O(1) buckets, <code>:root</code> vars, Flex + Inline 2-primitive layout), pure-Dopant PNG decoder (<code>std/compress/flate</code>) + GDI+ JPEG/GIF/BMP fallback, real Win32 ClearType GDI fonts (including 中文自动换行测试), and relative link navigation.</p>
 
   <blockquote>
     "The best way to feel a programming language is to build a real multi-module application with trees, CSS cascade, layout, network I/O, and an interactive window."

@@ -52,6 +52,13 @@ pub type Response {
     body: str
 }
 
+pub type BytesResponse {
+    status: i64
+    final_url: str
+    content_type: str
+    body: list[u8]
+}
+
 # Replace invalid UTF-8 sequences with ASCII '?' so downstream UTF-16 GDI rendering never fails.
 pub fun sanitize_utf8(raw: view[u8]): str {
     let out: list[u8] = list[u8] {}
@@ -119,7 +126,7 @@ fun query_content_type(hreq: i64): str {
     ret decode_wide_buf(buf, got)
 }
 
-fun fetch_file(raw_url: str): !Response {
+fun fetch_file_bytes(raw_url: str): !BytesResponse {
     let path = raw_url
     if strings.starts_with(path, "file:///") {
         path = path[8..]
@@ -139,12 +146,12 @@ fun fetch_file(raw_url: str): !Response {
         ok(d) => d
         err(e) => err FetchError.FileIo(str(e))
     }
-    ret Response { status: 200, final_url: raw_url, content_type: "text/html; charset=utf-8", body: sanitize_utf8(view(data)) }
+    ret BytesResponse { status: 200, final_url: raw_url, content_type: "", body: data }
 }
 
-pub fun fetch(raw_url: str): !Response {
+pub fun fetch_bytes(raw_url: str): !BytesResponse {
     if strings.starts_with(raw_url, "file://") {
-        ret fetch_file(raw_url)
+        ret fetch_file_bytes(raw_url)
     }
 
     let u = match url.parse(raw_url) {
@@ -235,5 +242,14 @@ pub fun fetch(raw_url: str): !Response {
         extend(body, chunk[0..got])
     }
 
-    ret Response { status: status, final_url: final_url, content_type: content_type, body: sanitize_utf8(view(body)) }
+    ret BytesResponse { status: status, final_url: final_url, content_type: content_type, body: body }
+}
+
+pub fun fetch(raw_url: str): !Response {
+    let br = fetch_bytes(raw_url)?
+    let ct = br.content_type
+    if ct.len == 0 && strings.starts_with(raw_url, "file://") {
+        ct = "text/html; charset=utf-8"
+    }
+    ret Response { status: br.status, final_url: br.final_url, content_type: ct, body: sanitize_utf8(view(br.body)) }
 }

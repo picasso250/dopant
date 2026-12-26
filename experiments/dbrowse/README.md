@@ -4,11 +4,11 @@ A standalone native Windows browser written from scratch in **~3.5k lines of Dop
 
 ## Measured Numbers
 
-- **Source size:** ~3,450 LOC production `.dp` across 6 packages (`main.dp`, `html/`, `css/`, `netfetch/`, `layout/`, `win32/`) + 219 LOC unit tests (19/19 passing)
-- **Standalone binary:** **`246,784` bytes (~241 KB)** native x86-64 Windows PE32+ (`--subsystem gui`, zero console window)
-- **Full build time:** **~250 ms** (`dopant build --subsystem gui -o build/dbrowse.exe experiments/dbrowse/main.dp`)
-- **Verified live pages:** `about:home` (embedded via `embed()`), `https://dopant.pages.dev/`, `https://news.ycombinator.com/`, `http://info.cern.ch/hypertext/WWW/TheProject.html`, `https://example.com/`
-- **GUI smoke test:** local multi-page fixture passed `WM_MOUSEWHEEL` scroll, rendered link `WM_LBUTTONDOWN` navigation (`Page One` -> `Page Two`), `WM_COMMAND` Back button (`Page Two` -> `Page One`), `WM_CLOSE` clean exit (`DBROWSE_CLOSED`), and GDI handle count stability (`60 -> 60`)
+- **Source size:** ~3,900 LOC production `.dp` across 7 packages (`main.dp`, `html/`, `css/`, `img/`, `netfetch/`, `layout/`, `win32/`) + 6-line `com_release.asm` + 275 LOC unit tests (23/23 passing)
+- **Standalone binary:** **`307,200` bytes (~300 KB)** native x86-64 Windows PE32+ (`--subsystem gui`, zero console window)
+- **Full build time:** **~280 ms** (`dopant build --subsystem gui -o build/dbrowse.exe experiments/dbrowse/main.dp`)
+- **Verified live pages:** `about:home` (embedded via `embed()`), `https://dopant.pages.dev/` (renders its own PNG screenshots via pure-Dopant PNG decoder), `https://news.ycombinator.com/` (loads external `news.css`), `http://info.cern.ch/hypertext/WWW/TheProject.html`, `https://example.com/`
+- **GUI smoke test:** local multi-page fixture passed `WM_MOUSEWHEEL` scroll, rendered link `WM_LBUTTONDOWN` navigation (`Page One` -> `Page Two`), `WM_COMMAND` Back button (`Page Two` -> `Page One`), `WM_CLOSE` clean exit (`DBROWSE_CLOSED`), and GDI handle count stability (`32 -> 32`)
 
 ## Architecture: 2-Primitive Layout Kernel
 
@@ -22,24 +22,26 @@ Pipeline: `DOM -> O(1) Bucket-Indexed CSS -> Unified Box Tree -> Flex/Inline Lay
 | Package | Responsibility |
 | --- | --- |
 | `html/` | Tolerant HTML5-subset tokenizer, named + decimal/hex UTF-8 entity decoder, `<style>` preservation, `<script>` skipping, auto-closing DOM tree builder |
-| `css/` | `id`/`class`/`tag`/`*` O(1) bucket-indexed CSS parser, `:root` custom properties (`var(--x)`), descendant selectors, specificity sort, inline `style=""`, `#rgb`/`#rrggbb`/`rgb()`/`light-dark()` colors, `px`/`em`/`rem`/`%`/grid-column parsing |
-| `netfetch/` | URL normalization, RFC-3986 relative URL resolution, local `file://` reader, native `winhttp.dll` HTTP/HTTPS fetcher (automatic proxy + gzip/deflate + redirect final URL + UTF-8 sanitization) |
-| `layout/` | Unified Box tree builder + Flex container layout + Inline leaf wrapper + clickable link hit-testing |
-| `win32/` | UTF-16LE Win32 + ClearType GDI renderer, double-buffered offscreen `mem_dc`, scalar-only `UiShared` mailbox via `GWLP_USERDATA` + `ref[UiShared]` |
-| `main.dp` | Embedded `about:home`, navigation/history stack, plain-text/Markdown `<pre>` fallback, keyboard shortcuts, `--dump-layout` headless mode |
+| `css/` | `id`/`class`/`tag`/`*` O(1) bucket-indexed CSS parser, external `<link rel="stylesheet">` collector, `:root` custom properties (`var(--x)`), descendant selectors, specificity sort, inline `style=""`, colors, lengths, grid-column parsing |
+| `img/` | Pure-Dopant PNG decoder (`std/compress/flate`, 8-bit Gray/RGB/Palette/GrayAlpha/RGBA + all 5 scanline filters) + Windows `gdiplus.dll` fallback for JPEG/GIF/BMP with a 6-line `.asm` COM `IUnknown::Release` |
+| `netfetch/` | URL normalization, RFC-3986 relative URL resolution, local `file://` reader, native `winhttp.dll` HTTP/HTTPS text & binary (`fetch_bytes`) fetcher (automatic proxy + gzip/deflate + redirect final URL) |
+| `layout/` | Unified Box tree builder + Flex container layout + Inline leaf wrapper + aspect-ratio `BoxKind.Image` + clickable link hit-testing |
+| `win32/` | UTF-16LE Win32 + ClearType GDI + `HALFTONE` `StretchDIBits` image renderer, double-buffered offscreen `mem_dc`, scalar-only `UiShared` mailbox via `GWLP_USERDATA` + `ref[UiShared]` |
+| `main.dp` | Embedded `about:home`, session CSS & image caches, navigation/history stack, plain-text/Markdown `<pre>` fallback, keyboard shortcuts, `--dump-layout` headless mode |
 
 ## Build & Run
 
 From the repository root:
 
 ```powershell
-# Run all 19 unit tests across html, css, netfetch, layout
+# Run all 23 unit tests across html, css, img, netfetch, layout
 .\build\dopant.exe test experiments\dbrowse\html
 .\build\dopant.exe test experiments\dbrowse\css
+.\build\dopant.exe test experiments\dbrowse\img
 .\build\dopant.exe test experiments\dbrowse\netfetch
 .\build\dopant.exe test experiments\dbrowse\layout
 
-# Build standalone Windows GUI executable (~241 KB, ~0.25 s, no console window)
+# Build standalone Windows GUI executable (~300 KB, ~0.28 s, no console window)
 .\build\dopant.exe build --subsystem gui -o build\dbrowse.exe experiments\dbrowse\main.dp
 
 # Launch interactive browser (defaults to embedded about:home)
@@ -53,8 +55,8 @@ py -3 experiments\dbrowse\smoke.py --shots
 
 ## Current Scope & Future Milestones
 
-- **Implemented:** HTML5-subset + `<style>` / `style=""` CSS + Flex/Inline 2-primitive layout + WinHTTP HTTPS + Win32 GUI (`--subsystem gui`).
-- **Planned / Not yet implemented:** external `<link rel="stylesheet">` fetching, PNG/JPEG image decoding, and scripting/JS — all designed to slot cleanly into the 4-stage `DOM -> Style -> Box Tree -> Paint` pipeline without adding legacy W3C layout modes.
+- **Implemented:** HTML5-subset + external `<link rel="stylesheet">` / `<style>` / `style=""` CSS + Flex/Inline 2-primitive layout + pure-Dopant PNG (`std/compress/flate`) & GDI+ JPEG/GIF/BMP decoding + WinHTTP HTTPS + Win32 GUI (`--subsystem gui`).
+- **Planned / Not yet implemented:** scripting/JS, forms/cookies, SVG rendering, and asynchronous background image loading.
 
 ## Language Ergonomics Log
 

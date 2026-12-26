@@ -38,6 +38,12 @@ pub enum DrawKind {
     Text
     Rect
     Rule
+    Image
+}
+
+pub type ImageMeta {
+    w: i64
+    h: i64
 }
 
 pub type DisplayItem {
@@ -84,6 +90,7 @@ enum BoxKind {
     Inline
     Pre
     Rule
+    Image
 }
 
 type TextStyle {
@@ -151,6 +158,10 @@ type Box {
     runs: list[InlineRun]
     pre_text: str
     pre_color: i64
+    img_src: str
+    img_href: str
+    nat_w: i64
+    nat_h: i64
     # Computed geometry (relative to parent)
     x: i64
     y: i64
@@ -191,6 +202,10 @@ fun make_box(kind: BoxKind): Box {
         runs: list[InlineRun] {},
         pre_text: "",
         pre_color: rgb(31, 41, 55),
+        img_src: "",
+        img_href: "",
+        nat_w: 0,
+        nat_h: 0,
         x: 0,
         y: 0,
         w: 0,
@@ -247,6 +262,34 @@ type BuildCtx {
     ancestors: list[html.Node]
     page_bg: i64
     ol_counters: list[i64]
+    img_sizes: map[str, ImageMeta]
+}
+
+fun collect_img_srcs(node: html.Node, out: list[str], seen: map[str, bool]): void {
+    match node.kind {
+        html.NodeKind.Element => {
+            if node.tag == "img" {
+                let src = strings.trim(html.attr(node, "src"))
+                let low = strings.lower_ascii(src)
+                if src.len > 0 && !strings.starts_with(low, "data:") && !strings.ends_with(low, ".svg") && !seen.has(src) {
+                    seen[src] = true
+                    push(out, src)
+                }
+                ret
+            }
+        }
+        html.NodeKind.Document | html.NodeKind.Text => {}
+    }
+    for ch in node.children {
+        collect_img_srcs(ch, out, seen)
+    }
+}
+
+pub fun find_image_srcs(root: html.Node): list[str] {
+    let out: list[str] = list[str] {}
+    let seen: map[str, bool] = map[str, bool] {}
+    collect_img_srcs(root, out, seen)
+    ret out
 }
 
 fun parse_box_spacing(raw: str, vars: map[str, str]): list[i64] {
@@ -628,6 +671,45 @@ fun build_element_box(bc: BuildCtx, node: html.Node, parent_ts: TextStyle, force
         ret some(rb)
     }
 
+    if tag == "img" {
+        let src = strings.trim(html.attr(node, "src"))
+        let w_attr = strings.trim(html.attr(node, "width"))
+        let h_attr = strings.trim(html.attr(node, "height"))
+        if w_attr == "0" || h_attr == "0" { ret none }
+        match bc.img_sizes[src] {
+            some(meta) => {
+                if meta.w <= 0 || meta.h <= 0 { ret none }
+                # Skip invisible 1x1 tracking/spacer pixels unless explicitly sized larger
+                if meta.w <= 2 && meta.h <= 2 && b.fixed_w == 0 && b.width_pct == 0 { ret none }
+                b.kind = BoxKind.Image
+                b.img_src = src
+                b.img_href = ts.href
+                b.nat_w = meta.w
+                b.nat_h = meta.h
+                if b.fixed_w == 0 && w_attr.len > 0 {
+                    match parse_i64(w_attr) {
+                        some(px) => { if px > 0 { b.fixed_w = clamp(px, 1, 900) } }
+                        none => {}
+                    }
+                }
+                if b.fixed_h == 0 && h_attr.len > 0 {
+                    match parse_i64(h_attr) {
+                        some(px) => { if px > 0 { b.fixed_h = clamp(px, 1, 900) } }
+                        none => {}
+                    }
+                }
+                ret some(b)
+            }
+            none => {
+                let alt = strings.trim(html.attr(node, "alt"))
+                if alt.len == 0 { ret none }
+                b.kind = BoxKind.Inline
+                push(b.runs, InlineRun { text: "[" + alt + "]", style: STYLE_SMALL, color: rgb(107, 114, 128), bg: -1, href: ts.href, is_br: false })
+                ret some(b)
+            }
+        }
+    }
+
     if tag == "pre" {
         let pb = b
         pb.kind = BoxKind.Pre
@@ -660,7 +742,7 @@ fun build_element_box(bc: BuildCtx, node: html.Node, parent_ts: TextStyle, force
         for ch in node.children {
             match ch.kind {
                 html.NodeKind.Element => {
-                    if !is_skipped_tag(ch.tag) && is_block_tag(ch.tag) {
+                    if !is_skipped_tag(ch.tag) && (is_block_tag(ch.tag) || (ch.tag == "img" && bc.img_sizes.has(strings.trim(html.attr(ch, "src"))))) {
                         has_blk_child = true
                         break
                     }
@@ -718,7 +800,7 @@ fun build_element_box(bc: BuildCtx, node: html.Node, parent_ts: TextStyle, force
         match ch.kind {
             html.NodeKind.Element => {
                 if is_skipped_tag(ch.tag) { continue }
-                if row_items || is_block_tag(ch.tag) { treat_as_box = true }
+                if row_items || is_block_tag(ch.tag) || (ch.tag == "img" && bc.img_sizes.has(strings.trim(html.attr(ch, "src")))) { treat_as_box = true }
             }
             html.NodeKind.Document | html.NodeKind.Text => {}
         }
@@ -906,6 +988,32 @@ fun layout_box(box: Box, avail_w: i64, shrink_wrap: bool, measure: fun(str, i64)
         BoxKind.Rule => {
             box.w = avail_w
             box.h = 1
+            ret
+        }
+        BoxKind.Image => {
+            let max_inner = avail_w - box.pad_l - box.pad_r
+            if max_inner < 16 { max_inner = 16 }
+            let disp_w = box.nat_w
+            if box.width_pct > 0 {
+                disp_w = (max_inner * box.width_pct) / 100
+            } else if box.fixed_w > 0 {
+                disp_w = box.fixed_w
+            }
+            if box.max_width > 0 && disp_w > box.max_width { disp_w = box.max_width }
+            if disp_w > max_inner { disp_w = max_inner }
+            if disp_w < 1 { disp_w = 1 }
+            let disp_h = (disp_w * box.nat_h) / box.nat_w
+            if box.fixed_h > 0 && box.width_pct == 0 && box.fixed_w == 0 {
+                disp_h = box.fixed_h
+                disp_w = (disp_h * box.nat_w) / box.nat_h
+                if disp_w > max_inner {
+                    disp_w = max_inner
+                    disp_h = (disp_w * box.nat_h) / box.nat_w
+                }
+            }
+            if disp_h < 1 { disp_h = 1 }
+            box.w = disp_w + box.pad_l + box.pad_r
+            box.h = disp_h + box.pad_t + box.pad_b
             ret
         }
         BoxKind.Flex => {}
@@ -1110,6 +1218,25 @@ fun paint_box(box: Box, ax: i64, ay: i64, items: list[DisplayItem], links: list[
             push(items, DisplayItem { kind: DrawKind.Rule, x: x, y: y, w: box.w, h: 1, style: 0, color: c, text: "", href: "" })
             ret
         }
+        BoxKind.Image => {
+            let ix = x + box.pad_l
+            let iy = y + box.pad_t
+            let iw = box.w - box.pad_l - box.pad_r
+            let ih = box.h - box.pad_t - box.pad_b
+            if iw > 0 && ih > 0 {
+                push(items, DisplayItem { kind: DrawKind.Image, x: ix, y: iy, w: iw, h: ih, style: 0, color: 0, text: box.img_src, href: box.img_href })
+                if box.img_href.len > 0 {
+                    push(links, LinkRect { x: ix, y: iy, w: iw, h: ih, href: box.img_href })
+                }
+            }
+            if box.border_c >= 0 && box.w > 0 && box.h > 0 {
+                push(items, DisplayItem { kind: DrawKind.Rule, x: x, y: y, w: box.w, h: 1, style: 0, color: box.border_c, text: "", href: "" })
+                push(items, DisplayItem { kind: DrawKind.Rule, x: x, y: y + box.h - 1, w: box.w, h: 1, style: 0, color: box.border_c, text: "", href: "" })
+                push(items, DisplayItem { kind: DrawKind.Rect, x: x, y: y, w: 1, h: box.h, style: 0, color: box.border_c, text: "", href: "" })
+                push(items, DisplayItem { kind: DrawKind.Rect, x: x + box.w - 1, y: y, w: 1, h: box.h, style: 0, color: box.border_c, text: "", href: "" })
+            }
+            ret
+        }
         BoxKind.Flex | BoxKind.Inline | BoxKind.Pre => {}
     }
 
@@ -1152,7 +1279,7 @@ fun paint_box(box: Box, ax: i64, ay: i64, items: list[DisplayItem], links: list[
     }
 }
 
-pub fun build_layout(root: html.Node, viewport_w: i64, measure: fun(str, i64): i64): LayoutDoc {
+pub fun build_layout_full(root: html.Node, viewport_w: i64, extra_css: list[str], img_sizes: map[str, ImageMeta], measure: fun(str, i64): i64): LayoutDoc {
     let w = viewport_w
     if w < 240 { w = 240 }
     let max_content = 940
@@ -1163,12 +1290,13 @@ pub fun build_layout(root: html.Node, viewport_w: i64, measure: fun(str, i64): i
         left = (w - max_content) / 2
     }
 
-    let sheet = css.extract_stylesheet(root)
+    let sheet = css.extract_stylesheet_with_external(root, extra_css)
     let bc = BuildCtx {
         sheet: sheet,
         ancestors: list[html.Node] {},
         page_bg: rgb(252, 252, 253),
-        ol_counters: list[i64] {}
+        ol_counters: list[i64] {},
+        img_sizes: img_sizes
     }
 
     let items: list[DisplayItem] = list[DisplayItem] {}
@@ -1185,6 +1313,10 @@ pub fun build_layout(root: html.Node, viewport_w: i64, measure: fun(str, i64): i
     }
 
     ret LayoutDoc { title: html.find_title(root), page_bg: bc.page_bg, items: items, links: links, total_height: total_h }
+}
+
+pub fun build_layout(root: html.Node, viewport_w: i64, measure: fun(str, i64): i64): LayoutDoc {
+    ret build_layout_full(root, viewport_w, list[str] {}, map[str, ImageMeta] {}, measure)
 }
 
 pub fun hit_test_link(doc: LayoutDoc, x: i64, doc_y: i64): str {

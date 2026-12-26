@@ -3,6 +3,8 @@
 import "std/os"
 import "std/strings"
 import "./html"
+import "./css"
+import "./img"
 import "./netfetch"
 import "./layout"
 import "./win32"
@@ -17,6 +19,11 @@ type BrowserApp {
     scroll_y: i64
     base_status: str
     hover_href: str
+    css_cache: map[str, str]
+    img_cache: map[str, img.DecodedImage]
+    page_css: list[str]
+    page_imgs: map[str, img.DecodedImage]
+    page_img_sizes: map[str, layout.ImageMeta]
 }
 
 fun home_html(): str {
@@ -55,12 +62,80 @@ fun signed_high16(v: i64): i64 {
     ret x
 }
 
+fun load_page_resources(app: BrowserApp): void {
+    app.page_css = list[str] {}
+    app.page_imgs = map[str, img.DecodedImage] {}
+    app.page_img_sizes = map[str, layout.ImageMeta] {}
+    if app.current_url == "about:home" { ret }
+
+    # External <link rel="stylesheet"> (capped at 6 per page, cached by resolved URL)
+    let css_hrefs = css.find_stylesheet_hrefs(app.dom)
+    let css_loaded = 0
+    for href in css_hrefs {
+        if css_loaded >= 6 { break }
+        let resolved = netfetch.resolve_url(app.current_url, href)
+        if resolved.len == 0 { continue }
+        match app.css_cache[resolved] {
+            some(cached) => {
+                push(app.page_css, cached)
+                css_loaded += 1
+            }
+            none => {
+                match netfetch.fetch(resolved) {
+                    ok(res) => {
+                        if res.status >= 200 && res.status < 400 && res.body.len > 0 {
+                            app.css_cache[resolved] = res.body
+                            push(app.page_css, res.body)
+                            css_loaded += 1
+                        }
+                    }
+                    err(_) => {}
+                }
+            }
+        }
+    }
+
+    # Images <img src="..."> (capped at 20 per page, cached by resolved URL)
+    let img_srcs = layout.find_image_srcs(app.dom)
+    let imgs_loaded = 0
+    for src in img_srcs {
+        if imgs_loaded >= 20 { break }
+        let resolved = netfetch.resolve_url(app.current_url, src)
+        if resolved.len == 0 { continue }
+        match app.img_cache[resolved] {
+            some(im) => {
+                app.page_imgs[src] = im
+                app.page_img_sizes[src] = layout.ImageMeta { w: im.w, h: im.h }
+                imgs_loaded += 1
+            }
+            none => {
+                match netfetch.fetch_bytes(resolved) {
+                    ok(res) => {
+                        if res.status >= 200 && res.status < 400 && res.body.len > 0 {
+                            match img.decode(view(res.body)) {
+                                some(im) => {
+                                    app.img_cache[resolved] = im
+                                    app.page_imgs[src] = im
+                                    app.page_img_sizes[src] = layout.ImageMeta { w: im.w, h: im.h }
+                                    imgs_loaded += 1
+                                }
+                                none => {}
+                            }
+                        }
+                    }
+                    err(_) => {}
+                }
+            }
+        }
+    }
+}
+
 fun relayout(app: BrowserApp): void {
     let w = app.win
     let measure = fun(text: str, style: i64): i64 {
         ret win32.measure_text(w, text, style)
     }
-    app.doc = layout.build_layout(app.dom, w.shared.bmp_w, measure)
+    app.doc = layout.build_layout_full(app.dom, w.shared.bmp_w, app.page_css, app.page_img_sizes, measure)
     clamp_scroll(app)
 }
 
@@ -80,7 +155,7 @@ fun current_status(app: BrowserApp): str {
 }
 
 fun repaint(app: BrowserApp): void {
-    win32.render_doc(app.win, app.doc, app.scroll_y, current_status(app))
+    win32.render_doc(app.win, app.doc, app.page_imgs, app.scroll_y, current_status(app))
 }
 
 fun navigate(app: BrowserApp, raw_target: str, push_history: bool): void {
@@ -102,6 +177,7 @@ fun navigate(app: BrowserApp, raw_target: str, push_history: bool): void {
         app.current_url = "about:home"
         app.raw_html = home_html()
         app.dom = html.parse(app.raw_html)
+        load_page_resources(app)
         app.scroll_y = 0
         relayout(app)
         app.base_status = f"about:home · {app.doc.items.len} items · {app.doc.links.len} links"
@@ -116,14 +192,18 @@ fun navigate(app: BrowserApp, raw_target: str, push_history: bool): void {
                 }
                 app.raw_html = html_src
                 app.dom = html.parse(html_src)
+                load_page_resources(app)
                 app.scroll_y = 0
                 relayout(app)
-                app.base_status = f"HTTP {res.status} · {res.body.len} B · {app.doc.items.len} items · {app.doc.links.len} links"
+                app.base_status = f"HTTP {res.status} · {res.body.len} B · {app.page_css.len} css · {app.page_imgs.len} img · {app.doc.links.len} links"
             }
             err(e) => {
                 app.current_url = target
                 app.raw_html = error_html(target, str(e))
                 app.dom = html.parse(app.raw_html)
+                app.page_css = list[str] {}
+                app.page_imgs = map[str, img.DecodedImage] {}
+                app.page_img_sizes = map[str, layout.ImageMeta] {}
                 app.scroll_y = 0
                 relayout(app)
                 app.base_status = "Error: " + str(e)
@@ -205,6 +285,9 @@ fun main(): void {
         ret
     }
 
+    let gdip_tok = img.init_gdiplus()
+    defer { img.shutdown_gdiplus(gdip_tok) }
+
     let win = win32.create_window("dbrowse", 1040, 740)
     defer { win32.destroy_resources(win) }
 
@@ -219,7 +302,12 @@ fun main(): void {
         history: list[str] {},
         scroll_y: 0,
         base_status: "Ready",
-        hover_href: ""
+        hover_href: "",
+        css_cache: map[str, str] {},
+        img_cache: map[str, img.DecodedImage] {},
+        page_css: list[str] {},
+        page_imgs: map[str, img.DecodedImage] {},
+        page_img_sizes: map[str, layout.ImageMeta] {}
     }
 
     navigate(app, start_url, false)

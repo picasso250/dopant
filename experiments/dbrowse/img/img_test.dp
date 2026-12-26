@@ -1,0 +1,66 @@
+import "std/compress/flate"
+
+fun append_be32(out: list[u8], v: i64): void {
+    push(out, u8((v >> 24) & 255))
+    push(out, u8((v >> 16) & 255))
+    push(out, u8((v >> 8) & 255))
+    push(out, u8(v & 255))
+}
+
+fun append_chunk(out: list[u8], ctype: str, payload: view[u8]): void {
+    append_be32(out, payload.len)
+    extend(out, ctype)
+    extend(out, payload)
+    append_be32(out, 0)  # CRC unused by our decoder
+}
+
+test "pure dopant png decoder decodes synthetic 2x2 rgba png" {
+    let png: list[u8] = list[u8] { u8(0x89), u8(0x50), u8(0x4E), u8(0x47), u8(0x0D), u8(0x0A), u8(0x1A), u8(0x0A) }
+    let ihdr: list[u8] = list[u8] {}
+    append_be32(ihdr, 2)
+    append_be32(ihdr, 2)
+    push(ihdr, u8(8))  # bit depth
+    push(ihdr, u8(6))  # RGBA
+    push(ihdr, u8(0))
+    push(ihdr, u8(0))
+    push(ihdr, u8(0))
+    append_chunk(png, "IHDR", view(ihdr))
+
+    # Row 0 (filter=0 None): red (255,0,0,255), green (0,255,0,255)
+    # Row 1 (filter=1 Sub):  blue (0,0,255,255), same (delta 0,0,0,0)
+    let raw: list[u8] = list[u8] {
+        u8(0), u8(255), u8(0), u8(0), u8(255), u8(0), u8(255), u8(0), u8(255),
+        u8(1), u8(0), u8(0), u8(255), u8(255), u8(0), u8(0), u8(0), u8(0)
+    }
+    let zlib: list[u8] = list[u8] { u8(0x78), u8(0x01) }
+    extend(zlib, flate.compress(view(raw)))
+    append_be32(zlib, 1)
+    append_chunk(png, "IDAT", view(zlib))
+    append_chunk(png, "IEND", view(list[u8] {}))
+
+    assert(is_png(view(png)))
+    let decoded = decode_png(view(png)) ?? panic("pure png decode failed")
+    assert(decoded.w == 2 && decoded.h == 2)
+    # Pixel (0,0) red -> BGRA (0, 0, 255, 255)
+    assert(decoded.bgra[0] == u8(0) && decoded.bgra[1] == u8(0) && decoded.bgra[2] == u8(255))
+    # Pixel (1,0) green -> BGRA (0, 255, 0, 255)
+    assert(decoded.bgra[4] == u8(0) && decoded.bgra[5] == u8(255) && decoded.bgra[6] == u8(0))
+    # Pixel (1,1) blue via Sub filter -> BGRA (255, 0, 0, 255)
+    assert(decoded.bgra[12] == u8(255) && decoded.bgra[13] == u8(0) && decoded.bgra[14] == u8(0))
+}
+
+test "gdiplus fallback decodes 1x1 gif" {
+    let tok = init_gdiplus()
+    assert(tok != 0)
+    defer { shutdown_gdiplus(tok) }
+    let gif: list[u8] = list[u8] {
+        u8(0x47), u8(0x49), u8(0x46), u8(0x38), u8(0x39), u8(0x61),
+        u8(0x01), u8(0x00), u8(0x01), u8(0x00), u8(0x80), u8(0x00), u8(0x00),
+        u8(0xFF), u8(0x00), u8(0x00), u8(0x00), u8(0x00), u8(0x00),
+        u8(0x2C), u8(0x00), u8(0x00), u8(0x00), u8(0x00), u8(0x01), u8(0x00), u8(0x01), u8(0x00), u8(0x00),
+        u8(0x02), u8(0x02), u8(0x44), u8(0x01), u8(0x00), u8(0x3B)
+    }
+    let decoded = decode(view(gif)) ?? panic("gif decode failed")
+    assert(decoded.w == 1 && decoded.h == 1)
+    assert(decoded.bgra[2] == u8(255) && decoded.bgra[0] == u8(0))
+}

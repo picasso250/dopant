@@ -1,0 +1,114 @@
+# Unified image decoder:
+#   1. Pure-Dopant PNG decoder (std/compress/flate, zero external image libs)
+#   2. Windows gdiplus.dll fallback for JPEG, GIF, BMP, TIFF, ICO, and interlaced/16-bit PNG
+
+import "std/ffi"
+
+asm "./com_release.asm" fun com_release(unk: i64): i64
+
+extern "shlwapi.dll" fun SHCreateMemStream(init_bytes: i64, byte_len: i64): i64
+extern "gdiplus.dll" fun GdiplusStartup(token_out: i64, input: i64, output: i64): i64
+extern "gdiplus.dll" fun GdiplusShutdown(token: i64): void
+extern "gdiplus.dll" fun GdipCreateBitmapFromStream(stream: i64, bitmap_out: i64): i64
+extern "gdiplus.dll" fun GdipGetImageWidth(image: i64, width_out: i64): i64
+extern "gdiplus.dll" fun GdipGetImageHeight(image: i64, height_out: i64): i64
+extern "gdiplus.dll" fun GdipBitmapLockBits(bitmap: i64, rect: i64, flags: i64, format: i64, locked_data: i64): i64
+extern "gdiplus.dll" fun GdipBitmapUnlockBits(bitmap: i64, locked_data: i64): i64
+extern "gdiplus.dll" fun GdipDisposeImage(image: i64): i64
+
+let IMAGE_LOCK_MODE_READ = 1
+let PIXEL_FORMAT_32BPP_ARGB = 0x26200A
+
+type GdipRect {
+    x: i32
+    y: i32
+    w: i32
+    h: i32
+}
+
+type GdipBitmapData {
+    width: u32
+    height: u32
+    stride: i32
+    pixel_format: i32
+    scan0: i64
+    reserved: i64
+}
+
+pub fun init_gdiplus(): i64 {
+    let token_box = list_fill(8, u8(0))
+    let input = list_fill(24, u8(0))
+    ffi.store_u32(ptr(input.data), 1)  # GdiplusVersion = 1
+    let st = GdiplusStartup(ptr(token_box.data), ptr(input.data), 0)
+    if st != 0 { ret 0 }
+    ret ffi.load_i64(ptr(token_box.data))
+}
+
+pub fun shutdown_gdiplus(token: i64): void {
+    if token != 0 {
+        GdiplusShutdown(token)
+    }
+}
+
+fun decode_via_gdiplus(data: view[u8]): option[DecodedImage] {
+    if data.len <= 0 { ret none }
+    let stream = SHCreateMemStream(ptr(data.data), data.len)
+    if stream == 0 { ret none }
+    defer { com_release(stream) }
+
+    let bmp_box = list_fill(8, u8(0))
+    if GdipCreateBitmapFromStream(stream, ptr(bmp_box.data)) != 0 { ret none }
+    let bmp = ffi.load_i64(ptr(bmp_box.data))
+    if bmp == 0 { ret none }
+    defer { GdipDisposeImage(bmp) }
+
+    let w_box = list_fill(8, u8(0))
+    let h_box = list_fill(8, u8(0))
+    if GdipGetImageWidth(bmp, ptr(w_box.data)) != 0 { ret none }
+    if GdipGetImageHeight(bmp, ptr(h_box.data)) != 0 { ret none }
+    let w = ffi.load_u32(ptr(w_box.data))
+    let h = ffi.load_u32(ptr(h_box.data))
+    if w <= 0 || h <= 0 || w > 4096 || h > 4096 || w * h > 16000000 { ret none }
+
+    let rc = GdipRect { x: i32(0), y: i32(0), w: i32(w), h: i32(h) }
+    let bd = GdipBitmapData { width: u32(0), height: u32(0), stride: i32(0), pixel_format: i32(0), scan0: 0, reserved: 0 }
+    if GdipBitmapLockBits(bmp, ptr(rc), IMAGE_LOCK_MODE_READ, PIXEL_FORMAT_32BPP_ARGB, ptr(bd)) != 0 {
+        ret none
+    }
+
+    let bgra = list_fill(w * h * 4, u8(255))
+    let stride = i64(bd.stride)
+    let scan0 = bd.scan0
+    if scan0 != 0 {
+        for y in 0..h {
+            let row_addr = scan0 + y * stride
+            let dst_row = y * w * 4
+            for x in 0..w {
+                let px = ffi.load_u32(row_addr + x * 4)
+                let b = px & 255
+                let g = (px >> 8) & 255
+                let r = (px >> 16) & 255
+                let a = (px >> 24) & 255
+                let dp = dst_row + x * 4
+                bgra[dp] = blend_bg(b, a, 244)
+                bgra[dp + 1] = blend_bg(g, a, 245)
+                bgra[dp + 2] = blend_bg(r, a, 245)
+                bgra[dp + 3] = u8(255)
+            }
+        }
+    }
+
+    GdipBitmapUnlockBits(bmp, ptr(bd))
+    ret some(DecodedImage { w: w, h: h, bgra: bgra })
+}
+
+# Decode PNG natively in pure Dopant first; fall back to Windows GDI+ for JPEG/GIF/BMP/interlaced PNG.
+pub fun decode(data: view[u8]): option[DecodedImage] {
+    if is_png(data) {
+        match decode_png(data) {
+            some(im) => ret some(im)
+            none => {}
+        }
+    }
+    ret decode_via_gdiplus(data)
+}

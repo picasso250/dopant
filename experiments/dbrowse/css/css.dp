@@ -225,10 +225,9 @@ pub fun empty_stylesheet(): Stylesheet {
     }
 }
 
-pub fun parse_stylesheet(src: str): Stylesheet {
+pub fun append_stylesheet(sheet: Stylesheet, src: str): void {
     let clean = strip_comments(src)
-    let sheet = empty_stylesheet()
-    let order = 0
+    let order = sheet.rules.len
     let i = 0
     for i < clean.len {
         for i < clean.len && (clean[i] == ' ' || clean[i] == '\t' || clean[i] == '\r' || clean[i] == '\n') {
@@ -270,6 +269,49 @@ pub fun parse_stylesheet(src: str): Stylesheet {
                 none => {}
             }
         }
+    }
+}
+
+pub fun parse_stylesheet(src: str): Stylesheet {
+    let sheet = empty_stylesheet()
+    append_stylesheet(sheet, src)
+    ret sheet
+}
+
+fun collect_links(node: html.Node, out: list[str]): void {
+    match node.kind {
+        html.NodeKind.Element => {
+            if node.tag == "link" {
+                let rel = strings.lower_ascii(html.attr(node, "rel"))
+                let href = strings.trim(html.attr(node, "href"))
+                if strings.contains(rel, "stylesheet") && href.len > 0 && !strings.starts_with(strings.lower_ascii(href), "data:") {
+                    push(out, href)
+                }
+                ret
+            }
+        }
+        html.NodeKind.Document | html.NodeKind.Text => {}
+    }
+    for child in node.children {
+        collect_links(child, out)
+    }
+}
+
+pub fun find_stylesheet_hrefs(root: html.Node): list[str] {
+    let out: list[str] = list[str] {}
+    collect_links(root, out)
+    ret out
+}
+
+pub fun extract_stylesheet_with_external(root: html.Node, extra_css: list[str]): Stylesheet {
+    let sheet = empty_stylesheet()
+    for css_text in extra_css {
+        append_stylesheet(sheet, css_text)
+    }
+    let buf: list[u8] = list[u8] {}
+    collect_style_text(root, buf)
+    if buf.len > 0 {
+        append_stylesheet(sheet, str(view(buf)))
     }
     ret sheet
 }

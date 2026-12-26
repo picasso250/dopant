@@ -1,0 +1,203 @@
+# Pure-Dopant PNG decoder using std/compress/flate (8-bit Gray, RGB, Palette, GrayAlpha, RGBA).
+# Outputs top-down 32-bit BGRA composited cleanly against light background for GDI StretchDIBits.
+
+import "std/compress/flate"
+
+pub type DecodedImage {
+    w: i64
+    h: i64
+    bgra: list[u8]
+}
+
+fun be_u32(b: view[u8], off: i64): i64 {
+    ret (i64(b[off]) << 24) | (i64(b[off + 1]) << 16) | (i64(b[off + 2]) << 8) | i64(b[off + 3])
+}
+
+fun paeth(a: i64, b: i64, c: i64): i64 {
+    let p = a + b - c
+    let pa = p - a
+    if pa < 0 { pa = -pa }
+    let pb = p - b
+    if pb < 0 { pb = -pb }
+    let pc = p - c
+    if pc < 0 { pc = -pc }
+    if pa <= pb && pa <= pc { ret a }
+    if pb <= pc { ret b }
+    ret c
+}
+
+fun blend_bg(c: i64, a: i64, bg: i64): u8 {
+    if a >= 255 { ret u8(c) }
+    if a <= 0 { ret u8(bg) }
+    ret u8((c * a + bg * (255 - a)) / 255)
+}
+
+pub fun is_png(data: view[u8]): bool {
+    if data.len < 8 { ret false }
+    ret data[0] == u8(0x89) && data[1] == u8(0x50) && data[2] == u8(0x4E) && data[3] == u8(0x47) && data[4] == u8(0x0D) && data[5] == u8(0x0A) && data[6] == u8(0x1A) && data[7] == u8(0x0A)
+}
+
+pub fun decode_png(data: view[u8]): option[DecodedImage] {
+    if !is_png(data) { ret none }
+
+    let w = 0
+    let h = 0
+    let bit_depth = 0
+    let color_type = 0
+    let interlace = 0
+    let got_ihdr = false
+    let palette: list[u8] = list[u8] {}
+    let trns: list[u8] = list[u8] {}
+    let idat: list[u8] = list[u8] {}
+
+    let pos = 8
+    for pos + 12 <= data.len {
+        let clen = be_u32(data, pos)
+        if clen < 0 || pos + 12 + clen > data.len { ret none }
+        let ctype = str(data[pos + 4..pos + 8])
+        let cstart = pos + 8
+        let cend = cstart + clen
+
+        if ctype == "IHDR" {
+            if clen < 13 { ret none }
+            w = be_u32(data, cstart)
+            h = be_u32(data, cstart + 4)
+            bit_depth = i64(data[cstart + 8])
+            color_type = i64(data[cstart + 9])
+            let comp = i64(data[cstart + 10])
+            let filt = i64(data[cstart + 11])
+            interlace = i64(data[cstart + 12])
+            if w <= 0 || h <= 0 || w > 4096 || h > 4096 || w * h > 16000000 { ret none }
+            if bit_depth != 8 || comp != 0 || filt != 0 || interlace != 0 { ret none }
+            got_ihdr = true
+        } else if ctype == "PLTE" {
+            extend(palette, data[cstart..cend])
+        } else if ctype == "tRNS" {
+            extend(trns, data[cstart..cend])
+        } else if ctype == "IDAT" {
+            extend(idat, data[cstart..cend])
+        } else if ctype == "IEND" {
+            break
+        }
+        pos = cend + 4
+    }
+
+    if !got_ihdr || idat.len < 6 { ret none }
+
+    let bpp = 0
+    if color_type == 0 {
+        bpp = 1
+    } else if color_type == 2 {
+        bpp = 3
+    } else if color_type == 3 {
+        bpp = 1
+    } else if color_type == 4 {
+        bpp = 2
+    } else if color_type == 6 {
+        bpp = 4
+    } else {
+        ret none
+    }
+
+    # Unwrap RFC 1950 zlib header
+    let cmf = i64(idat[0])
+    let flg = i64(idat[1])
+    if (cmf & 0x0F) != 8 || (((cmf << 8) | flg) % 31) != 0 { ret none }
+    let zoff = 2
+    if (flg & 0x20) != 0 { zoff = 6 }
+    if zoff >= idat.len { ret none }
+
+    let stride = w * bpp
+    let expected = (stride + 1) * h
+    let inflated = match flate.decompress_prefix(idat[zoff..], expected + 16) {
+        ok(dec) => dec.data
+        err(_) => ret none
+    }
+    if inflated.len < expected { ret none }
+
+    # Unfilter PNG scanlines into a clean flat byte buffer
+    let pixels = list_fill(stride * h, u8(0))
+    for y in 0..h {
+        let src_row = y * (stride + 1)
+        let ftype = i64(inflated[src_row])
+        let dst_row = y * stride
+        let prev_row = (y - 1) * stride
+        for x in 0..stride {
+            let raw = i64(inflated[src_row + 1 + x])
+            let a = 0
+            if x >= bpp { a = i64(pixels[dst_row + x - bpp]) }
+            let b = 0
+            if y > 0 { b = i64(pixels[prev_row + x]) }
+            let c = 0
+            if y > 0 && x >= bpp { c = i64(pixels[prev_row + x - bpp]) }
+            let v = raw
+            if ftype == 1 {
+                v = (raw + a) & 255
+            } else if ftype == 2 {
+                v = (raw + b) & 255
+            } else if ftype == 3 {
+                v = (raw + ((a + b) >> 1)) & 255
+            } else if ftype == 4 {
+                v = (raw + paeth(a, b, c)) & 255
+            } else if ftype != 0 {
+                ret none
+            }
+            pixels[dst_row + x] = u8(v)
+        }
+    }
+
+    # Convert to top-down 32-bit BGRA (alpha composited against light neutral #f5f5f4)
+    let bgra = list_fill(w * h * 4, u8(255))
+    let bg_r = 245
+    let bg_g = 245
+    let bg_b = 244
+    for y in 0..h {
+        let srow = y * stride
+        let drow = y * w * 4
+        for x in 0..w {
+            let r = 0
+            let g = 0
+            let b = 0
+            let a = 255
+            if color_type == 0 {
+                let gray = i64(pixels[srow + x])
+                r = gray
+                g = gray
+                b = gray
+            } else if color_type == 2 {
+                let p = srow + x * 3
+                r = i64(pixels[p])
+                g = i64(pixels[p + 1])
+                b = i64(pixels[p + 2])
+            } else if color_type == 3 {
+                let idx = i64(pixels[srow + x])
+                if idx * 3 + 2 < palette.len {
+                    r = i64(palette[idx * 3])
+                    g = i64(palette[idx * 3 + 1])
+                    b = i64(palette[idx * 3 + 2])
+                }
+                if idx < trns.len { a = i64(trns[idx]) }
+            } else if color_type == 4 {
+                let p = srow + x * 2
+                let gray = i64(pixels[p])
+                r = gray
+                g = gray
+                b = gray
+                a = i64(pixels[p + 1])
+            } else {
+                let p = srow + x * 4
+                r = i64(pixels[p])
+                g = i64(pixels[p + 1])
+                b = i64(pixels[p + 2])
+                a = i64(pixels[p + 3])
+            }
+            let dp = drow + x * 4
+            bgra[dp] = blend_bg(b, a, bg_b)
+            bgra[dp + 1] = blend_bg(g, a, bg_g)
+            bgra[dp + 2] = blend_bg(r, a, bg_r)
+            bgra[dp + 3] = u8(255)
+        }
+    }
+
+    ret some(DecodedImage { w: w, h: h, bgra: bgra })
+}

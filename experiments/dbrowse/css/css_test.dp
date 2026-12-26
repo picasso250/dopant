@@ -39,3 +39,14 @@ test "parse px and em lengths" {
     assert(parse_grid_cols("repeat(5, 1fr)", vars) == 5)
     assert(parse_grid_cols("1.18fr .82fr", vars) == 2)
 }
+
+test "find external stylesheet links and merge order" {
+    let doc = html.parse("<html><head><link rel=\"icon\" href=\"/a.ico\"><link rel=\"stylesheet\" href=\"news.css?v=1\"><style>body { color: #222222; }</style></head><body></body></html>")
+    let hrefs = find_stylesheet_hrefs(doc)
+    assert(hrefs.len == 1 && hrefs[0] == "news.css?v=1")
+    let extra: list[str] = list[str] { "body { color: #111111; background: #f6f6ef; }" }
+    let sheet = extract_stylesheet_with_external(doc, extra)
+    assert(sheet.rules.len == 2)
+    # Inline <style> comes after external stylesheet
+    assert(sheet.rules[0].order < sheet.rules[1].order)
+}

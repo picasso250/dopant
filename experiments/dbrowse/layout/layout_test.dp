@@ -33,7 +33,7 @@ test "layout handles pre code blocks and lists" {
             DrawKind.Text => {
                 if it.text == "2." { has_num = true }
             }
-            DrawKind.Rule => {}
+            DrawKind.Rule | DrawKind.Image => {}
         }
     }
     assert(has_rect)
@@ -66,7 +66,7 @@ test "layout applies css colors background and display none" {
             DrawKind.Rect => {
                 if it.color == rgb(0x17, 0x1d, 0x1d) && it.h > 0 { saw_dark_rect = true }
             }
-            DrawKind.Rule => {}
+            DrawKind.Rule | DrawKind.Image => {}
         }
     }
     assert(!saw_secret)
@@ -101,9 +101,27 @@ test "flex row space-between and degraded grid columns" {
                     cx = it.x
                 }
             }
-            DrawKind.Rect | DrawKind.Rule => {}
+            DrawKind.Rect | DrawKind.Rule | DrawKind.Image => {}
         }
     }
     assert(lx >= 0 && rx > lx + 200 && ly == ry)
     assert(ax >= 0 && bx > ax + 100 && cx > bx + 100)
+}
+
+test "image box scales with aspect ratio inside grid" {
+    let src = "<html><body><div style=\"display: grid; grid-template-columns: 1fr 1fr; gap: 16px;\"><div><img src=\"a.png\" style=\"width: 100%;\"></div><div><img src=\"b.png\" style=\"width: 100%;\"></div></div></body></html>"
+    let imgs: map[str, ImageMeta] = map[str, ImageMeta] { "a.png": ImageMeta { w: 1000, h: 500 }, "b.png": ImageMeta { w: 1000, h: 500 } }
+    let doc = build_layout_full(html.parse(src), 648, list[str] {}, imgs, fixed_measure)
+    let count = 0
+    for it in doc.items {
+        match it.kind {
+            DrawKind.Image => {
+                count += 1
+                assert(it.w >= 280 && it.w <= 300)
+                assert(it.h >= 140 && it.h <= 150)
+            }
+            DrawKind.Text | DrawKind.Rect | DrawKind.Rule => {}
+        }
+    }
+    assert(count == 2)
 }
