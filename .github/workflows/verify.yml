@@ -9,8 +9,8 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Verify compiler self-hosting fixed point
@@ -26,14 +26,14 @@ jobs:
       - name: Run deterministic compiler and judge checks
         run: python tests/metrics/run.py --ci
       - name: Publish measured bootstrap durations and executable sizes
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dopant-bootstrap-timing-binary-sizes
           path: build/metrics/bootstrap.json
       - name: Measure native compiler phase baselines (fresh compilation, no cache)
         run: python tests/metrics/build_perf.py --runs 3
       - name: Publish compiler speed and binary-size measurements
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dopant-real-compiler-perf
           path: build/metrics/compile-perf.json
@@ -42,8 +42,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Verify native Linux ELF self-hosting fixed point
@@ -59,7 +59,7 @@ jobs:
       - name: Run deterministic compiler and judge checks
         run: python tests/metrics/run.py --ci
       - name: Publish Linux bootstrap timing and ELF sizes
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: dopant-bootstrap-linux
           path: build/metrics/bootstrap.json
