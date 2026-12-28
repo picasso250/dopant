@@ -1,40 +1,38 @@
 # Dopant
 
-> **A 22k-LOC self-hosting x86-64 language and compiler where AI writes both high-level code and native assembly — with zero external toolchain.** *(Formerly Qi.)*
+> **Give your coding agent one 1 MB executable (no LLVM, MSVC, GCC, NASM, or libc) to ship tiny native tools and accelerate hot paths with real x86-64 assembly.** *(Formerly Qi.)*
 
-Write Dopant for program structure. Drop companion `.asm` files beside `.dp` modules when you want direct control over x86-64 instructions and CPUID dispatch. Build, type-check, test, and ship both as one native executable.
+### What you get
 
-**No LLVM. No GCC. No NASM. No MSVC. No libc.**
+- **Tiny zero-dependency native binaries, with zero toolchain setup:** Download a single **1.0 MB** executable—no Visual Studio, LLVM, GCC, NASM, or Docker. Build **12.5 KB static zero-libc Linux ELF64** or **14.5 KB Windows PE32+** tools (plus console-free `--subsystem gui` Windows desktop apps) in **~0.2 s**, including cross-compiling static Linux binaries straight from Windows.
+- **AI-written SIMD & x86-64 assembly without glue hell:** Have your agent write portable Dopant + unit tests first, then drop a companion `.asm` file beside the module with runtime CPUID dispatch (`requires("avx2")`, `requires("sha")`, etc.). Older CPUs fall back to Dopant automatically; the same `dopant test` suite verifies both paths while hot loops speed up **5×–127×**.
+- **Small enough to trust and audit:** The entire self-hosting compiler—lexer, parser, type checker, IR, codegen, x86-64 assembler, PE32+/ELF64 writers, formatter, linter, test runner, and doc extractor—is **21,901 lines of Dopant** (`src/`), self-compiles in **~0.55 s**, and verifies a byte-identical `Gen 2 == Gen 3` fixed point.
 
-Dopant includes its own lexer, parser, type checker, monomorphizer, IR, code generator, x86-64 assembler (with AVX2, SHA-NI, AES-NI, PCLMUL), Windows PE32+ writer, static zero-libc Linux ELF64 writer, formatter, linter, test runner, and doc extractor — in **21,901 lines of Dopant** (`src/`).
-
-> **Scope & status:** Experimental pre-1.0 compiler targeting **x86-64 Linux** (static zero-libc ELF64) and **x86-64 Windows** (PE32+). No macOS or ARM64 backend yet. Self-hosting is continuously verified to a byte-identical fixed point (`Gen 2 == Gen 3`). Cryptography modules are not audited for production.
+> **Scope & status:** Experimental pre-1.0 compiler targeting **x86-64 Linux** (static zero-libc ELF64) and **x86-64 Windows** (PE32+). No macOS or ARM64 backend yet. Cryptography modules are not audited for production.
 
 **Website & docs:** [dopant.pages.dev](https://dopant.pages.dev/) · [Agent Skill (`SKILL.md`)](https://dopant.pages.dev/SKILL.md) · [Standard Library](https://dopant.pages.dev/stdlib.html) · [Releases](https://github.com/picasso250/dopant/releases)
 
 ---
 
-## By the numbers
+## Try it in 60 seconds
 
-Every metric below is measured on commodity hardware (AMD Ryzen 5 6600H, Go 1.25.6) and reproducible from this repository:
+### Paste a prompt into Claude Code / Codex / Cursor
 
-| Metric | Measured result | How to reproduce |
-| --- | --- | --- |
-| Core compiler (`src/`) | **21,901 LOC** (23 `.dp` files) + 5,305 LOC `runtime/` | `src/` + `runtime/` |
-| Standalone compiler binary | **1.0 MB** (`1,060,352` bytes), zero external deps | `python verify.py` |
-| Self-hosting compile speed | **~0.55 s** per gen (**~1.7 s** warm 3-gen / **~10.1 s** cold seed → Gen 3 fixed point) | `python verify.py` |
-| Hello World binary size | **12.5 KB** static zero-libc Linux ELF64 · **14.5 KB** Windows PE32+ | `dopant build examples/00_hello_world.dp` |
-| **`dgrep` vs `ripgrep 16.0.0 -F`** | **21.5 ms** vs **38.4 ms** (**1.78×**) on 50 MiB log (**25.5 KB** binary; **1.06×** steady-state on 200 MiB after subtracting startup) | `python experiments/dgrep/bench.py` |
-| SHA-256: pure vs built-in `.asm` | **16.6 MiB/s** pure Dopant → **2,119 MiB/s** (**127×**, matching Go 1.25.6 stdlib) | `python tests/sha256_asm/bench_qpc.py` |
-| **`dbrowse` native browser** | **463 KB** Windows GUI `.exe` (`--subsystem gui`, **~0.26 s** build) with pure-Dopant PNG, external CSS & L1 JS engine | `python experiments/dbrowse/smoke.py` |
+**1. Watch your agent write & verify an AVX2 speedup (no NASM, no C, no CMake):**
 
-*(Honest disclosures: `dgrep` is fixed-string single-file literal search only—not a general regex engine—using 100% original AVX2 assembly in `experiments/dgrep/scan_avx2.asm`; ~15 ms of the 50 MiB win is lower startup on a 25.5 KB binary, while 200 MiB net steady-state scan is 63.5 ms vs 67.5 ms. The SHA-NI instruction sequence in `std/crypto/sha256/sha256_shani.asm` is adapted from Go's BSD-licensed core—see [GO_LICENSE.txt](tests/sha256_asm/GO_LICENSE.txt).)*
+~~~text
+Install Dopant from https://github.com/picasso250/dopant and read its SKILL.md. Build a fixed-string file search CLI with unit tests, benchmark pure Dopant on a 50 MiB test file, then add a companion AVX2 .asm kernel with requires("avx2") and show me the before/after speedup with all tests passing.
+~~~
 
----
+**2. Cross-compile a tiny static Linux binary with zero toolchain setup:**
 
-## Quick Start
+~~~text
+Install Dopant from https://github.com/picasso250/dopant and read its SKILL.md. Build a tiny zero-dependency log-filter CLI and cross-compile a static Linux x86-64 ELF64 binary with dopant build --target linux.
+~~~
 
-### Install (Linux x86-64)
+### Or install directly
+
+**Linux x86-64:**
 
 ~~~sh
 curl -fsSL https://dopant.pages.dev/install.sh | sh
@@ -42,19 +40,13 @@ export PATH="$HOME/.dopant:$PATH"
 dopant doc std
 ~~~
 
-### Install (Windows x86-64 PowerShell)
+**Windows x86-64 (PowerShell):**
 
 ~~~powershell
 irm https://dopant.pages.dev/install.ps1 | iex
 ~~~
 
-Or download standalone archives (`dopant-linux-amd64.tar.gz` / `dopant-windows-amd64.zip` + `SHA256SUMS`) from [GitHub Releases](https://github.com/picasso250/dopant/releases). Keep the bundled `std/` directory next to `dopant` / `dopant.exe`.
-
-### Or hand it to a coding agent
-
-~~~text
-Set up Dopant from https://github.com/picasso250/dopant and read its SKILL.md.
-~~~
+Or grab standalone archives (`dopant-linux-amd64.tar.gz` / `dopant-windows-amd64.zip` + `SHA256SUMS`) from [GitHub Releases](https://github.com/picasso250/dopant/releases). Keep the bundled `std/` directory next to `dopant` / `dopant.exe`.
 
 ### Build and cross-compile
 
@@ -65,8 +57,9 @@ dopant check examples/00_hello_world.dp
 # Run directly
 dopant run examples/00_hello_world.dp
 
-# Build native executable or cross-compile static zero-libc Linux ELF64 from Windows
+# Build native executable, Windows GUI app, or static zero-libc Linux ELF64 from Windows
 dopant build -o hello examples/00_hello_world.dp
+dopant build --subsystem gui -o app.exe path/to/gui.dp
 dopant build --target linux -o hello-linux examples/00_hello_world.dp
 
 # Run unit tests and inspect stdlib docs
@@ -76,11 +69,11 @@ dopant doc std/net
 
 ---
 
-## Why Dopant: AI can write the assembly, too
+## How `.dp` + `.asm` works (high-level structure, bare-metal hot loops)
 
-Most languages either hide the machine behind an opaque backend or force you out into C/NASM/build scripts the moment you need specific instructions.
+Most toolchains force a choice: stay behind a multi-million-line backend, or drop into C + NASM + build scripts the moment you want explicit SIMD instructions.
 
-In Dopant, native assembly sits directly beside `.dp` modules behind a typed declaration. An agent can write portable Dopant first, lock behavior down with `dopant test`, and then add CPU-specific `.asm` variants without leaving the language or toolchain.
+In Dopant, companion `.asm` files live right beside `.dp` modules behind a typed declaration. Write portable Dopant first, lock behavior down with `dopant test`, then add CPU-gated `.asm` kernels without leaving the toolchain.
 
 Place a typed boundary in `math/math.dp`:
 
@@ -108,7 +101,7 @@ fun main() {
 }
 ~~~
 
-### Runtime CPUID dispatch with a portable fallback
+### Runtime CPUID dispatch with automatic portable fallback
 
 A single function can declare multiple native implementations gated by CPU capabilities, falling back to ordinary Dopant when unsupported:
 
@@ -128,9 +121,22 @@ Native `.asm` functions currently support `i64`/`i32` parameters and `i64`/`i32`
 
 ---
 
-## Executable proofs (what has actually been built)
+## What you can build with a 1 MB toolchain (measured & reproducible)
 
-### 1. `dgrep` — 100% original AVX2 fixed-string search (`1.78×` vs `ripgrep 16.0.0 -F` on 50 MiB, 25.5 KB binary)
+Every metric below is measured on commodity hardware (AMD Ryzen 5 6600H, Go 1.25.6) and reproducible from this repository:
+
+| Proof | Measured result | How to reproduce |
+| --- | --- | --- |
+| **`dgrep` vs `ripgrep 16.0.0 -F`** | **21.5 ms** vs **38.4 ms** (**1.78×**) on 50 MiB log (**25.5 KB** binary; **1.06×** steady-state on 200 MiB after subtracting startup) | `python experiments/dgrep/bench.py` |
+| **SHA-256: pure vs companion `.asm`** | **16.6 MiB/s** pure Dopant → **2,119 MiB/s** (**127×**, matching Go 1.25.6 stdlib) | `python tests/sha256_asm/bench_qpc.py` |
+| **`dbrowse` native Windows browser** | **463 KB** GUI `.exe` (`--subsystem gui`, **~0.26 s** build) with HTML/CSS, pure-Dopant PNG & L1 JS engine | `python experiments/dbrowse/smoke.py` |
+| **Hello World standalone binary** | **12.5 KB** static zero-libc Linux ELF64 · **14.5 KB** Windows PE32+ | `dopant build examples/00_hello_world.dp` |
+| **Self-hosting compile speed** | **~0.55 s** per gen (**~1.7 s** warm 3-gen / **~10.4 s** cold seed → Gen 3 fixed point) | `python verify.py` |
+| **Compiler footprint** | **21,901 LOC** `src/` (23 files) + 5,305 LOC `runtime/` → **1.0 MB** (`1,060,352` B) standalone binary | `python verify.py` |
+
+*(Honest disclosures: `dgrep` is fixed-string single-file literal search only—not a general regex engine—using 100% original AVX2 assembly in `experiments/dgrep/scan_avx2.asm`; ~15 ms of the 50 MiB win is lower startup on a 25.5 KB binary, while 200 MiB net steady-state scan is 63.5 ms vs 67.5 ms. The SHA-NI instruction sequence in `std/crypto/sha256/sha256_shani.asm` is adapted from Go's BSD-licensed core—see [GO_LICENSE.txt](tests/sha256_asm/GO_LICENSE.txt).)*
+
+### 1. `dgrep` — 25.5 KB AVX2 fixed-string log searcher (`1.78×` vs `ripgrep 16.0.0 -F` on 50 MiB)
 
 [experiments/dgrep](experiments/dgrep/README.md) pairs a portable pure-Dopant fixed-string searcher (`117.3 ms` on a 50 MiB server log) with an original 64-byte/iteration AVX2 first+last-byte filter ([scan_avx2.asm](experiments/dgrep/scan_avx2.asm)) gated by `requires("avx2")`, using zero-copy `MapViewOfFile` / Linux `mmap` syscalls. Compiled to a **25.5 KB** Windows PE32+ (or **21.7 KB** static zero-libc Linux ELF64) with zero LLVM/GCC/NASM/libc, it reaches **21.5 ms** (`5.4×` over pure Dopant; `1.78×` vs `ripgrep 16.0.0 -F --mmap` at `38.4 ms`), and **63.5 ms vs 67.5 ms (`1.06×`, 3.15 GiB/s)** on a 200 MiB log after subtracting startup overhead — verified byte-for-byte identical to `rg -F` on 24 edge cases and every benchmark run. *(Scope: fixed-string literal search only, not a regex engine.)*
 
@@ -138,13 +144,13 @@ Native `.asm` functions currently support `i64`/`i32` parameters and `i64`/`i32`
 
 [std/crypto/sha256](std/crypto/sha256/sha256.dp) pairs a portable pure-Dopant SHA-256 implementation (`16.6 MiB/s`) with readable x86-64 SHA-NI assembly (`sha256rnds2`, `sha256msg1/2`, `pshufb`, `XMM8–11`) in [sha256_shani.asm](std/crypto/sha256/sha256_shani.asm), guarded by `requires("sha")`. Both paths are tested against identical vectors and reach **2,119 MiB/s** on an AMD Ryzen 5 6600H (Go 1.25.6 stdlib: **2,080 MiB/s**). See [tests/sha256_asm/README.md](tests/sha256_asm/README.md).
 
-### 3. Pure-Dopant NVIDIA SM89 GPU SASS assembler — no NVCC, no PTX, no LLVM
-
-[experiments/gpu_sm89](experiments/gpu_sm89/README.md) is a pure-Dopant program that parses SASS-like GPU kernel text ([vector_add.sass](experiments/gpu_sm89/vector_add.sass)), encodes 128-bit NVIDIA SM89 machine instructions, builds an ELF64 CUBIN in memory, and executes parallel vector addition directly on an RTX 4050 through `nvcuda.dll` — verified byte-for-byte against reference machine code across 10 scalar and 8 parallel vector lengths (`n=1` to `65537` with guard sentinels).
-
-### 4. `dbrowse` — 463 KB native Windows HTML + CSS + image + L1 JS browser (zero WebView / C / libc)
+### 3. `dbrowse` — 463 KB native Windows HTML + CSS + image + L1 JS browser (zero WebView / C / libc)
 
 [experiments/dbrowse](experiments/dbrowse/README.md) is a ~7.0k-LOC, 8-package native Windows browser built from scratch in Dopant (`dopant build --subsystem gui`, ~0.26 s build, **474,112-byte** PE32+ executable): tolerant HTML5-subset parser, O(1) bucket-indexed CSS engine (`<link rel="stylesheet">`, `<style>`, `style=""`, `:root` vars), unified **Flex + Inline** 2-primitive Box-tree layout, pure-Dopant PNG decoder (`std/compress/flate`) + `gdiplus.dll` JPEG/GIF/BMP fallback (with a 6-line `.asm` COM `Release`), a self-contained **pure-Dopant L1 JavaScript interpreter** (~2.6k LOC with closures, arrays/objects, `Math`, `JSON`, `fetch`, DOM mutation, `classList`/`style`, click event bubbling, and step-budget protection), native `winhttp.dll` HTTPS + gzip fetcher, and double-buffered UTF-16 Win32 ClearType GDI + `HALFTONE` `StretchDIBits` rendering — verified on `about:home` (live JS sandbox), `dopant.pages.dev` (decoding its own PNG screenshots), `news.ycombinator.com` (loading external `news.css`), `info.cern.ch`, and `example.com`, alongside an honest [language ergonomics report](experiments/dbrowse/FRICTION.md) that directly drove `strings.find_from`/`rfind`, enum parser hints, and `--subsystem gui`. *(Scope: HTML5-subset + basic/external CSS + raster images + L1 JS subset; no ES modules / `async`/`await` / full Web APIs yet.)*
+
+### 4. Pure-Dopant NVIDIA SM89 GPU SASS assembler — no NVCC, no PTX, no LLVM
+
+[experiments/gpu_sm89](experiments/gpu_sm89/README.md) is a pure-Dopant program that parses SASS-like GPU kernel text ([vector_add.sass](experiments/gpu_sm89/vector_add.sass)), encodes 128-bit NVIDIA SM89 machine instructions, builds an ELF64 CUBIN in memory, and executes parallel vector addition directly on an RTX 4050 through `nvcuda.dll` — verified byte-for-byte against reference machine code across 10 scalar and 8 parallel vector lengths (`n=1` to `65537` with guard sentinels).
 
 ### 5. More experiments (including honest partial & negative records)
 

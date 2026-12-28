@@ -24,6 +24,7 @@ Windows x86-64 (PowerShell):
 
 ```powershell
 irm https://dopant.pages.dev/install.ps1 | iex
+$env:PATH = "$env:LOCALAPPDATA\dopant;$env:PATH"
 ```
 
 Keep the bundled `std/` directory next to the `dopant` / `dopant.exe` binary.
@@ -59,6 +60,35 @@ fun scan(buf: i64, len: i64, needle: i64, nlen: i64): i64 {
 - **Parameter/return types:** `i64`/`i32` parameters and `i64`/`i32`/`void` returns. Convert `list[u8].data` / `str.data` with `ptr(x.data)` when passing raw addresses as `i64`.
 - **Supported `requires(...)` guards:** `"sha"`, `"avx2"`, `"aes"`, `"pclmul"`, `"aesgcm"`.
 - **Built-in assembler:** supports GPRs (`rax..r11`), SSE2/SSSE3/SSE4.1/SHA-NI/AES-NI/PCLMUL (`xmm0..15`), and AVX2 VEX (`ymm0..15`: `vmovdqu`, `vpbroadcastb`, `vpcmpeqb`, `vpand`, `vpor`, `vpxor`, `vpmovmskb`, `vzeroupper`, `tzcnt`, `bsf`). Not full NASM; native code is unsafe and does not auto-pin GC objects. See `docs/UNSAFE_FFI.md` when needed.
+
+Minimal working `.asm` example (`find_byte(buf: i64, len: i64, needle_ptr: i64): i64`):
+
+```asm
+section .text
+find_byte:
+    vpbroadcastb ymm0, [r8]
+    xor rax, rax
+.loop:
+    lea r9, [rax + 32]
+    cmp r9, rdx
+    jg .done
+    vmovdqu ymm1, [rcx + rax]
+    vpcmpeqb ymm1, ymm1, ymm0
+    vpmovmskb r10d, ymm1
+    test r10d, r10d
+    jnz .hit
+    add rax, 32
+    jmp .loop
+.hit:
+    tzcnt r10d, r10d
+    add rax, r10
+    vzeroupper
+    ret
+.done:
+    mov rax, -1
+    vzeroupper
+    ret
+```
 
 ## 4. Language Quick Reference
 
