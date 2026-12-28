@@ -1,12 +1,12 @@
 # Dopant
 
-> **A 21k-LOC self-hosting x86-64 language and compiler where AI writes both high-level code and native assembly — with zero external toolchain.** *(Formerly Qi.)*
+> **A 22k-LOC self-hosting x86-64 language and compiler where AI writes both high-level code and native assembly — with zero external toolchain.** *(Formerly Qi.)*
 
 Write Dopant for program structure. Drop companion `.asm` files beside `.dp` modules when you want direct control over x86-64 instructions and CPUID dispatch. Build, type-check, test, and ship both as one native executable.
 
 **No LLVM. No GCC. No NASM. No MSVC. No libc.**
 
-Dopant includes its own lexer, parser, type checker, monomorphizer, IR, code generator, x86-64 assembler (with AVX2, SHA-NI, AES-NI, PCLMUL), Windows PE32+ writer, static zero-libc Linux ELF64 writer, formatter, linter, test runner, and doc extractor — in **21,711 lines of Dopant** (`src/`).
+Dopant includes its own lexer, parser, type checker, monomorphizer, IR, code generator, x86-64 assembler (with AVX2, SHA-NI, AES-NI, PCLMUL), Windows PE32+ writer, static zero-libc Linux ELF64 writer, formatter, linter, test runner, and doc extractor — in **21,901 lines of Dopant** (`src/`).
 
 > **Scope & status:** Experimental pre-1.0 compiler targeting **x86-64 Linux** (static zero-libc ELF64) and **x86-64 Windows** (PE32+). No macOS or ARM64 backend yet. Self-hosting is continuously verified to a byte-identical fixed point (`Gen 2 == Gen 3`). Cryptography modules are not audited for production.
 
@@ -20,13 +20,13 @@ Every metric below is measured on commodity hardware (AMD Ryzen 5 6600H, Go 1.25
 
 | Metric | Measured result | How to reproduce |
 | --- | --- | --- |
-| Core compiler (`src/`) | **21,711 LOC** (23 `.dp` files) + 5,200 LOC `runtime/` | `src/` + `runtime/` |
-| Standalone compiler binary | **1.0 MB** (`1,047,552` bytes), zero external deps | `python verify.py` |
-| Self-hosting compile speed | **~1.0 s** per gen (**~3.1 s** full 3-gen byte-identical fixed point) | `python verify.py` |
-| Hello World binary size | **12.4 KB** static zero-libc Linux ELF64 · **13.5 KB** Windows PE32+ | `dopant build examples/00_hello_world.dp` |
+| Core compiler (`src/`) | **21,901 LOC** (23 `.dp` files) + 5,305 LOC `runtime/` | `src/` + `runtime/` |
+| Standalone compiler binary | **1.0 MB** (`1,060,352` bytes), zero external deps | `python verify.py` |
+| Self-hosting compile speed | **~0.55 s** per gen (**~1.7 s** warm 3-gen / **~10.1 s** cold seed → Gen 3 fixed point) | `python verify.py` |
+| Hello World binary size | **12.5 KB** static zero-libc Linux ELF64 · **14.5 KB** Windows PE32+ | `dopant build examples/00_hello_world.dp` |
 | **`dgrep` vs `ripgrep 16.0.0 -F`** | **21.5 ms** vs **38.4 ms** (**1.78×**) on 50 MiB log (**25.5 KB** binary; **1.06×** steady-state on 200 MiB after subtracting startup) | `python experiments/dgrep/bench.py` |
 | SHA-256: pure vs built-in `.asm` | **16.6 MiB/s** pure Dopant → **2,119 MiB/s** (**127×**, matching Go 1.25.6 stdlib) | `python tests/sha256_asm/bench_qpc.py` |
-| **`dbrowse` native browser** | **300 KB** Windows GUI `.exe` (`--subsystem gui`, **~0.28 s** build) with pure-Dopant PNG + external CSS | `python experiments/dbrowse/smoke.py` |
+| **`dbrowse` native browser** | **463 KB** Windows GUI `.exe` (`--subsystem gui`, **~0.26 s** build) with pure-Dopant PNG, external CSS & L1 JS engine | `python experiments/dbrowse/smoke.py` |
 
 *(Honest disclosures: `dgrep` is fixed-string single-file literal search only—not a general regex engine—using 100% original AVX2 assembly in `experiments/dgrep/scan_avx2.asm`; ~15 ms of the 50 MiB win is lower startup on a 25.5 KB binary, while 200 MiB net steady-state scan is 63.5 ms vs 67.5 ms. The SHA-NI instruction sequence in `std/crypto/sha256/sha256_shani.asm` is adapted from Go's BSD-licensed core—see [GO_LICENSE.txt](tests/sha256_asm/GO_LICENSE.txt).)*
 
@@ -142,9 +142,9 @@ Native `.asm` functions currently support `i64`/`i32` parameters and `i64`/`i32`
 
 [experiments/gpu_sm89](experiments/gpu_sm89/README.md) is a pure-Dopant program that parses SASS-like GPU kernel text ([vector_add.sass](experiments/gpu_sm89/vector_add.sass)), encodes 128-bit NVIDIA SM89 machine instructions, builds an ELF64 CUBIN in memory, and executes parallel vector addition directly on an RTX 4050 through `nvcuda.dll` — verified byte-for-byte against reference machine code across 10 scalar and 8 parallel vector lengths (`n=1` to `65537` with guard sentinels).
 
-### 4. `dbrowse` — 300 KB native Windows HTML + CSS + image browser (zero WebView / C / libc)
+### 4. `dbrowse` — 463 KB native Windows HTML + CSS + image + L1 JS browser (zero WebView / C / libc)
 
-[experiments/dbrowse](experiments/dbrowse/README.md) is a ~3.9k-LOC, 7-package native Windows browser built from scratch in Dopant (`dopant build --subsystem gui`, ~0.28 s build, **307,200-byte** PE32+ executable): tolerant HTML5-subset parser, O(1) bucket-indexed CSS engine (`<link rel="stylesheet">`, `<style>`, `style=""`, `:root` vars), unified **Flex + Inline** 2-primitive Box-tree layout, pure-Dopant PNG decoder (`std/compress/flate`) + `gdiplus.dll` JPEG/GIF/BMP fallback (with a 6-line `.asm` COM `Release`), native `winhttp.dll` HTTPS + gzip fetcher, and double-buffered UTF-16 Win32 ClearType GDI + `HALFTONE` `StretchDIBits` rendering — verified on `dopant.pages.dev` (decoding its own PNG screenshots), `news.ycombinator.com` (loading external `news.css`), `info.cern.ch`, and `example.com`, alongside an honest [language ergonomics report](experiments/dbrowse/FRICTION.md) that directly drove `strings.find_from`/`rfind`, enum parser hints, and `--subsystem gui`. *(Scope: HTML5-subset + basic/external CSS + raster images; no JS yet.)*
+[experiments/dbrowse](experiments/dbrowse/README.md) is a ~7.0k-LOC, 8-package native Windows browser built from scratch in Dopant (`dopant build --subsystem gui`, ~0.26 s build, **474,112-byte** PE32+ executable): tolerant HTML5-subset parser, O(1) bucket-indexed CSS engine (`<link rel="stylesheet">`, `<style>`, `style=""`, `:root` vars), unified **Flex + Inline** 2-primitive Box-tree layout, pure-Dopant PNG decoder (`std/compress/flate`) + `gdiplus.dll` JPEG/GIF/BMP fallback (with a 6-line `.asm` COM `Release`), a self-contained **pure-Dopant L1 JavaScript interpreter** (~2.6k LOC with closures, arrays/objects, `Math`, `JSON`, `fetch`, DOM mutation, `classList`/`style`, click event bubbling, and step-budget protection), native `winhttp.dll` HTTPS + gzip fetcher, and double-buffered UTF-16 Win32 ClearType GDI + `HALFTONE` `StretchDIBits` rendering — verified on `about:home` (live JS sandbox), `dopant.pages.dev` (decoding its own PNG screenshots), `news.ycombinator.com` (loading external `news.css`), `info.cern.ch`, and `example.com`, alongside an honest [language ergonomics report](experiments/dbrowse/FRICTION.md) that directly drove `strings.find_from`/`rfind`, enum parser hints, and `--subsystem gui`. *(Scope: HTML5-subset + basic/external CSS + raster images + L1 JS subset; no ES modules / `async`/`await` / full Web APIs yet.)*
 
 ### 5. More experiments (including honest partial & negative records)
 

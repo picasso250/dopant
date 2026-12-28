@@ -34,8 +34,9 @@ Keep the bundled `std/` directory next to the `dopant` / `dopant.exe` binary.
 dopant check path/to/pkg                       # parse + type-check + diagnostics
 dopant test path/to/pkg                        # run `test "name" { ... }` (incl. *_test.dp)
 dopant run path/to/main.dp -- arg1 arg2        # build & run temporary binary
-dopant build -o app path/to/pkg                # native executable
-dopant build --target linux -o app path/to/pkg # cross-compile static zero-libc ELF64
+dopant build -o app path/to/pkg                  # native executable
+dopant build --subsystem gui -o app.exe pkg      # Windows GUI PE32+ (no console)
+dopant build --target linux -o app path/to/pkg   # cross-compile static zero-libc ELF64
 dopant fmt --check path/to/file.dp             # canonical formatting
 dopant doc std/net                             # live API reference from source
 ```

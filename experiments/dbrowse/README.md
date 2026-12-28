@@ -1,14 +1,14 @@
-# `dbrowse` — Minimal Native Win32 HTML + Basic CSS Browser in Dopant
+# `dbrowse` — Minimal Native Win32 HTML + CSS + JS Browser in Dopant
 
-A standalone native Windows browser written from scratch in **~3.5k lines of Dopant** across 6 packages — **no LLVM, no GCC, no MSVC, no libc, no WebView2/Chromium**.
+A standalone native Windows browser written from scratch in **~7.0k lines of Dopant** across 8 packages — **no LLVM, no GCC, no MSVC, no libc, no WebView2/Chromium**.
 
 ## Measured Numbers
 
-- **Source size:** ~3,900 LOC production `.dp` across 7 packages (`main.dp`, `html/`, `css/`, `img/`, `netfetch/`, `layout/`, `win32/`) + 6-line `com_release.asm` + 275 LOC unit tests (23/23 passing)
-- **Standalone binary:** **`307,200` bytes (~300 KB)** native x86-64 Windows PE32+ (`--subsystem gui`, zero console window)
-- **Full build time:** **~280 ms** (`dopant build --subsystem gui -o build/dbrowse.exe experiments/dbrowse/main.dp`)
-- **Verified live pages:** `about:home` (embedded via `embed()`), `https://dopant.pages.dev/` (renders its own PNG screenshots via pure-Dopant PNG decoder), `https://news.ycombinator.com/` (loads external `news.css`), `http://info.cern.ch/hypertext/WWW/TheProject.html`, `https://example.com/`
-- **GUI smoke test:** local multi-page fixture passed `WM_MOUSEWHEEL` scroll, rendered link `WM_LBUTTONDOWN` navigation (`Page One` -> `Page Two`), `WM_COMMAND` Back button (`Page Two` -> `Page One`), `WM_CLOSE` clean exit (`DBROWSE_CLOSED`), and GDI handle count stability (`32 -> 32`)
+- **Source size:** **6,962 LOC** production `.dp` across 8 packages (`main.dp`, `html/`, `css/`, `img/`, `netfetch/`, `layout/`, `js/`, `win32/`) + 6-line `com_release.asm` + 421 LOC unit tests (**28/28 passing**)
+- **Standalone binary:** **`474,112` bytes (~463 KB)** native x86-64 Windows PE32+ (`--subsystem gui`, zero console window)
+- **Full build time:** **~0.26 s** (`dopant build --subsystem gui -o build/dbrowse.exe experiments/dbrowse/main.dp`)
+- **Verified live pages:** `about:home` (embedded via `embed()`, with interactive L1 JS sandbox), `https://dopant.pages.dev/` (renders its own PNG screenshots via pure-Dopant PNG decoder), `https://news.ycombinator.com/` (loads external `news.css`), `http://info.cern.ch/hypertext/WWW/TheProject.html`, `https://example.com/`
+- **GUI smoke test:** local multi-page fixture passed `WM_MOUSEWHEEL` scroll, rendered link `WM_LBUTTONDOWN` navigation (`Page One` -> `Page Two`), live `<script>` button click DOM/title mutation, `WM_COMMAND` Back button (`Page Two` -> `Page One`), `WM_CLOSE` clean exit (`DBROWSE_CLOSED`), and GDI handle count stability (`32 -> 32`)
 
 ## Architecture: 2-Primitive Layout Kernel
 
@@ -21,27 +21,29 @@ Pipeline: `DOM -> O(1) Bucket-Indexed CSS -> Unified Box Tree -> Flex/Inline Lay
 
 | Package | Responsibility |
 | --- | --- |
-| `html/` | Tolerant HTML5-subset tokenizer, named + decimal/hex UTF-8 entity decoder, `<style>` preservation, `<script>` skipping, auto-closing DOM tree builder |
+| `html/` | Tolerant HTML5-subset tokenizer, named + decimal/hex UTF-8 entity decoder, `<style>` and `<script>` preservation, auto-closing DOM tree builder |
 | `css/` | `id`/`class`/`tag`/`*` O(1) bucket-indexed CSS parser, external `<link rel="stylesheet">` collector, `:root` custom properties (`var(--x)`), descendant selectors, specificity sort, inline `style=""`, colors, lengths, grid-column parsing |
 | `img/` | Pure-Dopant PNG decoder (`std/compress/flate`, 8-bit Gray/RGB/Palette/GrayAlpha/RGBA + all 5 scanline filters) + Windows `gdiplus.dll` fallback for JPEG/GIF/BMP with a 6-line `.asm` COM `IUnknown::Release` |
 | `netfetch/` | URL normalization, RFC-3986 relative URL resolution, local `file://` reader, native `winhttp.dll` HTTP/HTTPS text & binary (`fetch_bytes`) fetcher (automatic proxy + gzip/deflate + redirect final URL) |
-| `layout/` | Unified Box tree builder + Flex container layout + Inline leaf wrapper + aspect-ratio `BoxKind.Image` + clickable link hit-testing |
+| `layout/` | Unified Box tree builder + Flex container layout + Inline leaf wrapper + aspect-ratio `BoxKind.Image` + clickable link & DOM element hit-testing |
+| `js/` | Self-contained pure-Dopant L1 JavaScript interpreter (~2.6k LOC): closures, arrow functions, arrays/objects, `Math`, `JSON`, `fetch`, DOM query/mutation, `style`/`classList`, click event dispatch/bubbling, and step-budget protection |
 | `win32/` | UTF-16LE Win32 + ClearType GDI + `HALFTONE` `StretchDIBits` image renderer, double-buffered offscreen `mem_dc`, scalar-only `UiShared` mailbox via `GWLP_USERDATA` + `ref[UiShared]` |
-| `main.dp` | Embedded `about:home`, session CSS & image caches, navigation/history stack, plain-text/Markdown `<pre>` fallback, keyboard shortcuts, `--dump-layout` headless mode |
+| `main.dp` | Embedded `about:home`, session CSS & image caches, `<script>` execution & event bridge, navigation/history stack, plain-text/Markdown `<pre>` fallback, keyboard shortcuts, `--dump-layout` headless mode |
 
 ## Build & Run
 
 From the repository root:
 
 ```powershell
-# Run all 23 unit tests across html, css, img, netfetch, layout
+# Run all 28 unit tests across html, css, img, netfetch, layout, js
 .\build\dopant.exe test experiments\dbrowse\html
 .\build\dopant.exe test experiments\dbrowse\css
 .\build\dopant.exe test experiments\dbrowse\img
 .\build\dopant.exe test experiments\dbrowse\netfetch
 .\build\dopant.exe test experiments\dbrowse\layout
+.\build\dopant.exe test experiments\dbrowse\js
 
-# Build standalone Windows GUI executable (~300 KB, ~0.28 s, no console window)
+# Build standalone Windows GUI executable (~463 KB, ~0.26 s, no console window)
 .\build\dopant.exe build --subsystem gui -o build\dbrowse.exe experiments\dbrowse\main.dp
 
 # Launch interactive browser (defaults to embedded about:home)
@@ -55,8 +57,8 @@ py -3 experiments\dbrowse\smoke.py --shots
 
 ## Current Scope & Future Milestones
 
-- **Implemented:** HTML5-subset + external `<link rel="stylesheet">` / `<style>` / `style=""` CSS + Flex/Inline 2-primitive layout + pure-Dopant PNG (`std/compress/flate`) & GDI+ JPEG/GIF/BMP decoding + WinHTTP HTTPS + Win32 GUI (`--subsystem gui`).
-- **Planned / Not yet implemented:** scripting/JS, forms/cookies, SVG rendering, and asynchronous background image loading.
+- **Implemented:** HTML5-subset + external `<link rel="stylesheet">` / `<style>` / `style=""` CSS + Flex/Inline 2-primitive layout + pure-Dopant PNG (`std/compress/flate`) & GDI+ JPEG/GIF/BMP decoding + pure-Dopant L1 JavaScript interpreter with DOM/click event bridge + WinHTTP HTTPS + Win32 GUI (`--subsystem gui`).
+- **Planned / Not yet implemented:** ES modules / `async`/`await` / full Web APIs, forms/cookies, SVG rendering, and asynchronous background image loading.
 
 ## Language Ergonomics Log
 
