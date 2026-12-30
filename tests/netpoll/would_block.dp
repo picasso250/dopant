@@ -3,6 +3,12 @@
 import "std/net"
 import "../../lib/netpoll"
 
+fun await_read(fd: i64): void {
+    let watches = list[netpoll.Watch] { netpoll.Watch { fd: fd, read: true, write: false } }
+    let ready = netpoll.wait(watches, 2000) ?? panic("poll peer")
+    assert(ready.len == 1 && ready[0].readable, "peer read timed out")
+}
+
 fun main(): void {
     let listener = net.listen("127.0.0.1", 0) ?? panic("listen")
     let port = listener.local_port() ?? panic("port")
@@ -37,15 +43,23 @@ fun main(): void {
     # after orderly peer shutdown must remain some(0), not none.
     let payload = bytes("hey")
     assert((netpoll.try_write(client, payload[..]) ?? panic("try_write")) == some(3), "send success")
-    let got = netpoll.try_read(peer, buffer) ?? panic("read payload")
-    assert(got == some(3), "read must return length")
-    assert(buffer[0] == 'h' && buffer[1] == 'e' && buffer[2] == 'y', "payload")
+    # A successful send does not imply immediate delivery or a single recv.
+    let offset = 0
+    for offset < payload.len {
+        await_read(peer.fd)
+        let got = netpoll.try_read(peer, buffer) ?? panic("read payload")
+        let n = got ?? panic("ready stream would block")
+        assert(n > 0 && offset + n <= payload.len, "read must return length")
+        for i in 0..n { assert(buffer[i] == payload[offset + i], "payload") }
+        offset += n
+    }
 
     match netpoll.try_read(peer, list_fill(0, u8(0))) {
         ok(_) => panic("empty buffer should be an error")
         err(e) => assert(e.as (net.Error) == some(net.Error.InvalidBuffer), "invalid read buffer error lost")
     }
     client.close() ?? panic("close client")
+    await_read(peer.fd)
     assert((netpoll.try_read(peer, buffer) ?? panic("read EOF")) == some(0), "EOF must not become none")
     peer.close() ?? panic("close peer")
     match netpoll.try_read(peer, buffer) {
