@@ -493,9 +493,7 @@ fun emit_call_expr(e: EmitterState, expr: IrExpr): i64 {
         ret 0
     }
     if name == "__str_new" {
-        let slots = spill_args(e, expr.args)
-        emit_stack_load(e, "rcx", slots.data[0])
-        emit_stack_load(e, "rdx", slots.data[1])
+        emit_reg_args(e, expr.args)
         emit_call_inst(e, "_str_alloc")
         ret 0
     }
@@ -536,9 +534,7 @@ fun emit_call_expr(e: EmitterState, expr: IrExpr): i64 {
         ret 0
     }
     if name == "parse_i64" {
-        let slots = spill_args(e, expr.args)
-        emit_call_with_slots(e, slots, "_parse_i64")
-        ret 0
+        ret emit_named_call(e, expr.args, "_parse_i64")
     }
     if name == "list_fill" {
         let elem_name = ""
@@ -549,9 +545,7 @@ fun emit_call_expr(e: EmitterState, expr: IrExpr): i64 {
             elem_name = type_str_repr(vt)
         }
         let el_size = list_element_width(elem_name)
-        let slots = spill_args(e, expr.args)
-        emit_stack_load(e, "rcx", slots.data[0])
-        emit_stack_load(e, "rdx", slots.data[1])
+        emit_reg_args(e, expr.args)
         emit_mov_i(e, "r8", el_size)
         emit_call_inst(e, "_arr_fill")
         ret 0
@@ -559,9 +553,7 @@ fun emit_call_expr(e: EmitterState, expr: IrExpr): i64 {
     if name == "push" {
         let arr_type = expr_type(e, expr.args.data[0])
         let el_size = list_element_width(arr_type.name)
-        let slots = spill_args(e, expr.args)
-        emit_stack_load(e, "rcx", slots.data[0])
-        emit_stack_load(e, "rdx", slots.data[1])
+        emit_reg_args(e, expr.args)
         emit_mov_i(e, "r8", el_size)
         emit_call_inst(e, "_arr_push")
         ret 0
@@ -613,9 +605,7 @@ fun emit_call_expr(e: EmitterState, expr: IrExpr): i64 {
         emit_call_inst(e, "_extend_list")
         ret 0
     }
-    let slots = spill_args(e, expr.args)
-    emit_call_with_slots(e, slots, name)
-    ret 0
+    ret emit_named_call(e, expr.args, name)
 }
 # Qi transports bits in GPRs. XMM0/1 are scratch only, never live over a call.
 # rax is the LHS and rcx the RHS. Reverse '<' comparisons to use A/AE:
@@ -1812,6 +1802,56 @@ fun emit_match(e: EmitterState, expr: IrExpr): i64 {
     emit_label_id(e, "L", end_id)
     ret 0
 }
+fun emit_var_to(e: EmitterState, expr: IrExpr, reg: str): i64 {
+    let slot = find_local_slot_bound(e, expr.name, expr.binding_id)
+    if type_is_u8(find_local_type_bound(e, expr.name, expr.binding_id)) == 1 {
+        out_s(e, "    movzx " + reg + ", byte ")
+        emit_slot_ref(e, slot)
+        ret out_nl(e)
+    }
+    ret emit_stack_load(e, reg, slot)
+}
+
+# Only the suffix of simple loads can go directly into argument registers.
+# Evaluate earlier arguments in source order, spilling across possible calls
+# and mutations. The final complex expression already has its value in rax.
+fun emit_reg_args(e: EmitterState, args: IrExpr[]): i64 {
+    let last = args.len - 1
+    for last >= 0 {
+        let arg = args[last]
+        if arg.kind != IrExprKind.Literal && arg.kind != IrExprKind.String && arg.kind != IrExprKind.Var { break }
+        last -= 1
+    }
+    let slots = list[i64] {}
+    for i in 0..args.len {
+        let arg = args[i]
+        if i < last {
+            emit_expr(e, arg)
+            push(slots, temp_save_rax(e))
+            continue
+        }
+        let reg = "rcx"
+        if i == 1 { reg = "rdx" }
+        if i == 2 { reg = "r8" }
+        if i == 3 { reg = "r9" }
+        if i == last {
+            emit_expr(e, arg)
+            emit_mov(e, reg, "rax")
+        } else if arg.kind == IrExprKind.Var {
+            emit_var_to(e, arg, reg)
+        } else if arg.kind == IrExprKind.String {
+            emit_lea_ref_id(e, reg, "_str_obj_", get_string_id(e, arg.value))
+        } else {
+            emit_mov(e, reg, arg.value)
+        }
+    }
+    ret load_spilled_args(e, slots)
+}
+fun emit_named_call(e: EmitterState, args: IrExpr[], target: str): i64 {
+    if args.len > 4 { ret emit_call_with_slots(e, spill_args(e, args), target) }
+    emit_reg_args(e, args)
+    ret emit_call_inst(e, target)
+}
 fun emit_expr(e: EmitterState, expr: IrExpr): i64 {
     match expr.kind {
         IrExprKind.Float => {
@@ -1898,9 +1938,7 @@ fun emit_expr(e: EmitterState, expr: IrExpr): i64 {
             ret 0
         }
         IrExprKind.DirectCall => {
-            let slots = spill_args(e, expr.args)
-            emit_call_with_slots(e, slots, expr.name)
-            ret 0
+            ret emit_named_call(e, expr.args, expr.name)
         }
         IrExprKind.MapMethod => {
             emit_map_method(e, expr)
@@ -1917,14 +1955,7 @@ fun emit_expr(e: EmitterState, expr: IrExpr): i64 {
                 emit_stack_load(e, "rdx", slot - 8)
                 ret 0
             }
-            if type_is_u8(find_local_type_bound(e, expr.name, expr.binding_id)) == 1 {
-                out_s(e, "    movzx rax, byte ")
-                emit_slot_ref(e, find_local_slot_bound(e, expr.name, expr.binding_id))
-                out_nl(e)
-            } else {
-                emit_stack_load(e, "rax", find_local_slot_bound(e, expr.name, expr.binding_id))
-            }
-            ret 0
+            ret emit_var_to(e, expr, "rax")
         }
         IrExprKind.Call => {
             emit_call_expr(e, expr)
