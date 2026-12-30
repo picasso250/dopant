@@ -395,7 +395,7 @@ fun dom_query_all(node: html.Node, sel: str, out: list[html.Node]): void {
     }
 }
 
-fun dom_get_by_id(node: html.Node, id: str): option[html.Node] {
+pub fun dom_get_by_id(node: html.Node, id: str): option[html.Node] {
     match node.kind {
         html.NodeKind.Element => {
             if html.attr(node, "id") == id { ret some(node) }

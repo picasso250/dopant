@@ -1,0 +1,64 @@
+# Shared headless path for the Windows GUI and portable command line.
+import "std/fs"
+import "../html"
+import "../js"
+import "../layout"
+import "../netfetch"
+
+pub fun home_html(): str {
+    let raw = embed("../home.html")
+    ret str(view(raw))
+}
+
+pub fun dump(raw_target: str, width: i64, clicks: list[str], svg_path: str): void {
+    let target = netfetch.normalize_input(raw_target)
+    let body = ""
+    let status = 200
+    let final_url = target
+    if target == "about:home" {
+        body = home_html()
+    } else {
+        let res = netfetch.fetch(target) ?? panic("fetch failed")
+        status = res.status
+        final_url = res.final_url
+        body = res.body
+    }
+    let dom = html.parse(body)
+    let rt = js.new_runtime(dom, final_url)
+    let n_scripts = js.run_page_scripts(rt)
+    for id in clicks {
+        let node = js.dom_get_by_id(dom, id) ?? panic("no element with id " + id)
+        js.dispatch_click(rt, node)
+    }
+    for msg in rt.errors { eprintln(msg) }
+    let fixed = fun(text: str, style: i64): i64 {
+        let cw = cell_width(style)
+        let cells = 0
+        for i in 0..text.len {
+            let byte = text[i]
+            if byte < 128 { cells += 1 }
+            else if byte >= 192 { cells += 2 }
+        }
+        ret cells * cw
+    }
+    let doc = layout.build_layout(dom, width, fixed)
+    if svg_path.len > 0 {
+        let data = svg(doc, width)
+        let n = fs.write_all(svg_path, view(data)) ?? panic("write SVG failed")
+        assert(n == data.len)
+    }
+    println(f"URL: {final_url}")
+    println(f"STATUS: {status}")
+    println(f"TITLE: {doc.title}")
+    println(f"ITEMS: {doc.items.len}")
+    println(f"LINKS: {doc.links.len}")
+    println(f"SCRIPTS: {n_scripts} (errors={rt.errors.len})")
+    println(f"HEIGHT: {doc.total_height}")
+    let shown = 0
+    for lnk in doc.links {
+        if shown >= 5 { break }
+        println(f"LINK[{shown}]: ({lnk.x},{lnk.y},{lnk.w},{lnk.h}) -> {lnk.href}")
+        shown += 1
+    }
+}
+

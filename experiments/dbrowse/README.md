@@ -2,7 +2,26 @@
 
 A standalone native Windows browser written from scratch in **~7.0k lines of Dopant** across 8 packages — **no LLVM, no GCC, no MSVC, no libc, no WebView2/Chromium**.
 
-## Measured Numbers
+## Portable runner
+
+The same HTML, CSS, JS, click dispatch and layout code also runs without a
+desktop on Windows x64, Linux x64/ARM64 and Apple Silicon. From the repo root:
+
+```sh
+./build/dopant build -o build/dbrowse-cli experiments/dbrowse/cli
+./build/dbrowse-cli about:home --click btn-inc --click btn-add --width 720 --svg build/home.svg
+./build/dbrowse-cli https://example.com/ --svg build/example.svg
+python experiments/dbrowse/check_cli.py
+```
+
+On Windows use the `.exe` suffix. Pass an absolute local path or a file URL
+for local HTML. Clicks target element IDs in order before layout. The static
+SVG draws text and shapes with estimated font metrics. It omits images,
+external stylesheets and live links. Local pages and the embedded home need no
+HTTP client. Remote requests use WinHTTP on Windows and `/usr/bin/curl` on
+POSIX. The JS subset is experimental. Use trusted pages only.
+
+## Original Windows baseline
 
 - **Source size:** **6,962 LOC** production `.dp` across 8 packages (`main.dp`, `html/`, `css/`, `img/`, `netfetch/`, `layout/`, `js/`, `win32/`) + 6-line `com_release.asm` + 421 LOC unit tests (**28/28 passing**)
 - **Standalone binary:** **`474,112` bytes (~463 KB)** native x86-64 Windows PE32+ (`--subsystem gui`, zero console window)
@@ -35,7 +54,7 @@ Pipeline: `DOM -> O(1) Bucket-Indexed CSS -> Unified Box Tree -> Flex/Inline Lay
 From the repository root:
 
 ```powershell
-# Run all 28 unit tests across html, css, img, netfetch, layout, js
+# Run unit tests across html, css, img, netfetch, layout, js
 .\build\dopant.exe test experiments\dbrowse\html
 .\build\dopant.exe test experiments\dbrowse\css
 .\build\dopant.exe test experiments\dbrowse\img

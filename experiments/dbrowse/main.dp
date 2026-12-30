@@ -9,6 +9,7 @@ import "./js"
 import "./netfetch"
 import "./layout"
 import "./win32"
+import "./render"
 
 type BrowserApp {
     win: win32.Window
@@ -27,11 +28,6 @@ type BrowserApp {
     page_css: list[str]
     page_imgs: map[str, img.DecodedImage]
     page_img_sizes: map[str, layout.ImageMeta]
-}
-
-fun home_html(): str {
-    let raw = embed("home.html")
-    ret str(view(raw))
 }
 
 fun escape_html(s: str): str {
@@ -178,7 +174,7 @@ fun navigate(app: BrowserApp, raw_target: str, push_history: bool): void {
 
     if target == "about:home" {
         app.current_url = "about:home"
-        app.raw_html = home_html()
+        app.raw_html = render.home_html()
         app.dom = html.parse(app.raw_html)
         app.js_rt = js.new_runtime(app.dom, app.current_url)
         let n_scripts = js.run_page_scripts(app.js_rt)
@@ -243,44 +239,6 @@ fun scroll_by(app: BrowserApp, delta: i64): void {
     }
 }
 
-fun dump_layout_cli(raw_target: str): void {
-    let target = netfetch.normalize_input(raw_target)
-    let body = ""
-    let status = 200
-    let final_url = target
-    if target == "about:home" {
-        body = home_html()
-    } else {
-        let res = netfetch.fetch(target) ?? panic("fetch failed")
-        status = res.status
-        final_url = res.final_url
-        body = res.body
-    }
-    let dom = html.parse(body)
-    let rt = js.new_runtime(dom, final_url)
-    let n_scripts = js.run_page_scripts(rt)
-    let fixed = fun(text: str, style: i64): i64 {
-        let cw = 8
-        if style == layout.STYLE_H1 { cw = 14 }
-        if style == layout.STYLE_H2 { cw = 12 }
-        ret text.len * cw
-    }
-    let doc = layout.build_layout(dom, 960, fixed)
-    println(f"URL: {final_url}")
-    println(f"STATUS: {status}")
-    println(f"TITLE: {doc.title}")
-    println(f"ITEMS: {doc.items.len}")
-    println(f"LINKS: {doc.links.len}")
-    println(f"SCRIPTS: {n_scripts} (errors={rt.errors.len})")
-    println(f"HEIGHT: {doc.total_height}")
-    let shown = 0
-    for lnk in doc.links {
-        if shown >= 5 { break }
-        println(f"LINK[{shown}]: ({lnk.x},{lnk.y},{lnk.w},{lnk.h}) -> {lnk.href}")
-        shown += 1
-    }
-}
-
 fun main(): void {
     let args = os.args()
     let start_url = "about:home"
@@ -294,7 +252,7 @@ fun main(): void {
     }
 
     if dump_mode {
-        dump_layout_cli(start_url)
+        render.dump(start_url, 960, list[str] {}, "")
         ret
     }
 

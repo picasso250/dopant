@@ -1,0 +1,54 @@
+# Static snapshots contain only drawing primitives, never markup or scripts
+# supplied by the page. Colors in the display list are packed as COLORREF.
+import "std/strings"
+import "../layout"
+
+fun color(c: i64): str {
+    ret "rgb(" + str(c & 255) + "," + str((c >> 8) & 255) + "," + str((c >> 16) & 255) + ")"
+}
+
+fun xml(text: str): str {
+    let clean = list[u8] {}
+    for i in 0..text.len {
+        if text[i] >= 32 { push(clean, text[i]) }
+    }
+    let s = strings.replace_all(str(view(clean)), "&", "&amp;")
+    ret strings.replace_all(strings.replace_all(s, "<", "&lt;"), ">", "&gt;")
+}
+
+fun cell_width(style: i64): i64 {
+    if style == layout.STYLE_H1 { ret 15 }
+    if style == layout.STYLE_H2 { ret 12 }
+    if style == layout.STYLE_H3 { ret 10 }
+    if style == layout.STYLE_SMALL { ret 7 }
+    ret 8
+}
+
+pub fun svg(doc: layout.LayoutDoc, width: i64): list[u8] {
+    let h = doc.total_height
+    let out = bytes(f"<svg xmlns='http://www.w3.org/2000/svg' width='{width}' height='{h}' font-family='monospace' xml:space='preserve'>\n")
+    extend(out, "<title>" + xml(doc.title) + "</title>\n")
+    extend(out, f"<rect width='{width}' height='{h}' fill='" + color(doc.page_bg) + "'/>\n")
+    for it in doc.items {
+        let fill = color(it.color)
+        match it.kind {
+            layout.DrawKind.Rect | layout.DrawKind.Rule => {
+                extend(out, f"<rect x='{it.x}' y='{it.y}' width='{it.w}' height='{it.h}' fill='{fill}'/>\n")
+            }
+            layout.DrawKind.Text => {
+                if it.w <= 0 || strings.trim(it.text).len == 0 { continue }
+                let size = cell_width(it.style) * 5 / 3
+                let y = it.y + (it.h + size) / 2 - 1
+                let style = ""
+                if it.style == layout.STYLE_BOLD || (it.style >= layout.STYLE_H1 && it.style <= layout.STYLE_H3) { style = " font-weight='bold'" }
+                if it.style == layout.STYLE_ITALIC { style = " font-style='italic'" }
+                if it.href.len > 0 { style += " text-decoration='underline'" }
+                extend(out, f"<text x='{it.x}' y='{y}' font-size='{size}' fill='{fill}' textLength='{it.w}' lengthAdjust='spacingAndGlyphs'{style}>")
+                extend(out, xml(it.text) + "</text>\n")
+            }
+            layout.DrawKind.Image => {}
+        }
+    }
+    extend(out, "</svg>\n")
+    ret out
+}

@@ -23,6 +23,8 @@ jobs:
         run: python tests/metrics/test_source_bootstrap.py
       - name: Run language regression tests
         run: python test.py
+      - name: Verify native dbrowse page, script, interaction and snapshot
+        run: python experiments/dbrowse/check_cli.py
       - name: Run deterministic compiler and judge checks
         run: python tests/metrics/run.py --ci
       - name: Publish measured bootstrap durations and executable sizes
@@ -56,6 +58,8 @@ jobs:
         run: python tests/metrics/test_source_bootstrap.py
       - name: Run native Linux language regression tests
         run: python test.py
+      - name: Verify native dbrowse page, script, interaction and snapshot
+        run: python experiments/dbrowse/check_cli.py
       - name: Run deterministic compiler and judge checks
         run: python tests/metrics/run.py --ci
       - name: Publish Linux bootstrap timing and ELF sizes
@@ -92,3 +96,4 @@ jobs:
           ./build/dopant test experiments/dbrowse/css
           ./build/dopant test experiments/dbrowse/layout
           ./build/dopant test experiments/dbrowse/js
+          python experiments/dbrowse/check_cli.py

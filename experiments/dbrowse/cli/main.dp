@@ -1,0 +1,32 @@
+# Portable page runner. Click arguments run in order before the snapshot.
+import "std/os"
+import "../render"
+
+fun main(): void {
+    let args = os.args()
+    let target = "about:home"
+    let width = 960
+    let path = ""
+    let clicks = list[str] {}
+    let i = 1
+    for i < args.len {
+        let arg = args[i]
+        i += 1
+        if arg == "--help" {
+            println("dbrowse-cli [URL] [--width 240..4096] [--click ID]... [--svg FILE]")
+            ret
+        }
+        if arg == "--click" || arg == "--width" || arg == "--svg" {
+            if i >= args.len { panic("missing argument for " + arg) }
+            if arg == "--click" { push(clicks, args[i]) }
+            if arg == "--svg" { path = args[i] }
+            if arg == "--width" { width = parse_i64(args[i]) ?? panic("invalid width") }
+            i += 1
+        } else {
+            if arg.len > 0 && arg[0] == '-' { panic("unknown flag " + arg) }
+            target = arg
+        }
+    }
+    if width < 240 || width > 4096 { panic("width must be 240..4096") }
+    render.dump(target, width, clicks, path)
+}
