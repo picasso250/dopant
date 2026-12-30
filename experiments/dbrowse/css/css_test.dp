@@ -41,12 +41,14 @@ test "parse px and em lengths" {
 }
 
 test "find external stylesheet links and merge order" {
-    let doc = html.parse("<html><head><link rel=\"icon\" href=\"/a.ico\"><link rel=\"stylesheet\" href=\"news.css?v=1\"><style>body { color: #222222; }</style></head><body></body></html>")
-    let hrefs = find_stylesheet_hrefs(doc)
-    assert(hrefs.len == 1 && hrefs[0] == "news.css?v=1")
-    let extra: list[str] = list[str] { "body { color: #111111; background: #f6f6ef; }" }
-    let sheet = extract_stylesheet_with_external(doc, extra)
+    let src = "<style>body { color: #222222; }</style><link rel='icon' href='x'>"
+    src += "<link rel='notstylesheet' href='x'><link rel='alternate stylesheet' href='x'>"
+    src += "<link rel='stylesheet' disabled href='x'><link rel='STYLESHEET' href='news.css?v=1'>"
+    let sheet = extract_stylesheet_with_external(html.parse(src), fun(href: str): str {
+        assert(href == "news.css?v=1")
+        ret "body { color: #111111; background: #f6f6ef; }"
+    })
     assert(sheet.rules.len == 2)
-    # Inline <style> comes after external stylesheet
+    assert(sheet.external_count == 1 && sheet.rules[1].decls[0].val == "#111111")
     assert(sheet.rules[0].order < sheet.rules[1].order)
 }

@@ -30,6 +30,7 @@ pub type Rule {
 }
 
 pub type Stylesheet {
+    external_count: i64
     rules: list[Rule]
     by_id: map[str, list[Rule]]
     by_class: map[str, list[Rule]]
@@ -148,15 +149,11 @@ fun parse_simple_selector(raw: str): SimpleSel {
 fun parse_selector(raw: str): option[Selector] {
     let s = strings.trim(raw)
     if s.len == 0 { ret none }
-    let norm = strings.replace_all(strings.replace_all(strings.replace_all(s, "\r", " "), "\n", " "), "\t", " ")
-    let raw_parts = strings.split(norm, " ")
     let parts: list[SimpleSel] = list[SimpleSel] {}
     let ids = 0
     let classes = 0
     let tags = 0
-    for rp in raw_parts {
-        let tok = strings.trim(rp)
-        if tok.len == 0 { continue }
+    for tok in html.words(s) {
         let sp = parse_simple_selector(tok)
         if sp.invalid { ret none }
         if sp.id.len > 0 { ids += 1 }
@@ -216,6 +213,7 @@ fun index_rule(sheet: Stylesheet, r: Rule): void {
 
 pub fun empty_stylesheet(): Stylesheet {
     ret Stylesheet {
+        external_count: 0,
         rules: list[Rule] {},
         by_id: map[str, list[Rule]] {},
         by_class: map[str, list[Rule]] {},
@@ -278,86 +276,41 @@ pub fun parse_stylesheet(src: str): Stylesheet {
     ret sheet
 }
 
-fun collect_links(node: html.Node, out: list[str]): void {
-    match node.kind {
-        html.NodeKind.Element => {
-            if node.tag == "link" {
-                let rel = strings.lower_ascii(html.attr(node, "rel"))
-                let href = strings.trim(html.attr(node, "href"))
-                if strings.contains(rel, "stylesheet") && href.len > 0 && !strings.starts_with(strings.lower_ascii(href), "data:") {
-                    push(out, href)
-                }
-                ret
+# Styles share one cascade. A later link can override an earlier style block.
+fun collect_styles(node: html.Node, sheet: Stylesheet, load: fun(str): str): void {
+    if node.tag == "style" {
+        append_stylesheet(sheet, html.text_content(node))
+        ret
+    }
+    if node.tag == "link" {
+        let href = strings.trim(html.attr(node, "href"))
+        let rel = strings.lower_ascii(html.attr(node, "rel"))
+        if href.len == 0 || node.attrs["disabled"] != none || strings.starts_with(strings.lower_ascii(href), "data:") { ret }
+        let use = false
+        for token in html.words(rel) {
+            if token == "alternate" { ret }
+            if token == "stylesheet" { use = true }
+        }
+        if use && sheet.external_count < 6 {
+            let text = load(href)
+            if text.len > 0 {
+                sheet.external_count += 1
+                append_stylesheet(sheet, text)
             }
         }
-        html.NodeKind.Document | html.NodeKind.Text => {}
+        ret
     }
-    for child in node.children {
-        collect_links(child, out)
-    }
+    for child in node.children { collect_styles(child, sheet, load) }
 }
 
-pub fun find_stylesheet_hrefs(root: html.Node): list[str] {
-    let out: list[str] = list[str] {}
-    collect_links(root, out)
-    ret out
-}
-
-pub fun extract_stylesheet_with_external(root: html.Node, extra_css: list[str]): Stylesheet {
+pub fun extract_stylesheet_with_external(root: html.Node, load: fun(str): str): Stylesheet {
     let sheet = empty_stylesheet()
-    for css_text in extra_css {
-        append_stylesheet(sheet, css_text)
-    }
-    let buf: list[u8] = list[u8] {}
-    collect_style_text(root, buf)
-    if buf.len > 0 {
-        append_stylesheet(sheet, str(view(buf)))
-    }
+    collect_styles(root, sheet, load)
     ret sheet
 }
 
-fun collect_style_text(node: html.Node, out: list[u8]): void {
-    match node.kind {
-        html.NodeKind.Element => {
-            if node.tag == "style" {
-                extend(out, html.text_content(node))
-                push(out, '\n')
-                ret
-            }
-        }
-        html.NodeKind.Document | html.NodeKind.Text => {}
-    }
-    for child in node.children {
-        collect_style_text(child, out)
-    }
-}
-
 pub fun extract_stylesheet(root: html.Node): Stylesheet {
-    let buf: list[u8] = list[u8] {}
-    collect_style_text(root, buf)
-    if buf.len == 0 { ret empty_stylesheet() }
-    ret parse_stylesheet(str(view(buf)))
-}
-
-fun class_list(node: html.Node): list[str] {
-    let cls = html.attr(node, "class")
-    let out: list[str] = list[str] {}
-    if cls.len == 0 { ret out }
-    let norm = strings.replace_all(strings.replace_all(cls, "\t", " "), "\n", " ")
-    for p in strings.split(norm, " ") {
-        if p.len > 0 { push(out, p) }
-    }
-    ret out
-}
-
-fun has_class(node: html.Node, want: str): bool {
-    let cls = html.attr(node, "class")
-    if cls.len == 0 { ret false }
-    let norm = strings.replace_all(strings.replace_all(cls, "\t", " "), "\n", " ")
-    for p in strings.split(norm, " ") {
-        if p == want { ret true }
-    }
-    ret false
+    ret extract_stylesheet_with_external(root, fun(href: str): str { ret "" })
 }
 
 fun matches_simple(node: html.Node, sel: SimpleSel): bool {
@@ -366,7 +319,7 @@ fun matches_simple(node: html.Node, sel: SimpleSel): bool {
     if sel.tag.len > 0 && node.tag != sel.tag { ret false }
     if sel.id.len > 0 && html.attr(node, "id") != sel.id { ret false }
     for c in sel.classes {
-        if !has_class(node, c) { ret false }
+        if !html.has_class(node, c) { ret false }
     }
     ret true
 }
@@ -597,7 +550,7 @@ pub fun matched_decls(sheet: Stylesheet, node: html.Node, ancestors: list[html.N
             none => {}
         }
     }
-    for cls in class_list(node) {
+    for cls in html.words(html.attr(node, "class")) {
         match sheet.by_class[cls] {
             some(b) => collect_bucket(matched, seen, b, node, ancestors)
             none => {}

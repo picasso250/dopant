@@ -1,6 +1,7 @@
 # Shared headless path for the Windows GUI and portable command line.
 import "std/fs"
 import "../html"
+import "../css"
 import "../js"
 import "../layout"
 import "../netfetch"
@@ -8,6 +9,27 @@ import "../netfetch"
 pub fun home_html(): str {
     let raw = embed("../home.html")
     ret str(view(raw))
+}
+
+pub fun styles(dom: html.Node, base: str, cache: map[str, str]): css.Stylesheet {
+    if base == "about:home" { ret css.extract_stylesheet(dom) }
+    # Count failed requests too. Duplicate links still participate in the cascade.
+    let tried = map[str, bool] {}
+    let load = fun(href: str): str {
+        let address = netfetch.resource_url(base, href)
+        if address.len == 0 { ret "" }
+        match cache[address] {
+            some(text) => ret text
+            none => {}
+        }
+        if tried.len >= 6 || tried[address] != none { ret "" }
+        tried[address] = true
+        let res = netfetch.fetch(address) ?? ret ""
+        if res.status < 200 || res.status >= 300 { ret "" }
+        cache[address] = res.body
+        ret res.body
+    }
+    ret css.extract_stylesheet_with_external(dom, load)
 }
 
 pub fun dump(raw_target: str, width: i64, clicks: list[str], svg_path: str): void {
@@ -41,7 +63,8 @@ pub fun dump(raw_target: str, width: i64, clicks: list[str], svg_path: str): voi
         }
         ret cells * cw
     }
-    let doc = layout.build_layout(dom, width, fixed)
+    let sheet = styles(dom, final_url, map[str, str] {})
+    let doc = layout.build_layout_full(dom, width, sheet, map[str, layout.ImageMeta] {}, fixed)
     if svg_path.len > 0 {
         let data = svg(doc, width)
         let n = fs.write_all(svg_path, view(data)) ?? panic("write SVG failed")

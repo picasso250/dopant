@@ -1,4 +1,5 @@
 import "../html"
+import "../css"
 
 fun fixed_measure(text: str, style: i64): i64 {
     let cw = 8
@@ -111,7 +112,7 @@ test "flex row space-between and degraded grid columns" {
 test "image box scales with aspect ratio inside grid" {
     let src = "<html><body><div style=\"display: grid; grid-template-columns: 1fr 1fr; gap: 16px;\"><div><img src=\"a.png\" style=\"width: 100%;\"></div><div><img src=\"b.png\" style=\"width: 100%;\"></div></div></body></html>"
     let imgs: map[str, ImageMeta] = map[str, ImageMeta] { "a.png": ImageMeta { w: 1000, h: 500 }, "b.png": ImageMeta { w: 1000, h: 500 } }
-    let doc = build_layout_full(html.parse(src), 648, list[str] {}, imgs, fixed_measure)
+    let doc = build_layout_full(html.parse(src), 648, css.empty_stylesheet(), imgs, fixed_measure)
     let count = 0
     for it in doc.items {
         match it.kind {

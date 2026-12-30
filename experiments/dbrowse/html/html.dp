@@ -45,6 +45,29 @@ fun is_ascii_space(b: u8): bool {
     ret b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == u8(12)
 }
 
+# HTML class and rel attributes and CSS selectors use ASCII whitespace.
+pub fun words(s: str): list[str] {
+    let out = list[str] {}
+    let i = 0
+    for i < s.len {
+        for i < s.len && is_ascii_space(s[i]) { i += 1 }
+        let start = i
+        for i < s.len && !is_ascii_space(s[i]) { i += 1 }
+        if i > start { push(out, s[start..i]) }
+    }
+    ret out
+}
+
+pub fun has_class(node: Node, want: str): bool {
+    let raw = attr(node, "class")
+    if want.len == 0 || raw.len < want.len { ret false }
+    if raw.len == want.len { ret raw == want }
+    for token in words(raw) {
+        if token == want { ret true }
+    }
+    ret false
+}
+
 fun is_tag_name_char(b: u8): bool {
     let v = i64(b)
     if v >= 65 && v <= 90 { ret true }

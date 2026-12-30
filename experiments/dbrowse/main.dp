@@ -28,7 +28,7 @@ type BrowserApp {
     hover_clickable: bool
     css_cache: map[str, str]
     img_cache: map[str, img.DecodedImage]
-    page_css: list[str]
+    page_css: css.Stylesheet
     page_imgs: map[str, img.DecodedImage]
     page_img_sizes: map[str, layout.ImageMeta]
 }
@@ -65,44 +65,17 @@ fun signed_high16(v: i64): i64 {
 }
 
 fun load_page_resources(app: BrowserApp): void {
-    app.page_css = list[str] {}
+    app.page_css = render.styles(app.dom, app.current_url, app.css_cache)
     app.page_imgs = map[str, img.DecodedImage] {}
     app.page_img_sizes = map[str, layout.ImageMeta] {}
     if app.current_url == "about:home" { ret }
-
-    # External <link rel="stylesheet"> (capped at 6 per page, cached by resolved URL)
-    let css_hrefs = css.find_stylesheet_hrefs(app.dom)
-    let css_loaded = 0
-    for href in css_hrefs {
-        if css_loaded >= 6 { break }
-        let resolved = netfetch.resolve_url(app.current_url, href)
-        if resolved.len == 0 { continue }
-        match app.css_cache[resolved] {
-            some(cached) => {
-                push(app.page_css, cached)
-                css_loaded += 1
-            }
-            none => {
-                match netfetch.fetch(resolved) {
-                    ok(res) => {
-                        if res.status >= 200 && res.status < 400 && res.body.len > 0 {
-                            app.css_cache[resolved] = res.body
-                            push(app.page_css, res.body)
-                            css_loaded += 1
-                        }
-                    }
-                    err(_) => {}
-                }
-            }
-        }
-    }
 
     # Images <img src="..."> (capped at 20 per page, cached by resolved URL)
     let img_srcs = layout.find_image_srcs(app.dom)
     let imgs_loaded = 0
     for src in img_srcs {
         if imgs_loaded >= 20 { break }
-        let resolved = netfetch.resolve_url(app.current_url, src)
+        let resolved = netfetch.resource_url(app.current_url, src)
         if resolved.len == 0 { continue }
         match app.img_cache[resolved] {
             some(im) => {
@@ -237,7 +210,7 @@ fun navigate(app: BrowserApp, raw_target: str, push_history: bool): void {
     load_page_resources(app)
     app.scroll_y = 0
     relayout(app)
-    app.base_status = f"{status} · {app.page_css.len} css · {app.page_imgs.len} img · {n_scripts} js"
+    app.base_status = f"{status} · {app.page_css.external_count} css · {app.page_imgs.len} img · {n_scripts} js"
     jump_to_fragment(app, app.current_url)
     let title = app.doc.title
     if title.len == 0 { title = app.current_url }
@@ -306,7 +279,7 @@ fun main(): void {
         hover_clickable: false,
         css_cache: map[str, str] {},
         img_cache: map[str, img.DecodedImage] {},
-        page_css: list[str] {},
+        page_css: css.empty_stylesheet(),
         page_imgs: map[str, img.DecodedImage] {},
         page_img_sizes: map[str, layout.ImageMeta] {}
     }
@@ -446,6 +419,7 @@ fun main(): void {
                         cancelled = js.dispatch_click(app.js_rt, nd)
                         if app.js_rt.dirty {
                             app.js_rt.dirty = false
+                            app.page_css = render.styles(app.dom, app.current_url, app.css_cache)
                             relayout(app)
                             if app.js_rt.title_changed {
                                 app.js_rt.title_changed = false

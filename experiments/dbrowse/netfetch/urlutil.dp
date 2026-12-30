@@ -60,6 +60,13 @@ fun origin_of(u: url.URL): str {
     ret scheme + "://" + u.authority
 }
 
+# Subresources of a network document cannot read local files.
+pub fun resource_url(base: str, raw: str): str {
+    let resolved = resolve_url(base, raw)
+    if strings.starts_with(resolved, "file:") && !strings.starts_with(base, "file:") { ret "" }
+    ret resolved
+}
+
 pub fun resolve_url(base_raw: str, href_raw: str): str {
     let href = strings.trim(href_raw)
     if href.len == 0 { ret base_raw }

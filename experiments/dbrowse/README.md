@@ -16,9 +16,9 @@ python experiments/dbrowse/check_cli.py
 
 On Windows use the `.exe` suffix. Pass an absolute local path or a file URL
 for local HTML. Clicks target element IDs in order before layout. The static
-SVG draws text and shapes with estimated font metrics. It omits images,
-external stylesheets and live links. Local pages and the embedded home need no
-HTTP client. Remote requests use WinHTTP on Windows and `/usr/bin/curl` on
+SVG draws text and shapes with estimated font metrics. It omits images and live links. Both renderers process linked stylesheets
+and style blocks in document order, with up to six external stylesheets.
+The embedded home and local-only pages need no HTTP client. Remote requests use WinHTTP on Windows and `/usr/bin/curl` on
 POSIX. The JS subset is experimental. Use trusted pages only.
 
 ## Interaction

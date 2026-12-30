@@ -359,15 +359,6 @@ fun env_set(env: Env, name: str, val: Val): bool {
 
 # ---- DOM helpers ----
 
-fun node_has_class(node: html.Node, cls: str): bool {
-    let raw = html.attr(node, "class")
-    if raw.len == 0 { ret false }
-    for part in strings.split(raw, " ") {
-        if strings.trim(part) == cls { ret true }
-    }
-    ret false
-}
-
 fun match_simple_selector(node: html.Node, sel: str): bool {
     match node.kind {
         html.NodeKind.Element => {}
@@ -380,13 +371,13 @@ fun match_simple_selector(node: html.Node, sel: str): bool {
         ret html.attr(node, "id") == s[1..s.len]
     }
     if s[0] == '.' {
-        ret node_has_class(node, s[1..s.len])
+        ret html.has_class(node, s[1..s.len])
     }
     match strings.find(s, ".") {
         some(dot) => {
             let tag = strings.lower_ascii(s[0..dot])
             let cls = s[dot + 1..s.len]
-            ret node.tag == tag && node_has_class(node, cls)
+            ret node.tag == tag && html.has_class(node, cls)
         }
         none => {}
     }
@@ -520,24 +511,15 @@ fun style_set(node: html.Node, js_prop: str, val: str): void {
     node.attrs["style"] = strings.join(view(kept), "; ")
 }
 
-fun classlist_tokens(node: html.Node): list[str] {
-    let out: list[str] = list[str] {}
-    for part in strings.split(html.attr(node, "class"), " ") {
-        let t = strings.trim(part)
-        if t.len > 0 { push(out, t) }
-    }
-    ret out
-}
-
 fun classlist_add(node: html.Node, cls: str): void {
-    if cls.len == 0 || node_has_class(node, cls) { ret }
-    let toks = classlist_tokens(node)
+    if cls.len == 0 || html.has_class(node, cls) { ret }
+    let toks = html.words(html.attr(node, "class"))
     push(toks, cls)
     node.attrs["class"] = strings.join(view(toks), " ")
 }
 
 fun classlist_remove(node: html.Node, cls: str): void {
-    let toks = classlist_tokens(node)
+    let toks = html.words(html.attr(node, "class"))
     let kept: list[str] = list[str] {}
     for t in toks {
         if t != cls { push(kept, t) }
@@ -814,11 +796,8 @@ fun call_native(rt: JsRuntime, name: str, this_val: Val, args: list[Val]): EvalR
     # Synchronous L1 fetch(url) returning a response object with .ok, .status, .body, .text(), .json(), .then()
     if name == "fetch" {
         let raw_url = to_str(arg_or(args, 0))
-        let resolved = netfetch.resolve_url(rt.base_url, raw_url)
-        if resolved.len == 0 { resolved = raw_url }
-        if strings.starts_with(resolved, "file:") && !strings.starts_with(rt.base_url, "file:") {
-            ret js_throw(rt, "fetch: local files require a local page")
-        }
+        let resolved = netfetch.resource_url(rt.base_url, raw_url)
+        if resolved.len == 0 { ret js_throw(rt, "fetch: invalid URL or local file on remote page") }
         let resp: map[str, Val] = map[str, Val] {}
         match netfetch.fetch(resolved) {
             ok(r) => {
@@ -1196,7 +1175,7 @@ fun call_native(rt: JsRuntime, name: str, this_val: Val, args: list[Val]): EvalR
     }
     if name == "ClassList.contains" {
         match this_val.elem {
-            some(nd) => ret EvalRes { flow: FlowKind.Normal, val: v_bool(node_has_class(nd, to_str(arg_or(args, 0)))) }
+            some(nd) => ret EvalRes { flow: FlowKind.Normal, val: v_bool(html.has_class(nd, to_str(arg_or(args, 0)))) }
             none => ret EvalRes { flow: FlowKind.Normal, val: v_bool(false) }
         }
     }
@@ -1204,7 +1183,7 @@ fun call_native(rt: JsRuntime, name: str, this_val: Val, args: list[Val]): EvalR
         match this_val.elem {
             some(nd) => {
                 let cls = to_str(arg_or(args, 0))
-                if node_has_class(nd, cls) {
+                if html.has_class(nd, cls) {
                     classlist_remove(nd, cls)
                     rt.dirty = true
                     ret EvalRes { flow: FlowKind.Normal, val: v_bool(false) }

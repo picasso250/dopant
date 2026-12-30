@@ -1315,7 +1315,7 @@ fun paint_box(box: Box, ax: i64, ay: i64, items: list[DisplayItem], links: list[
     }
 }
 
-pub fun build_layout_full(root: html.Node, viewport_w: i64, extra_css: list[str], img_sizes: map[str, ImageMeta], measure: fun(str, i64): i64): LayoutDoc {
+pub fun build_layout_full(root: html.Node, viewport_w: i64, sheet: css.Stylesheet, img_sizes: map[str, ImageMeta], measure: fun(str, i64): i64): LayoutDoc {
     let w = viewport_w
     if w < 240 { w = 240 }
     let max_content = 940
@@ -1326,7 +1326,6 @@ pub fun build_layout_full(root: html.Node, viewport_w: i64, extra_css: list[str]
         left = (w - max_content) / 2
     }
 
-    let sheet = css.extract_stylesheet_with_external(root, extra_css)
     let bc = BuildCtx {
         sheet: sheet,
         ancestors: list[html.Node] {},
@@ -1353,7 +1352,7 @@ pub fun build_layout_full(root: html.Node, viewport_w: i64, extra_css: list[str]
 }
 
 pub fun build_layout(root: html.Node, viewport_w: i64, measure: fun(str, i64): i64): LayoutDoc {
-    ret build_layout_full(root, viewport_w, list[str] {}, map[str, ImageMeta] {}, measure)
+    ret build_layout_full(root, viewport_w, css.extract_stylesheet(root), map[str, ImageMeta] {}, measure)
 }
 
 pub fun hit_test_link(doc: LayoutDoc, x: i64, doc_y: i64): str {

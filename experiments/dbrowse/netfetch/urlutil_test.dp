@@ -13,6 +13,7 @@ test "resolve relative urls" {
     assert(resolve_url(base, "https://dopant.pages.dev/") == "https://dopant.pages.dev/")
     assert(resolve_url(base, "?p=2") == "https://news.ycombinator.com/news?p=2")
     assert(resolve_url(base, "javascript:void(0)") == "")
+    assert(resource_url(base, "file:///etc/example.css") == "")
 }
 
 test "resolve nested dot segments" {
@@ -24,5 +25,5 @@ test "resolve nested dot segments" {
 
 test "resolve relative file url" {
     let base = "file:///C:/Users/MECHREV/tmp/page1.html"
-    assert(resolve_url(base, "page2.html") == "file:///C:/Users/MECHREV/tmp/page2.html")
+    assert(resource_url(base, "page2.html") == "file:///C:/Users/MECHREV/tmp/page2.html")
 }
