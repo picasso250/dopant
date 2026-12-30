@@ -19,7 +19,7 @@ pub fun normalize_input(raw: str): str {
     ret "https://" + s
 }
 
-fun strip_fragment(s: str): str {
+pub fun strip_fragment(s: str): str {
     match strings.find(s, "#") {
         some(idx) => ret s[0..idx]
         none => ret s

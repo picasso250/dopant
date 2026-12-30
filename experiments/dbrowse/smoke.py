@@ -216,6 +216,8 @@ def run_interactive_fixture(exe: str):
                 "<h1>Second Page Reached!</h1>"
                 '<p id="msg">Navigation succeeded. <a href="page1.html">Back to first</a></p>'
                 '<div style="display:flex;gap:8px;margin-top:8px"><button id="js-btn" style="background:#b7ef48;padding:10px">Run JS</button></div>'
+                '<p><a href="#end%20section">Jump to the end</a></p>'
+                f'{filler}<h2 id="end section">At the end</h2>'
                 "<script>"
                 "let c = 0;"
                 "document.getElementById('js-btn').addEventListener('click', () => {"
@@ -271,6 +273,23 @@ def run_interactive_fixture(exe: str):
             time.sleep(0.2)
             _, _, img_p2_after = capture_window_rgb(hwnd)
             assert img_p2_after != img_p2, "Expected JS click to mutate DOM and repaint pixels"
+
+            # Same-document navigation must preserve the running script and
+            # return to the prior scroll position in both directions.
+            anchor = find_blue_link_pixel(w2, h2, img_p2_after)
+            assert anchor is not None
+            ax, ay = anchor
+            user32.PostMessageW(hwnd, WM_LBUTTONDOWN, 1, (ay << 16) | ax)
+            time.sleep(0.2)
+            _, _, jumped = capture_window_rgb(hwnd)
+            assert find_green_button_pixel(w2, h2, jumped) is None, "anchor did not scroll"
+            for vk, at_top in [(37, True), (39, False), (37, True)]:
+                user32.PostMessageW(hwnd, 0x0104, vk, 1 << 29)  # WM_SYSKEYDOWN + Alt
+                time.sleep(0.2)
+                _, _, restored = capture_window_rgb(hwnd)
+                assert (find_green_button_pixel(w2, h2, restored) is not None) == at_top
+            user32.PostMessageW(hwnd, WM_LBUTTONDOWN, 1, (by << 16) | bx)
+            wait_title(hwnd, "JS Clicked 2")
 
             # 3) Click Back button via WM_COMMAND
             user32.PostMessageW(hwnd, WM_COMMAND, ID_BTN_BACK, 0)

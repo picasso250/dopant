@@ -74,6 +74,7 @@ pub let WM_ERASEBKGND = 20
 pub let WM_SETCURSOR = 32
 pub let WM_SETFONT = 48
 pub let WM_KEYDOWN = 256
+pub let WM_SYSKEYDOWN = 260
 pub let WM_COMMAND = 273
 pub let WM_MOUSEMOVE = 512
 pub let WM_LBUTTONDOWN = 513

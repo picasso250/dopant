@@ -1,6 +1,7 @@
 # dbrowse — Minimal native Win32 HTML browser written in Dopant.
 
 import "std/os"
+import "std/net/url"
 import "std/strings"
 import "./html"
 import "./css"
@@ -11,14 +12,16 @@ import "./layout"
 import "./win32"
 import "./render"
 
+type Visit { address: str, y: i64 }
+
 type BrowserApp {
     win: win32.Window
     current_url: str
-    raw_html: str
     dom: html.Node
     js_rt: js.JsRuntime
     doc: layout.LayoutDoc
-    history: list[str]
+    history: list[Visit]
+    forward: list[Visit]
     scroll_y: i64
     base_status: str
     hover_href: str
@@ -157,77 +160,102 @@ fun repaint(app: BrowserApp): void {
     win32.render_doc(app.win, app.doc, app.page_imgs, app.scroll_y, current_status(app))
 }
 
+fun current_visit(app: BrowserApp): Visit {
+    ret Visit { address: app.current_url, y: app.scroll_y }
+}
+
+fun jump_to_fragment(app: BrowserApp, target: str): void {
+    let hash = strings.find(target, "#") ?? ret
+    let raw = target[hash + 1..]
+    let id = url.path_unescape(raw) ?? raw
+    if id.len == 0 { app.scroll_y = 0 }
+    else {
+        for rect in app.doc.clicks {
+            if html.attr(rect.node, "id") == id || (rect.node.tag == "a" && html.attr(rect.node, "name") == id) {
+                app.scroll_y = rect.y - 8
+                clamp_scroll(app)
+                ret
+            }
+        }
+        if strings.lower_ascii(id) == "top" { app.scroll_y = 0 }
+    }
+}
+
+fun set_address(app: BrowserApp, address: str): void {
+    app.current_url = address
+    app.hover_href = ""
+    app.hover_clickable = false
+    app.win.shared.hovering_link = 0
+    win32.set_url_box(app.win, address)
+}
+
 fun navigate(app: BrowserApp, raw_target: str, push_history: bool): void {
     let target = netfetch.normalize_input(raw_target)
     if target.len == 0 { ret }
 
     if push_history && app.current_url.len > 0 && app.current_url != target {
-        push(app.history, app.current_url)
+        push(app.history, current_visit(app))
+        app.forward = list[Visit] {}
     }
 
-    win32.set_url_box(app.win, target)
+    let base = netfetch.strip_fragment(target)
+    if push_history && target != base && base == netfetch.strip_fragment(app.current_url) {
+        set_address(app, target)
+        jump_to_fragment(app, target)
+        repaint(app)
+        ret
+    }
+    set_address(app, target)
     win32.set_title(app.win, "Loading... — dbrowse")
     app.base_status = "Loading " + target + " ..."
-    app.hover_href = ""
-    app.win.shared.hovering_link = 0
     repaint(app)
 
-    if target == "about:home" {
-        app.current_url = "about:home"
-        app.raw_html = render.home_html()
-        app.dom = html.parse(app.raw_html)
-        app.js_rt = js.new_runtime(app.dom, app.current_url)
-        let n_scripts = js.run_page_scripts(app.js_rt)
-        app.js_rt.dirty = false
-        load_page_resources(app)
-        app.scroll_y = 0
-        relayout(app)
-        app.base_status = f"about:home · {app.doc.items.len} items · {app.doc.links.len} links · {n_scripts} js"
+    let source = ""
+    let status = "about:home"
+    if base == "about:home" {
+        source = render.home_html()
     } else {
-        match netfetch.fetch(target) {
+        match netfetch.fetch(base) {
             ok(res) => {
-                app.current_url = res.final_url
-                win32.set_url_box(app.win, res.final_url)
-                let html_src = res.body
+                set_address(app, res.final_url + target[base.len..])
+                source = res.body
                 if is_plain_text(res.content_type, res.final_url) {
-                    html_src = "<html><head><title>" + escape_html(res.final_url) + "</title></head><body><pre>" + escape_html(res.body) + "</pre></body></html>"
+                    source = "<html><head><title>" + escape_html(res.final_url) + "</title></head><body><pre>" + escape_html(res.body) + "</pre></body></html>"
                 }
-                app.raw_html = html_src
-                app.dom = html.parse(html_src)
-                app.js_rt = js.new_runtime(app.dom, app.current_url)
-                let n_scripts = js.run_page_scripts(app.js_rt)
-                app.js_rt.dirty = false
-                load_page_resources(app)
-                app.scroll_y = 0
-                relayout(app)
-                app.base_status = f"HTTP {res.status} · {res.body.len} B · {app.page_css.len} css · {app.page_imgs.len} img · {n_scripts} js"
+                status = f"HTTP {res.status} · {res.body.len} B"
             }
             err(e) => {
-                app.current_url = target
-                app.raw_html = error_html(target, str(e))
-                app.dom = html.parse(app.raw_html)
-                app.js_rt = js.new_runtime(app.dom, app.current_url)
-                app.page_css = list[str] {}
-                app.page_imgs = map[str, img.DecodedImage] {}
-                app.page_img_sizes = map[str, layout.ImageMeta] {}
-                app.scroll_y = 0
-                relayout(app)
-                app.base_status = "Error: " + str(e)
+                source = error_html(target, str(e))
+                status = "Error: " + str(e)
             }
         }
     }
-
+    app.dom = html.parse(source)
+    app.js_rt = js.new_runtime(app.dom, app.current_url)
+    let n_scripts = js.run_page_scripts(app.js_rt)
+    app.js_rt.dirty = false
+    load_page_resources(app)
+    app.scroll_y = 0
+    relayout(app)
+    app.base_status = f"{status} · {app.page_css.len} css · {app.page_imgs.len} img · {n_scripts} js"
+    jump_to_fragment(app, app.current_url)
     let title = app.doc.title
     if title.len == 0 { title = app.current_url }
     win32.set_title(app.win, title + " — dbrowse")
     repaint(app)
 }
 
-fun go_back(app: BrowserApp): void {
-    match pop(app.history) {
-        some(prev) => navigate(app, prev, false)
-        none => {}
+fun traverse(app: BrowserApp, from: list[Visit], to: list[Visit]): void {
+    let visit = pop(from) ?? ret
+    push(to, current_visit(app))
+    if netfetch.strip_fragment(visit.address) == netfetch.strip_fragment(app.current_url) {
+        set_address(app, visit.address)
+    } else {
+        navigate(app, visit.address, false)
     }
+    app.scroll_y = visit.y
+    clamp_scroll(app)
+    repaint(app)
 }
 
 fun scroll_by(app: BrowserApp, delta: i64): void {
@@ -267,11 +295,11 @@ fun main(): void {
     let app = BrowserApp {
         win: win,
         current_url: "",
-        raw_html: "",
         dom: empty_dom,
         js_rt: js.new_runtime(empty_dom, ""),
         doc: empty_doc,
-        history: list[str] {},
+        history: list[Visit] {},
+        forward: list[Visit] {},
         scroll_y: 0,
         base_status: "Ready",
         hover_href: "",
@@ -313,10 +341,16 @@ fun main(): void {
             continue
         }
 
-        # Alt+Left navigates back
-        if mid == win32.WM_KEYDOWN && msg.wparam == 37 && win32.is_alt_down() {
-            go_back(app)
-            continue
+        # Alt shortcuts arrive as WM_SYSKEYDOWN with context bit 29.
+        if (mid == win32.WM_SYSKEYDOWN && (msg.lparam & 536870912) != 0) || (mid == win32.WM_KEYDOWN && win32.is_alt_down()) {
+            if msg.wparam == 37 {
+                traverse(app, app.history, app.forward)
+                continue
+            }
+            if msg.wparam == 39 {
+                traverse(app, app.forward, app.history)
+                continue
+            }
         }
 
         # Page keyboard scrolling (only when URL edit box does not have focus)
@@ -351,7 +385,7 @@ fun main(): void {
                 continue
             }
             if vk == 8 {
-                go_back(app)
+                traverse(app, app.history, app.forward)
                 continue
             }
         }
@@ -446,7 +480,7 @@ fun main(): void {
             let cmd = win.shared.pending_cmd
             win.shared.pending_cmd = 0
             if cmd == win32.ID_BTN_BACK {
-                go_back(app)
+                traverse(app, app.history, app.forward)
             } else if cmd == win32.ID_BTN_GO {
                 let typed = win32.get_url_box(win)
                 win32.focus_page(win)
