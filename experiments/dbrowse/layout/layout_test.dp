@@ -1,4 +1,5 @@
 import "../html"
+import "std/encoding/utf8"
 import "../css"
 
 fun fixed_measure(text: str, style: i64): i64 {
@@ -37,6 +38,29 @@ test "merge words within a line without crossing link, style or wrap boundaries"
         if it.text == "two words" && it.href == "/a" { joined = true }
     }
     assert(joined)
+}
+
+test "oversized links and code wrap without losing Unicode, spaces or blank lines" {
+    let link = "abcdefghijklmnopqrstuvwxyz0123456789"
+    let code = "  01234567890123456789中文测试 and more"
+    let doc = build_layout(html.parse("<a href='/go'>" + link + "</a><pre>" + code + "\n\nend</pre>"), 260, fixed_measure)
+    let plain = ""
+    let pre = ""
+    let last_y = 0
+    for it in doc.items {
+        if it.kind != DrawKind.Text { continue }
+        assert(it.x + it.w <= 260 - 24)
+        if it.href == "/go" { plain += it.text }
+        if it.style == STYLE_CODE {
+            assert(it.w <= 260 - 48 - 24)
+            assert(utf8.valid(it.text))
+            if it.text == "end" { assert(it.y == last_y + it.h * 2) }
+            last_y = it.y
+            pre += it.text
+        }
+    }
+    assert(doc.links.len == 2 && plain == link)
+    assert(pre == code + "end")
 }
 
 test "layout handles pre code blocks and lists" {

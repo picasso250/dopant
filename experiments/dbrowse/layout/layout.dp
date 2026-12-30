@@ -918,6 +918,25 @@ fun place_fragment(ist: InlineState, run: InlineRun, start: i64, buf: list[u8]):
     truncate(buf, 0)
 }
 
+# A single oversized word or preformatted line has no horizontal scrollbar.
+# Split only at code point boundaries. Always take at least one character.
+fun fit_prefix(s: str, width: i64, style: i64, measure: fun(str, i64): i64): str {
+    let lo = 0
+    let hi = s.len
+    for lo < hi {
+        let mid = (lo + hi + 1) / 2
+        let end = mid
+        for end < s.len && (s[end] & 192) == 128 { end += 1 }
+        if measure(s[0..end], style) <= width { lo = end }
+        else { hi = mid - 1 }
+    }
+    if lo == 0 {
+        lo = 1
+        for lo < s.len && (s[lo] & 192) == 128 { lo += 1 }
+    }
+    ret s[0..lo]
+}
+
 fun layout_inline_leaf(box: Box, avail_w: i64, shrink_wrap: bool, measure: fun(str, i64): i64): void {
     let target_w = avail_w
     if box.fixed_w > 0 && box.fixed_w < target_w { target_w = box.fixed_w }
@@ -949,16 +968,13 @@ fun layout_inline_leaf(box: Box, avail_w: i64, shrink_wrap: bool, measure: fun(s
             }
             let tok = ""
             if i64(text[i]) >= 128 {
-                let width = 1
-                match utf8.decode(text, i) {
-                    ok(r) => { width = r.width }
-                    err(_) => { width = 1 }
-                }
+                let width = utf8.sequence_width(text, i)
+                if width == 0 { width = 1 }
                 tok = text[i..i + width]
                 i += width
             } else {
                 let start = i
-                for i < text.len && !is_ws(text[i]) && i64(text[i]) < 128 { i += 1 }
+                for i < text.len && i - start < inner_w && !is_ws(text[i]) && i64(text[i]) < 128 { i += 1 }
                 tok = text[start..i]
             }
             let sw = 0
@@ -972,6 +988,12 @@ fun layout_inline_leaf(box: Box, avail_w: i64, shrink_wrap: bool, measure: fun(s
                 flush_inline_line(ist, box, inner_w, shrink_wrap)
                 start_x = 0
                 sw = 0
+            }
+            if tw > inner_w && run.href.len > 0 && tok.len > 1 {
+                let piece = fit_prefix(tok, inner_w, run.style, measure)
+                i -= tok.len - piece.len
+                tok = piece
+                tw = measure(tok, run.style)
             }
             if sw > 0 {
                 ist.cx += sw
@@ -1005,13 +1027,30 @@ fun layout_pre_leaf(box: Box, avail_w: i64, measure: fun(str, i64): i64): void {
     let lh = style_line_height(STYLE_CODE)
     let lines = strings.split(strings.replace_all(box.pre_text, "\r\n", "\n"), "\n")
     let cy = 0
+    let width = target_w - box.pad_l - box.pad_r
+    if width < 16 { width = 16 }
     for ln in lines {
-        if ln.len > 0 {
-            let exp = strings.replace_all(ln, "\t", "    ")
-            let tw = measure(exp, STYLE_CODE)
-            push(box.placed, PlacedRun { x: box.pad_l, y: box.pad_t + cy, w: tw, h: lh, style: STYLE_CODE, color: box.pre_color, bg: -1, text: exp, href: "", click_node: box.dom_node })
+        let exp = strings.replace_all(ln, "\t", "    ")
+        if exp.len == 0 { cy += lh }
+        let i = 0
+        for i < exp.len {
+            # Bound the work per line even for a megabyte of unbroken text.
+            let end = clamp(i + width, i, exp.len)
+            for end < exp.len && (exp[end] & 192) == 128 { end += 1 }
+            let piece = exp[i..end]
+            let tw = measure(piece, STYLE_CODE)
+            if tw > width {
+                piece = fit_prefix(piece, width, STYLE_CODE, measure)
+                # Prefer whitespace without dropping indentation or separators.
+                let cut = piece.len
+                for cut > 0 && !is_ws(piece[cut - 1]) { cut -= 1 }
+                if cut > 0 && strings.trim(piece[0..cut]).len > 0 { piece = piece[0..cut] }
+                tw = measure(piece, STYLE_CODE)
+            }
+            push(box.placed, PlacedRun { x: box.pad_l, y: box.pad_t + cy, w: tw, h: lh, style: STYLE_CODE, color: box.pre_color, bg: -1, text: piece, href: "", click_node: box.dom_node })
+            i += piece.len
+            cy += lh
         }
-        cy += lh
     }
     box.w = target_w
     box.h = cy + box.pad_t + box.pad_b
