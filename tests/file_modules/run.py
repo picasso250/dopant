@@ -68,6 +68,23 @@ def main():
         for path in paths:
             put(entry, f'import "{path}" as m\nfun main(): void {{ println(str(m.answer())) }}\n')
             build_native(entry, r, "42")
+        # E0306 stays an error. Only suggest a sibling's unambiguous public import.
+        hints = r / "hints"
+        put(hints / "a.dp", 'import "std/encoding/utf8"\nimport "../app/math" as numbers\n')
+        case = put(hints / "b.dp", 'fun main() { assert(utf8.valid("ok")) }\n')
+        def hint():
+            ds = json.loads(run("check", "--error-format=json", hints, code="E0306"))
+            return next(d["hint"] for d in ds if d["code"] == "E0306")
+        assert 'import "std/encoding/utf8"' in hint()
+        put(case, 'fun main() { println(str(numbers.answer())) }\n')
+        assert 'import "../app/math" as numbers' in hint()
+        put(case, 'fun main() { println(str(numbers.private())) }\n')
+        assert "let numbers" in hint()
+        put(case, 'fun main() { println(str(numbers.answer())) }\n')
+        put(hints / "c.dp", 'import "../other" as numbers\n')
+        put(r / "other.dp", 'pub fun answer(): i64 { ret 2 }\n')
+        assert "let numbers" in hint()
+        print("PASS file-scoped import suggestions")
         # Import privacy and normalized identity, relative vs absolute aliases.
         put(entry, 'import "math" as m\nimport "./math" as n\nimport "'+(app/"math").as_posix()+'" as p\nfun main(): void { assert(m.answer() == n.answer() && n.answer() == p.answer()) }\n')
         run("check","main.dp",cwd=app)

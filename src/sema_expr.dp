@@ -427,6 +427,29 @@ fun sema_check_enum_tuple_on(ctx: SemaCtx, en: AstEnumDef, expr: AstExpr): str {
     expr_set_right(expr, expr.args.data[0])
     ret en.name
 }
+# File-local imports are easy to miss in tests. Only recommend a known,
+# unambiguous target that exports the function being called.
+fun sema_import_hint(ctx: SemaCtx, d: Diagnostic, name: str): void {
+    if d.code != "E0306" { ret }
+    let path = ""
+    let target = ""
+    for imp in ctx.program.imports {
+        if imp.alias != d.found || imp.file == d.file { continue }
+        if sema_file_pkg(ctx.syms, imp.file) != ctx.current_pkg || path_dirname(imp.file) != path_dirname(d.file) { continue }
+        let idx = sema_find_func(ctx.syms, sema_qualify_name(imp.target_pkg, name))
+        if idx < 0 || ctx.program.funcs[idx].is_pub == 0 { continue }
+        if target.len > 0 && target != imp.target_pkg { ret }
+        path = imp.path
+        target = imp.target_pkg
+    }
+    if path.len == 0 { ret }
+    let quoted = list[u8] {}
+    diag_json_str(quoted, path)
+    d.expected = "variable or file-local import"
+    d.hint = "imports are file-scoped. Add import " + __str_new(quoted.data, quoted.len)
+    if default_import_alias(path) != d.found { d.hint = d.hint + " as " + d.found }
+}
+
 fun sema_check_method_or_enum_tuple(ctx: SemaCtx, expr: AstExpr): str {
     if expr_object(expr).kind == ExprKind.Var && sema_lookup_local_index(ctx, expr_object(expr).name) < 0 {
         let alias_pkg = sema_find_import_pkg(ctx.syms, ctx.current_file, expr_object(expr).name)
@@ -503,8 +526,12 @@ fun sema_check_method_or_enum_tuple(ctx: SemaCtx, expr: AstExpr): str {
             ret sema_check_enum_tuple_on(ctx, ctx.program.enums.data[eidx], expr)
         }
     }
+    let first = ctx.bag.items.len
     let obj_t = sema_check_expr(ctx, expr_object(expr))
     if sema_is_err(obj_t) == 1 {
+        if expr_object(expr).kind == ExprKind.Var && ctx.bag.items.len > first {
+            sema_import_hint(ctx, ctx.bag.items[first], expr.name)
+        }
         let i = 0
         for i < expr.args.len {
             sema_check_expr(ctx, expr.args.data[i])

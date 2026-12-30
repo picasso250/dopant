@@ -100,3 +100,12 @@ Splitting the Array method check after `||` twice gave E0118 on both
 newlines and E0102 at the opening brace. An infix operator now allows a
 line break before its right operand. A newline after a complete expression
 still ends the statement. The formatter indents continued lines one level.
+
+## Imports in package tests
+
+When checking that wrapped code remained valid UTF-8, I added
+`assert(utf8.valid(it.text))` to `layout_test.dp`. Only `layout.dp` imported
+`std/encoding/utf8`. E0306 suggested declaring a variable called `utf8`.
+For a missing call receiver, E0306 can now suggest the exact file-local
+import, including an alias. It checks public functions in imports already
+resolved for sibling files. It never adds imports or searches the filesystem.
