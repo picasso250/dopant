@@ -1687,63 +1687,6 @@ fun parse_stmt(p: Parser): AstStmt {
     sync_stmt(p)
     ret ast_stmt(StmtKind.Empty)
 }
-fun op_text(kind: TokenKind): str {
-    if kind == TokenKind.PLUS {
-        ret "+"
-    }
-    if kind == TokenKind.MINUS {
-        ret "-"
-    }
-    if kind == TokenKind.STAR {
-        ret "*"
-    }
-    if kind == TokenKind.SLASH {
-        ret "/"
-    }
-    if kind == TokenKind.PERCENT {
-        ret "%"
-    }
-    if kind == TokenKind.EQEQ {
-        ret "=="
-    }
-    if kind == TokenKind.NEQ {
-        ret "!="
-    }
-    if kind == TokenKind.LT {
-        ret "<"
-    }
-    if kind == TokenKind.GT {
-        ret ">"
-    }
-    if kind == TokenKind.LTE {
-        ret "<="
-    }
-    if kind == TokenKind.GTE {
-        ret ">="
-    }
-    if kind == TokenKind.AND {
-        ret "&&"
-    }
-    if kind == TokenKind.OR {
-        ret "||"
-    }
-    if kind == TokenKind.BIT_OR {
-        ret "|"
-    }
-    if kind == TokenKind.CARET {
-        ret "^"
-    }
-    if kind == TokenKind.AMPERSAND {
-        ret "&"
-    }
-    if kind == TokenKind.SHL {
-        ret "<<"
-    }
-    if kind == TokenKind.SHR {
-        ret ">>"
-    }
-    ret ""
-}
 fun parse_args(p: Parser): AstExpr[] {
     let args: list[AstExpr] = list[AstExpr] {}
     let saved = p.allow_struct_lit
@@ -2716,101 +2659,57 @@ fun parse_unary(p: Parser): AstExpr {
     }
     ret parse_primary(p)
 }
-fun bin_node(op_tok: Token, left: AstExpr, right: AstExpr): AstExpr {
-    let n = ast_expr(ExprKind.Binary)
-    n.file = left.file
-    n.line = op_tok.line
-    n.col = op_tok.col
-    n.end_col = op_tok.end_col
-    n.op = op_text(op_tok.kind)
-    expr_set_left(n, left)
-    expr_set_right(n, right)
-    ret n
+# Larger values bind tighter. ?? stays right associative and accepts transfers.
+fun binary_precedence(k: TokenKind): i64 {
+    let priority = match k {
+        TokenKind.OR => 1
+        TokenKind.AND => 2
+        TokenKind.BIT_OR => 3
+        TokenKind.CARET => 4
+        TokenKind.AMPERSAND => 5
+        TokenKind.EQEQ | TokenKind.NEQ => 6
+        TokenKind.LT | TokenKind.GT | TokenKind.LTE | TokenKind.GTE => 7
+        TokenKind.SHL | TokenKind.SHR => 8
+        TokenKind.PLUS | TokenKind.MINUS => 9
+        TokenKind.STAR | TokenKind.SLASH | TokenKind.PERCENT => 10
+        _ => 0
+    }
+    ret priority
 }
-fun parse_factor(p: Parser): AstExpr {
+fun continue_operand(p: Parser): void {
+    let start = p.pos
+    skip_newlines(p)
+    if start == p.pos || p.arm_depth == 0 { ret }
+    # A damaged expression must not consume the next match arm as its RHS.
+    for i in p.pos..p.tokens.len {
+        let k = p.tokens.data[i].kind
+        if k == TokenKind.NEWLINE || k == TokenKind.LBRACE || k == TokenKind.RBRACE || k == TokenKind.COMMA { ret }
+        if k == TokenKind.FAT_ARROW {
+            p.pos = start
+            ret
+        }
+    }
+}
+fun parse_binary(p: Parser, min_prec: i64): AstExpr {
     let left = parse_unary(p)
-    for peek_kind(p, TokenKind.STAR) == 1 || peek_kind(p, TokenKind.SLASH) == 1 || peek_kind(p, TokenKind.PERCENT) == 1 {
+    for true {
+        let prec = binary_precedence(peek(p).kind)
+        if prec < min_prec { ret left }
         let op = advance(p)
-        left = bin_node(op, left, parse_unary(p))
+        continue_operand(p)
+        let node = ast_expr(ExprKind.Binary)
+        set_expr_span(node, p.source_path, op)
+        node.op = op.text
+        expr_set_left(node, left)
+        expr_set_right(node, parse_binary(p, prec + 1))
+        left = node
     }
-    ret left
-}
-fun parse_term(p: Parser): AstExpr {
-    let left = parse_factor(p)
-    for peek_kind(p, TokenKind.PLUS) == 1 || peek_kind(p, TokenKind.MINUS) == 1 {
-        let op = advance(p)
-        left = bin_node(op, left, parse_factor(p))
-    }
-    ret left
-}
-fun parse_shift(p: Parser): AstExpr {
-    let left = parse_term(p)
-    for peek_kind(p, TokenKind.SHL) == 1 || peek_kind(p, TokenKind.SHR) == 1 {
-        let op = advance(p)
-        left = bin_node(op, left, parse_term(p))
-    }
-    ret left
-}
-fun parse_comparison(p: Parser): AstExpr {
-    let left = parse_shift(p)
-    for peek_kind(p, TokenKind.LT) == 1 || peek_kind(p, TokenKind.GT) == 1 || peek_kind(p, TokenKind.LTE) == 1 || peek_kind(p, TokenKind.GTE) == 1 {
-        let op = advance(p)
-        left = bin_node(op, left, parse_shift(p))
-    }
-    ret left
-}
-fun parse_equality(p: Parser): AstExpr {
-    let left = parse_comparison(p)
-    for peek_kind(p, TokenKind.EQEQ) == 1 || peek_kind(p, TokenKind.NEQ) == 1 {
-        let op = advance(p)
-        left = bin_node(op, left, parse_comparison(p))
-    }
-    ret left
-}
-fun parse_bit_and(p: Parser): AstExpr {
-    let left = parse_equality(p)
-    for peek_kind(p, TokenKind.AMPERSAND) == 1 {
-        let op = advance(p)
-        left = bin_node(op, left, parse_equality(p))
-    }
-    ret left
-}
-fun parse_bit_xor(p: Parser): AstExpr {
-    let left = parse_bit_and(p)
-    for peek_kind(p, TokenKind.CARET) == 1 {
-        let op = advance(p)
-        left = bin_node(op, left, parse_bit_and(p))
-    }
-    ret left
-}
-fun parse_bit_or(p: Parser): AstExpr {
-    let left = parse_bit_xor(p)
-    for peek_kind(p, TokenKind.BIT_OR) == 1 {
-        let op = advance(p)
-        left = bin_node(op, left, parse_bit_xor(p))
-    }
-    ret left
-}
-fun parse_logic_and(p: Parser): AstExpr {
-    let left = parse_bit_or(p)
-    for peek_kind(p, TokenKind.AND) == 1 {
-        let op = advance(p)
-        left = bin_node(op, left, parse_bit_or(p))
-    }
-    ret left
-}
-fun parse_logic_or(p: Parser): AstExpr {
-    let left = parse_logic_and(p)
-    for peek_kind(p, TokenKind.OR) == 1 {
-        let op = advance(p)
-        left = bin_node(op, left, parse_logic_and(p))
-    }
-    ret left
 }
 fun parse_expr(p: Parser): AstExpr {
-    let left = parse_logic_or(p)
+    let left = parse_binary(p, 1)
     if peek_kind(p, TokenKind.QMARK_QMARK) == 1 {
         let op = advance(p)
+        continue_operand(p)
         let node = ast_expr(ExprKind.Coalesce)
         set_expr_span(node, p.source_path, op)
         expr_set_left(node, left)

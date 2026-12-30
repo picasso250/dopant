@@ -141,6 +141,13 @@ def main() -> None:
         expect(qi(work, "fmt", "--check", source.name).returncode == 0,
                "check passes after formatting")
 
+        continuation = ("fun main() {\n    let a = false ||  # keep\n"
+                        "        # reason\n        true &&\n        1 + 2 == 3\n    assert(a)\n}\n")
+        source.write_text(continuation.replace("        ", ""), encoding="utf-8")
+        expect(fmt(work, source.name) == continuation, "indent after operators through comments")
+        source.write_text(continuation, encoding="utf-8")
+        expect(fmt(work, source.name) == continuation, "stable continuation indent")
+
         # Invalid nested import must remain a syntax error, not be relocated.
         source.write_text(
             'fun main(): void {\n    import "std/os"\n}\n', encoding="utf-8"

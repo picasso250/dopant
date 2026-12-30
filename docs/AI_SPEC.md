@@ -14,7 +14,7 @@ Use `dopant --help` and `dopant <command> --help` for options. Check one compila
 
 ## Syntax & Types
 
-- Newline-terminated statements (**no `;`**), `#` comments, no ternary `?:`, no `while`.
+- Newline-terminated statements (**no `;`**, may wrap after binary operators), `#` comments, no ternary `?:`, no `while`.
 - Keywords (20): `fun type enum extern asm test import pub let ret err if else for match break continue defer true false`.
 - Functions & methods: `fun f(x: i64): i64 { ret x + 1 }`; `fun (p: Point) len(): i64 { ret p.n }`. Omit `: void` on void function/method/closure bodies (`fun hello() { ... }`); value returns, `!void`, function types, and `extern`/`asm` declarations require explicit return types. Non-`void` functions must explicitly `ret` on all paths. Local `let` bindings are reassignable and shadow outer names.
 - Control flow: strict `bool` conditions; `if` expressions require `else`. Loops: `for cond { ... }`, `for true { ... }` (infinite loop), `for i in 0..n { ... }` (half-open), `for x in coll { ... }`, `for k, v in m { ... }` (no tuple destructuring).

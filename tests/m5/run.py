@@ -48,6 +48,7 @@ ERRORS = [
     ("let f = parse_i64", "E0311"),
     ("let x = parse_i64(1)", "E0312"),
     ("match maybe {\nnone => 1 +\nsome(v) => v\n}", "E0118"),
+    ("match maybe {\nsome(v) => maybe ??\nnone => 2\n}", "E0118"),
     ("match maybe {\nsome( => n\nnone => n\n}", "E0101"),
     ("match maybe {\nnone { ret }\nsome(v) => ret\n}", "E0101"),
     ("match maybe {\nnone => let x = map[i64, i64]{ 1: 2 }\nsome(v) => ret\n}", "E0118"),

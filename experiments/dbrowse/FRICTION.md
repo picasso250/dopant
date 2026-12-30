@@ -93,3 +93,10 @@ Writing `type Visit { address: str, y: i64 }` produced E0102 at the comma,
 then E0309 on every use of `y`. Named enum payloads and diagnostic type
 signatures already use this spelling. Both declarations now share a field
 parser that accepts commas and newlines. Enum variants remain line-separated.
+
+## Long conditions
+
+Splitting the Array method check after `||` twice gave E0118 on both
+newlines and E0102 at the opening brace. An infix operator now allows a
+line break before its right operand. A newline after a complete expression
+still ends the statement. The formatter indents continued lines one level.

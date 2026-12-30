@@ -236,7 +236,7 @@ fun ft_tokenize(src: str): FTok[] {
     ret toks
 }
 # ── Token classification ──────────────────────────────────────────────────
-fun ft_is_binop(t: FTok, unary: i64): i64 {
+fun ft_infix(t: FTok, unary: i64): i64 {
     if t.kind != 4 {
         ret 0
     }
@@ -253,13 +253,19 @@ fun ft_is_binop(t: FTok, unary: i64): i64 {
     if x == "<<" || x == ">>" || x == "==" || x == "!=" || x == "<" || x == "<=" {
         ret 1
     }
-    if x == ">" || x == ">=" || x == "&&" || x == "||" || x == "=" || x == "+=" {
+    if x == ">" || x == ">=" || x == "&&" || x == "||" || x == "??" {
         ret 1
     }
-    if x == "-=" || x == "*=" || x == "/=" || x == "%=" || x == "&=" || x == "|=" {
+    ret 0
+}
+fun ft_is_binop(t: FTok, unary: i64): i64 {
+    if ft_infix(t, unary) == 1 { ret 1 }
+    if t.kind != 4 { ret 0 }
+    let x = t.text
+    if x == "=" || x == "+=" || x == "-=" || x == "*=" || x == "/=" || x == "%=" || x == "&=" || x == "|=" {
         ret 1
     }
-    if x == "^=" || x == "<<=" || x == ">>=" || x == "=>" || x == "??" {
+    if x == "^=" || x == "<<=" || x == ">>=" || x == "=>" {
         ret 1
     }
     ret 0
@@ -489,6 +495,7 @@ fun ft_format_layout(src: str): str {
     let pend_level = 0
     let started = 0
     let nl_run = 0
+    let continuation = 0
     let asm_pending = 0
     i = 0
     for i < n {
@@ -521,7 +528,7 @@ fun ft_format_layout(src: str): str {
                     scanning_close = 0
                 }
             }
-            let pad = indent
+            let pad = indent + continuation
             if asm_pending == 1 && first.kind == 2 { pad = indent + 1 }
             if pend == 1 && first.kind == 1 && (first.text == "pre" || first.text == "post") {
                 pad = pend_level + 1
@@ -580,6 +587,8 @@ fun ft_format_layout(src: str): str {
                 j = j + 1
             }
             push(out, 10)
+            if toks.data[last_tok].kind == 5 { last_tok -= 1 }
+            if last_tok >= s { continuation = ft_infix(toks.data[last_tok], un.data[last_tok]) }
             # A function header that has not opened its body yet owns the
             # following `pre` / `post` block until `{` appears.
             let is_fun_hdr = 0

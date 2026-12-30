@@ -322,7 +322,7 @@ class Translate:
                 self.need("]")
             elif op in PRE and PRE[op]>=minp:
                 seq_id=False
-                self.take();right=self.expr(PRE[op]+1,struct)
+                self.take();self.nl();right=self.expr(PRE[op]+(op!="??"),struct)
                 if op=="??":
                     tmp=self.fresh();left=f"({tmp} if ({tmp}:={left}) is not None else {right})"
                 elif op=="+":left=f"({left}+{right})"
@@ -399,6 +399,7 @@ class Translate:
                     condition=f"{tmp} is not None";payload=tmp
                 else:
                     condition=f"{tmp}.tag == {pat!r}";payload=f"{tmp}.value"
+            elif pat=="_":condition="True"
             elif pat=="none":condition=f"{tmp} is None"
             elif self.accept("."):
                 variant=self.take()
