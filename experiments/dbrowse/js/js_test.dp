@@ -191,3 +191,14 @@ test "array limits reject giant gaps and invalid length before allocation" {
     assert(to_str(eval(rt, code)) == "3:1-2---:abc:abc")
     assert(rt.errors.len == 0)
 }
+
+test "document and element queries share CSS matching, document order and ancestor context" {
+    let html_text = "<main><section class='box'><p class='a b' id='first'>A</p><p id='last'>B</p></section></main>"
+    let rt = new_runtime(html.parse(html_text), "")
+    let code = "let box = document.querySelector('main .box'); let p = box.querySelector('main p.a.b');"
+    code += "let xs = document.querySelectorAll('#last, .box p, #first');"
+    code += "[p.id, p.matches('section #first.b'), p.closest('main section.box')===box, box.querySelector('.box')===null,"
+    code += "xs.length, xs[0].id, xs[1].id, document.querySelector('#last, #first').id].join('/')"
+    assert(to_str(eval(rt, code)) == "first/true/true/true/2/first/last/first")
+    assert(rt.errors.len == 0)
+}

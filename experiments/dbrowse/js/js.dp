@@ -4,6 +4,7 @@ import "std/strings"
 import "std/math"
 import "std/encoding/json"
 import "../html"
+import "../css"
 import "../netfetch"
 
 pub enum ValKind {
@@ -359,46 +360,26 @@ fun env_set(env: Env, name: str, val: Val): bool {
 
 # ---- DOM helpers ----
 
-fun match_simple_selector(node: html.Node, sel: str): bool {
-    match node.kind {
-        html.NodeKind.Element => {}
-        html.NodeKind.Document | html.NodeKind.Text => ret false
+fun dom_matches(node: html.Node, parents: list[html.Node], selectors: list[css.Selector]): bool {
+    if node.kind != html.NodeKind.Element { ret false }
+    for sel in selectors {
+        if css.matches_selector(node, parents, sel) { ret true }
     }
-    let s = strings.trim(sel)
-    if s.len == 0 { ret false }
-    if s == "*" { ret true }
-    if s[0] == '#' {
-        ret html.attr(node, "id") == s[1..s.len]
-    }
-    if s[0] == '.' {
-        ret html.has_class(node, s[1..s.len])
-    }
-    match strings.find(s, ".") {
-        some(dot) => {
-            let tag = strings.lower_ascii(s[0..dot])
-            let cls = s[dot + 1..s.len]
-            ret node.tag == tag && html.has_class(node, cls)
-        }
-        none => {}
-    }
-    match strings.find(s, "#") {
-        some(hash) => {
-            let tag = strings.lower_ascii(s[0..hash])
-            let id = s[hash + 1..s.len]
-            ret node.tag == tag && html.attr(node, "id") == id
-        }
-        none => {}
-    }
-    ret node.tag == strings.lower_ascii(s)
+    ret false
 }
 
-fun dom_query_all(node: html.Node, sel: str, out: list[html.Node]): void {
-    if match_simple_selector(node, sel) {
-        push(out, node)
+# Walk each subtree once for the whole selector list. Emit in tree order,
+# once per node, and stop at the first match for querySelector.
+fun dom_select(root: html.Node, parents: list[html.Node], selectors: list[css.Selector], out: list[Val], first: bool): void {
+    push(parents, root)
+    for child in root.children {
+        if child.kind != html.NodeKind.Element { continue }
+        if dom_matches(child, parents, selectors) { push(out, v_elem(child)) }
+        if first && out.len > 0 { break }
+        if child.children.len > 0 { dom_select(child, parents, selectors, out, first) }
+        if first && out.len > 0 { break }
     }
-    for ch in node.children {
-        dom_query_all(ch, sel, out)
-    }
+    pop(parents)
 }
 
 pub fun dom_get_by_id(node: html.Node, id: str): option[html.Node] {
@@ -433,15 +414,23 @@ fun dom_find_body(node: html.Node): option[html.Node] {
     ret none
 }
 
-fun dom_find_parent(cur: html.Node, target: html.Node): option[html.Node] {
-    for ch in cur.children {
-        if same_node(ch, target) { ret some(cur) }
-        match dom_find_parent(ch, target) {
-            some(p) => ret some(p)
-            none => {}
-        }
+# The original path is frozen for event dispatch and can also be used to
+# match descendants in the context of the entire document.
+fun ancestors(root: html.Node, target: html.Node, path: list[html.Node]): bool {
+    if same_node(root, target) { ret true }
+    if root.children.len == 0 { ret false }
+    push(path, root)
+    for child in root.children {
+        if ancestors(child, target, path) { ret true }
     }
-    ret none
+    pop(path)
+    ret false
+}
+
+fun dom_find_parent(cur: html.Node, target: html.Node): option[html.Node] {
+    let path = list[html.Node] {}
+    ancestors(cur, target, path)
+    ret pop(path)
 }
 
 fun dom_remove_child(parent: html.Node, child: html.Node): bool {
@@ -982,20 +971,31 @@ fun call_native(rt: JsRuntime, name: str, this_val: Val, args: list[Val]): EvalR
             none => ret EvalRes { flow: FlowKind.Normal, val: v_null() }
         }
     }
-    if name == "Doc.querySelector" {
-        let sel = to_str(arg_or(args, 0))
-        let found: list[html.Node] = list[html.Node] {}
-        dom_query_all(rt.root, sel, found)
-        if found.len > 0 { ret EvalRes { flow: FlowKind.Normal, val: v_elem(found[0]) } }
-        ret EvalRes { flow: FlowKind.Normal, val: v_null() }
-    }
-    if name == "Doc.querySelectorAll" {
-        let sel = to_str(arg_or(args, 0))
-        let found: list[html.Node] = list[html.Node] {}
-        dom_query_all(rt.root, sel, found)
-        let out: list[Val] = list[Val] {}
-        for nd in found { push(out, v_elem(nd)) }
-        ret EvalRes { flow: FlowKind.Normal, val: v_arr(out) }
+    if name == "Doc.querySelector" || name == "Doc.querySelectorAll" || name == "Elem.matches" || name == "Elem.closest" {
+        let sels = list[css.Selector] {}
+        let need_parents = name == "Elem.closest"
+        for part in strings.split(to_str(arg_or(args, 0)), ",") {
+            let sel = css.parse_selector(part) ?? ret js_throw(rt, "SyntaxError: invalid or unsupported selector")
+            if sel.parts.len > 1 { need_parents = true }
+            push(sels, sel)
+        }
+        let node = this_val.elem ?? rt.root
+        let parents = list[html.Node] {}
+        if need_parents { ancestors(rt.root, node, parents) }
+        if name == "Elem.matches" {
+            ret EvalRes { flow: FlowKind.Normal, val: v_bool(dom_matches(node, parents, sels)) }
+        }
+        if name == "Elem.closest" {
+            for !dom_matches(node, parents, sels) {
+                node = pop(parents) ?? ret EvalRes { flow: FlowKind.Normal, val: v_null() }
+            }
+            ret EvalRes { flow: FlowKind.Normal, val: v_elem(node) }
+        }
+        let out = list[Val] {}
+        let first = name == "Doc.querySelector"
+        dom_select(node, parents, sels, out, first)
+        if !first { ret EvalRes { flow: FlowKind.Normal, val: v_arr(out) } }
+        ret EvalRes { flow: FlowKind.Normal, val: pop(out) ?? v_null() }
     }
     if name == "Doc.createElement" {
         let tag = to_str(arg_or(args, 0))
@@ -1088,48 +1088,6 @@ fun call_native(rt: JsRuntime, name: str, this_val: Val, args: list[Val]): EvalR
             none => {}
         }
         ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
-    }
-    if name == "Elem.matches" || name == "Elem.closest" {
-        let sel = to_str(arg_or(args, 0))
-        match this_val.elem {
-            some(nd) => {
-                if name == "Elem.matches" {
-                    ret EvalRes { flow: FlowKind.Normal, val: v_bool(match_simple_selector(nd, sel)) }
-                }
-                let path = list[html.Node] { nd }
-                event_path(rt.root, nd, path)
-                for node in path {
-                    if match_simple_selector(node, sel) { ret EvalRes { flow: FlowKind.Normal, val: v_elem(node) } }
-                }
-            }
-            none => {}
-        }
-        ret EvalRes { flow: FlowKind.Normal, val: v_null() }
-    }
-    if name == "Elem.querySelector" {
-        match this_val.elem {
-            some(nd) => {
-                let sel = to_str(arg_or(args, 0))
-                let found: list[html.Node] = list[html.Node] {}
-                for ch in nd.children { dom_query_all(ch, sel, found) }
-                if found.len > 0 { ret EvalRes { flow: FlowKind.Normal, val: v_elem(found[0]) } }
-            }
-            none => {}
-        }
-        ret EvalRes { flow: FlowKind.Normal, val: v_null() }
-    }
-    if name == "Elem.querySelectorAll" {
-        let out: list[Val] = list[Val] {}
-        match this_val.elem {
-            some(nd) => {
-                let sel = to_str(arg_or(args, 0))
-                let found: list[html.Node] = list[html.Node] {}
-                for ch in nd.children { dom_query_all(ch, sel, found) }
-                for fnd in found { push(out, v_elem(fnd)) }
-            }
-            none => {}
-        }
-        ret EvalRes { flow: FlowKind.Normal, val: v_arr(out) }
     }
     if name == "Elem.addEventListener" || name == "Elem.removeEventListener" {
         let receiver = this_val.elem
@@ -1282,8 +1240,8 @@ fun get_prop(rt: JsRuntime, target: Val, key: str): Val {
                     if key == "remove" { ret v_native("Elem.remove") }
                     if key == "matches" { ret v_native("Elem.matches") }
                     if key == "closest" { ret v_native("Elem.closest") }
-                    if key == "querySelector" { ret v_native("Elem.querySelector") }
-                    if key == "querySelectorAll" { ret v_native("Elem.querySelectorAll") }
+                    if key == "querySelector" { ret v_native("Doc.querySelector") }
+                    if key == "querySelectorAll" { ret v_native("Doc.querySelectorAll") }
                     if key == "removeEventListener" { ret v_native("Elem.removeEventListener") }
                     if key == "addEventListener" { ret v_native("Elem.addEventListener") }
                 }
@@ -1874,18 +1832,6 @@ pub fun has_click_handler(rt: JsRuntime, node: html.Node): bool {
     ret false
 }
 
-# Freeze the bubble path before any handler can detach or move its target.
-fun event_path(nd: html.Node, target: html.Node, path: list[html.Node]): bool {
-    if same_node(nd, target) { ret true }
-    for child in nd.children {
-        if event_path(child, target, path) {
-            push(path, nd)
-            ret true
-        }
-    }
-    ret false
-}
-
 fun event_result(rt: JsRuntime, ev: Val, r: EvalRes, property: bool): void {
     match r.flow {
         FlowKind.Throw => push(rt.errors, "Error: " + to_str(r.val))
@@ -1908,8 +1854,9 @@ fun event_node(rt: JsRuntime, node: html.Node): Val {
 }
 
 fun dispatch_event(rt: JsRuntime, target: html.Node, event: str): bool {
-    let path = list[html.Node] { target }
-    event_path(rt.root, target, path)
+    let path = list[html.Node] {}
+    ancestors(rt.root, target, path)
+    push(path, target)
     let ev = v_obj(map[str, Val] {})
     ev.obj["type"] = v_str(event)
     ev.obj["target"] = event_node(rt, target)
@@ -1918,7 +1865,8 @@ fun dispatch_event(rt: JsRuntime, target: html.Node, event: str): bool {
     ev.obj["preventDefault"] = v_native("Event.preventDefault")
     ev.obj["stopPropagation"] = v_native("Event.stopPropagation")
     rt.steps = 0
-    for nd in path {
+    for offset in 0..path.len {
+        let nd = path[path.len - 1 - offset]
         let current = event_node(rt, nd)
         ev.obj["currentTarget"] = current
         let listeners = rt.listeners

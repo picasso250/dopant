@@ -146,7 +146,7 @@ fun parse_simple_selector(raw: str): SimpleSel {
     ret res
 }
 
-fun parse_selector(raw: str): option[Selector] {
+pub fun parse_selector(raw: str): option[Selector] {
     let s = strings.trim(raw)
     if s.len == 0 { ret none }
     let parts: list[SimpleSel] = list[SimpleSel] {}
