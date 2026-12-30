@@ -87,22 +87,18 @@ jobs:
           file build/dopant
       - name: Exercise native compilation, execution, package loading and tests
         run: |
-          ./build/dopant run tests/m6_1/features.dp
-          ./build/dopant run tests/floats/features.dp
+          ./build/dopant fmt --check src
+          python test.py portable
+          ./build/dopant run tests/m6_2/features.dp -- build
+          printf 'abcdXYZ' | QI_OS_TEST_SET=hello-env QI_OS_TEST_EMPTY='' ./build/dopant run tests/stdlib/os_unit.dp -- build
           for value in '0.0/0.0' '1.0/0.0' '9223372036854775808.0' 'f32(-1)/f32(0)'; do
             echo "fun main(): void { println(str(i64($value))) }" > build/trap.dp
             if ./build/dopant run build/trap.dp > build/trap.log; then exit 1; fi
             grep -F 'float outside i64 range' build/trap.log
           done
-          ./build/dopant test std/math
-          ./build/dopant test std/fs
-          ./build/dopant test std/gc
           python tests/metrics/test_asm_only.py
-          ./build/dopant run tests/core_closure/features.dp
-          ./build/dopant run tests/m8/net_api_smoke.dp
-          ./build/dopant run tests/netpoll/would_block.dp
-          ./build/dopant test experiments/dbrowse/html
-          ./build/dopant test experiments/dbrowse/css
-          ./build/dopant test experiments/dbrowse/layout
-          ./build/dopant test experiments/dbrowse/js
           python experiments/dbrowse/check_cli.py
+          ./build/dopant build --target linux -o build/cross-elf tests/m6_1/features.dp
+          ./build/dopant build --target windows -o build/cross.exe tests/m6_1/features.dp
+          file build/cross-elf | grep -F 'ELF 64-bit'
+          file build/cross.exe | grep -F 'PE32+'

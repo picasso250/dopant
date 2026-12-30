@@ -46,7 +46,10 @@ verification; use --cold for that proof.
 Run `python3 verify.py --cold` on Apple Silicon or Linux AArch64. The seed
 writes assembly for the host. Each generation uses `/usr/bin/cc` to assemble
 it and link the POSIX adapter with libc. The native compiler embeds the adapter.
-Byte comparisons are local to one host and toolchain.
+Byte comparisons are local to one host and toolchain. Run `python3 test.py portable`
+for the native language, library and browser suites shared with x86-64. This is
+the default suite on ARM64. The full x86-64 test suite also inspects x86 machine
+code and binary layouts.
 
 `build` defaults to the host. Any host can emit ARM64 assembly, for example
 

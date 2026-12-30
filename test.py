@@ -12,9 +12,11 @@ import subprocess
 import sys
 import time
 
+from build import EXE_EXT, HOST_TARGET
+
 
 ROOT = Path(__file__).resolve().parent
-COMPILER = ROOT / "build" / ("dopant" if sys.platform.startswith("linux") else "dopant.exe")
+COMPILER = ROOT / "build" / ("dopant" + EXE_EXT)
 CORE_SUITES = (
     "self_contained", "examples", "e2e", "assembler", "seed",
     "m1", "m2", "m3", "m4", "m5", "m5_2", "m5_3", "m6_1", "m6_2", "m8", "m9", "m9_2", "m10",
@@ -30,7 +32,19 @@ EXPERIMENTAL_SUITES = (
     "kv", "http", "httpclient", "netpoll", "coophttp", "http_coop", "mcp_probe", "mcp_shell",
 )
 SELF_HOSTED_SUITES = CORE_SUITES + STD_AND_TOOL_SUITES + EXPERIMENTAL_SUITES
-SPECIAL_SUITES = ("pkg_tests",)
+SPECIAL_SUITES = ("pkg_tests", "portable")
+# Native smoke programs and package tests which make no x86 image assumptions.
+PORTABLE_RUN = (
+    "m5_2/features", "m6_1/features", "bitops/bitops", "floats/features",
+    "fstrings/fstring_smoke", "generics/sort", "compound_assign/compound_assign", "view/owner",
+    "core_closure/features", "map_pairs/features", "m8/net_api_smoke", "netpoll/would_block",
+)
+PORTABLE_TEST = (
+    "tests/defer/semantics.dp", "std/encoding/base64", "std/encoding/hex", "std/encoding/utf8", "std/fs", "std/gc",
+    "std/hash/crc32", "std/math", "std/net", "std/net/url", "std/random", "std/sort",
+    "std/strings", "std/time", "experiments/dbrowse/html", "experiments/dbrowse/css",
+    "experiments/dbrowse/layout", "experiments/dbrowse/js",
+)
 
 # Dispatch slower suites first so parallel execution minimizes tail latency.
 SLOW_PRIORITY = (
@@ -40,11 +54,11 @@ SLOW_PRIORITY = (
 
 
 def qi_file_matches_host(path: Path, host: str) -> bool:
-    stem = path.stem
-    other = "linux" if host == "windows" else "windows"
-    if stem.endswith(f"_{other}") or stem.endswith(f"_{other}_test") or stem.endswith(f"_test_{other}"):
-        return False
-    return True
+    suffix = re.search(r"_(linux|windows|macos|posix)(?:_test)?$", path.stem)
+    if not suffix:
+        return True
+    system = host.split("-")[0]
+    return suffix[1] == system or (suffix[1] == "posix" and system != "windows")
 
 
 def discover_pkg_test_dirs(host: str) -> list[str]:
@@ -100,6 +114,12 @@ def build_steps(
     steps: list[tuple[str, str, list[str], dict[str, str]]] = []
     stdlib_jobs = jobs if len(selected_suites) == 1 and not include_pkg_tests else max(1, min(4, jobs // 2))
     for suite in selected_suites:
+        if suite == "portable":
+            for source in PORTABLE_RUN:
+                steps.append((source, f"native: {source}", [str(COMPILER), "run", f"tests/{source}.dp"], base_env))
+            for pkg in PORTABLE_TEST:
+                steps.append((pkg, f"dopant test: {pkg}", [str(COMPILER), "test", pkg], base_env))
+            continue
         command = [sys.executable, str(ROOT / "tests" / suite / "run.py")]
         step_env = base_env
         if suite == "stdlib":
@@ -115,8 +135,7 @@ def build_steps(
                 base_env,
             ))
     if include_pkg_tests:
-        host = "linux" if sys.platform.startswith("linux") else "windows"
-        for pkg_dir in discover_pkg_test_dirs(host):
+        for pkg_dir in discover_pkg_test_dirs(HOST_TARGET):
             steps.append((
                 f"pkg:{pkg_dir}",
                 f"dopant test: {pkg_dir}",
@@ -167,7 +186,7 @@ def main() -> int:
     default_jobs = max(1, min(os.cpu_count() or 1, 8))
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suites", nargs="*",
-                        help="Optional subset of suite names to run (e.g. m6_2 stdlib)")
+                        help="Optional subset of suite names to run (e.g. portable, m6_2 stdlib)")
     parser.add_argument("-j", "--jobs", type=int, default=default_jobs,
                         help=f"Max parallel test suites (default: {default_jobs}; use 1 for sequential)")
     parser.add_argument("-v", "--verbose", action="store_true",
@@ -187,6 +206,9 @@ def main() -> int:
         print(f"\nMissing compiler: {COMPILER}. Run `python build.py` first.")
         return 1
 
+    if not args.suites and HOST_TARGET.endswith("-arm64"):
+        print(f"Running portable suites on {HOST_TARGET}")
+        args.suites = ["portable"]
     if args.suites:
         valid_names = SELF_HOSTED_SUITES + SPECIAL_SUITES
         unknown = [s for s in args.suites if s not in valid_names]

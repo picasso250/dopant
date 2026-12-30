@@ -5,7 +5,8 @@ import "std/time"
 fun main(): void {
     let cli_args = os.args()
     assert(os.pid() > 0, "pid")
-    assert(os.platform() == "windows" || os.platform() == "linux", "platform")
+    let host = os.platform()
+    assert(host == "windows" || host == "linux" || host == "linux-arm64" || host == "macos-arm64", "platform")
     assert(cli_args.len >= 2, "cli_args")
     match os.getenv("QI_OS_TEST_SET") {
         some(value) => assert(value == "hello-env", "getenv present")
