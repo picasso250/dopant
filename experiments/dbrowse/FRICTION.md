@@ -86,3 +86,10 @@ The cycle check in `appendChild` hit E0313 on `dom_find_parent(child, parent) !=
 A Node contains mutable children so general structural equality is unavailable.
 A literal `none` on the right now only reads the option tag, without allocating
 a temporary option. Comparing two option values still requires comparable payloads.
+
+## History entries
+
+Writing `type Visit { address: str, y: i64 }` produced E0102 at the comma,
+then E0309 on every use of `y`. Named enum payloads and diagnostic type
+signatures already use this spelling. Both declarations now share a field
+parser that accepts commas and newlines. Enum variants remain line-separated.

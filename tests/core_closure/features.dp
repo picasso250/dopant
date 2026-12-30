@@ -2,6 +2,7 @@ import "std/archive/zip"
 import "std/fs"
 
 type Item { name: str }
+type Pair[T] { left: T, right: T, }
 enum Issue {
     Detail(Item)
     Empty
@@ -49,6 +50,8 @@ fun args4(a: i64, b: i64, c: u8, label: str): i64 {
     ret a * 100 + b * 10 + i64(c)
 }
 fun main(): void {
+    let pair = Pair[i64] { left: 4, right: 2 }
+    assert(pair.left + pair.right == 6)
     let counter = list[i64] { 1 }
     let narrow: u8 = 7
     assert(args4(counter[0], bump(counter), narrow, "four") == 127)

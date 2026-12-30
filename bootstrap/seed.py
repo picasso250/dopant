@@ -433,7 +433,7 @@ class Translate:
                 name=self.take();self.need("{");self.nl();fields=[]
                 while self.peek()!="}":
                     fields.append(qname(self.take()));self.need(":")
-                    self.skip_type({"\n","}"});self.nl()
+                    self.skip_type({"\n",",","}"});self.accept(",");self.nl()
                 self.need("}");self.emit(f"{name} = qclass({name!r},{fields!r})")
             elif t=="enum":
                 name=self.take();self.need("{");self.nl();variants=[]

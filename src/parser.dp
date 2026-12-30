@@ -889,12 +889,17 @@ fun parse_struct_def(p: Parser): AstStructDef {
         end_col: name.end_col,
     }
     expect(p, TokenKind.LBRACE)
+    parse_decl_fields(p, node.fields)
+    ret node
+}
+fun parse_decl_fields(p: Parser, fields: AstStructField[]): void {
     skip_newlines(p)
     for peek_kind(p, TokenKind.RBRACE) == 0 && peek_kind(p, TokenKind.EOF) == 0 {
         let fname = expect(p, TokenKind.ID)
         expect(p, TokenKind.COLON)
         let ftype = parse_type(p)
-        expect_stmt_end(p)
+        if check(p, TokenKind.COMMA) == 1 { skip_newlines(p) }
+        else { expect_stmt_end(p) }
         let field = AstStructField {
             name: fname.text,
             type_name: ftype,
@@ -903,10 +908,9 @@ fun parse_struct_def(p: Parser): AstStructDef {
             col: fname.col,
             end_col: fname.end_col,
         }
-        push(node.fields, field)
+        push(fields, field)
     }
     expect(p, TokenKind.RBRACE)
-    ret node
 }
 fun parse_enum_def(p: Parser): AstEnumDef {
     expect(p, TokenKind.ENUM)
@@ -953,30 +957,7 @@ fun parse_enum_def(p: Parser): AstEnumDef {
             }
         } else if check(p, TokenKind.LBRACE) == 1 {
             v.kind = "Struct"
-            skip_newlines(p)
-            let done_f = 0
-            for done_f == 0 && peek_kind(p, TokenKind.RBRACE) == 0 && peek_kind(p, TokenKind.EOF) == 0 {
-                let fname = expect(p, TokenKind.ID)
-                expect(p, TokenKind.COLON)
-                let ftype = parse_type(p)
-                let field = AstStructField {
-                    name: fname.text,
-                    type_name: ftype,
-                    file: p.source_path,
-                    line: fname.line,
-                    col: fname.col,
-                    end_col: fname.end_col,
-                }
-                push(v.fields, field)
-                if check(p, TokenKind.COMMA) == 1 {
-                    skip_newlines(p)
-                } else if check(p, TokenKind.NEWLINE) == 1 {
-                    skip_newlines(p)
-                } else {
-                    done_f = 1
-                }
-            }
-            expect(p, TokenKind.RBRACE)
+            parse_decl_fields(p, v.fields)
         }
         expect_stmt_end(p)
         push(node.variants, v)
