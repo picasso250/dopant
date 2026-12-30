@@ -13,10 +13,14 @@ BUILD = ROOT / "build"
 PAGE = b"""<html><head><title>Fixture</title></head><body>
 <button id="go">Update</button><p id="out">empty</p>
 <script>
-document.querySelector('#go').onclick = () => {
-    document.title = 'A & B';
-    document.querySelector('#out').textContent = '<safe>';
-};
+document.addEventListener('DOMContentLoaded', () => {
+    document.addEventListener('click', e => {
+        if (e.target.closest('#go')) {
+            document.title = 'A & B';
+            document.querySelector('#out').textContent = '<safe>';
+        }
+    });
+});
 </script></body></html>"""
 
 
