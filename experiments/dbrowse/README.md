@@ -33,6 +33,12 @@ original ancestor path even if the handler moves a node. Use `preventDefault()`
 or return `false` from `onclick` to cancel link navigation. Use
 `stopPropagation()` to stop bubbling.
 
+JS queries and CSS share compound and descendant selectors. A comma-separated
+query yields each element once in document order. Array methods include
+`map`, `filter`, `reduce`, `some`, `every`, `find` and `findIndex`. Array growth
+is bounded by the script step budget. Oversized links and preformatted lines
+wrap at UTF-8 boundaries because the viewport only scrolls vertically.
+
 ## Original Windows baseline
 
 - **Source size:** **6,962 LOC** production `.dp` across 8 packages (`main.dp`, `html/`, `css/`, `img/`, `netfetch/`, `layout/`, `js/`, `win32/`) + 6-line `com_release.asm` + 421 LOC unit tests (**28/28 passing**)
