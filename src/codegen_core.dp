@@ -94,7 +94,7 @@ type EmitterState {
     current_ret_type: TypeInfo
     current_ep_id: i64
     local_bytes: i64
-    alloc_size: i64
+    outgoing_bytes: i64
     alloc_size_patch: i64
     temp_base: i64
     temp_count: i64
@@ -405,7 +405,7 @@ fun make_emitter(out_path: str, target: str, structured: i64, std_root: str): Em
         current_ret_type: type_void(),
         current_ep_id: 0,
         local_bytes: 0,
-        alloc_size: 0,
+        outgoing_bytes: 0,
         alloc_size_patch: 0,
         temp_base: 0,
         temp_count: 0,
@@ -1211,6 +1211,7 @@ fun patch_hex_u32(e: EmitterState, offset: i64, value: i64): i64 {
     ret 0
 }
 fun emit_prologue(e: EmitterState): i64 {
+    e.outgoing_bytes = 32
     emit_inst(e, "push rbp")
     emit_mov(e, "rbp", "rsp")
     out_s(e, "    sub rsp, 0x")
@@ -1268,14 +1269,9 @@ fun load_spilled_args(e: EmitterState, slots: i64[]): i64 {
 }
 fun emit_call_with_slots(e: EmitterState, slots: i64[], target: str): i64 {
     load_spilled_args(e, slots)
-    let stack_args = slots.len - 4
-    if stack_args < 0 {
-        stack_args = 0
-    }
-    let frame = 32 + align16(stack_args * 8)
-    out_s(e, "    sub rsp, ")
-    out_i(e, frame)
-    out_nl(e)
+    # Arguments are fully evaluated before this point. Reserve the largest
+    # outgoing area once, below all spills, including the ABI's four home slots.
+    if slots.len * 8 > e.outgoing_bytes { e.outgoing_bytes = slots.len * 8 }
     let i = 4
     for i < slots.len {
         emit_stack_load(e, "rax", slots.data[i])
@@ -1284,36 +1280,11 @@ fun emit_call_with_slots(e: EmitterState, slots: i64[], target: str): i64 {
         out_line(e, "], rax")
         i = i + 1
     }
-    emit_call_inst(e, target)
-    out_s(e, "    add rsp, ")
-    out_i(e, frame)
-    out_nl(e)
-    ret 0
-}
-fun emit_indirect_slots(e: EmitterState, slots: i64[]): i64 {
-    load_spilled_args(e, slots)
-    let stack_args = slots.len - 4
-    if stack_args < 0 {
-        stack_args = 0
+    if target == "" {
+        emit_inst(e, "mov r10, [rcx]")
+        ret emit_inst(e, "call r10")
     }
-    let frame = 32 + align16(stack_args * 8)
-    out_s(e, "    sub rsp, ")
-    out_i(e, frame)
-    out_nl(e)
-    let i = 4
-    for i < slots.len {
-        emit_stack_load(e, "rax", slots.data[i])
-        out_s(e, "    mov [rsp+")
-        out_i(e, 32 + (i - 4) * 8)
-        out_line(e, "], rax")
-        i = i + 1
-    }
-    emit_inst(e, "mov r10, [rcx]")
-    emit_inst(e, "call r10")
-    out_s(e, "    add rsp, ")
-    out_i(e, frame)
-    out_nl(e)
-    ret 0
+    ret emit_call_inst(e, target)
 }
 fun cg_closure_by_id(e: EmitterState, id: i64): IrClosure {
     let i = 0

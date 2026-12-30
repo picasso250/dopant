@@ -796,8 +796,7 @@ fun emit_fn_def(e: EmitterState, fn: IrFunction): i64 {
         emit_post(e)
         emit_epilogue(e)
     }
-    e.alloc_size = align16(e.local_bytes + e.temp_peak * 8 + 32)
-    patch_hex_u32(e, e.alloc_size_patch, e.alloc_size)
+    patch_hex_u32(e, e.alloc_size_patch, align16(e.local_bytes + e.temp_peak * 8 + e.outgoing_bytes))
     out_nl(e)
     ret 0
 }

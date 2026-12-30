@@ -1,7 +1,7 @@
 # Expression, builtin, method, match and error-operator code generation.
 fun emit_indirect_call(e: EmitterState, expr: IrExpr): i64 {
     let slots = spill_receiver_and_args(e, expr)
-    ret emit_indirect_slots(e, slots)
+    ret emit_call_with_slots(e, slots, "")
 }
 fun emit_closure_fn(e: EmitterState, cl: IrClosure): i64 {
     reset_locals(e)
@@ -98,8 +98,7 @@ fun emit_closure_fn(e: EmitterState, cl: IrClosure): i64 {
     emit_label_id(e, "L", e.current_ep_id)
     emit_deferred(e)
     emit_epilogue(e)
-    e.alloc_size = align16(e.local_bytes + e.temp_peak * 8 + 32)
-    patch_hex_u32(e, e.alloc_size_patch, e.alloc_size)
+    patch_hex_u32(e, e.alloc_size_patch, align16(e.local_bytes + e.temp_peak * 8 + e.outgoing_bytes))
     out_nl(e)
     ret 0
 }
@@ -722,9 +721,7 @@ fun emit_binary(e: EmitterState, expr: IrExpr): i64 {
     if expr.op == "+" && left_type.kind == TypeKind.Str && right_type.kind == TypeKind.Str {
         emit_mov(e, "rcx", "rax")
         emit_stack_load(e, "rdx", tmp)
-        emit_inst(e, "sub rsp, 32")
         emit_call_inst(e, "_str_cat")
-        emit_inst(e, "add rsp, 32")
         ret 0
     }
     if (expr.op == "==" || expr.op == "!=") && left_type.kind == TypeKind.Str && right_type.kind == TypeKind.Str {
@@ -743,9 +740,7 @@ fun emit_binary(e: EmitterState, expr: IrExpr): i64 {
         let eq_fn = get_eq_helper_name(e, lstr)
         emit_mov(e, "rcx", "rax")
         emit_stack_load(e, "rdx", tmp)
-        emit_inst(e, "sub rsp, 32")
         emit_call_inst(e, eq_fn)
-        emit_inst(e, "add rsp, 32")
         if expr.op == "!=" {
             emit_inst(e, "cmp eax, 0")
             emit_inst(e, "sete al")
@@ -900,9 +895,7 @@ fun emit_comparison_jump(e: EmitterState, expr: IrExpr, jump_if_true: i64, label
             let eq_fn = get_eq_helper_name(e, lstr)
             emit_mov(e, "rcx", "rax")
             emit_stack_load(e, "rdx", tmp)
-            emit_inst(e, "sub rsp, 32")
             emit_call_inst(e, eq_fn)
-            emit_inst(e, "add rsp, 32")
             emit_inst(e, "cmp eax, 1")
         } else {
             emit_stack_load(e, "rcx", tmp)
@@ -1160,9 +1153,7 @@ fun emit_slice(e: EmitterState, expr: IrExpr): i64 {
         emit_stack_load(e, "rcx", base_slot)
         emit_stack_load(e, "rdx", start_slot)
         emit_stack_load(e, "r8", end_slot)
-        emit_inst(e, "sub rsp, 32")
         emit_call_inst(e, "_str_slice")
-        emit_inst(e, "add rsp, 32")
         ret 0
     }
     let fail_id = fresh_label(e)
@@ -1635,9 +1626,7 @@ fun emit_error_method(e: EmitterState, expr: IrExpr): i64 {
         emit_inst(e, "test r10, r10")
         emit_jmp_id(e, "jz", "L", fallback)
         emit_inst(e, "mov rcx, [rax+8]")
-        emit_inst(e, "sub rsp, 32")
         emit_inst(e, "call r10")
-        emit_inst(e, "add rsp, 32")
         emit_jmp_id(e, "jmp", "L", done)
         emit_label_id(e, "L", fallback)
         emit_mov(e, "rax", "[rax+16]")
