@@ -49,6 +49,7 @@ pub type Listener {
 pub type JsRuntime {
     root: html.Node
     document: Val
+    hole: Val
     ready_state: str
     base_url: str
     global: Env
@@ -183,6 +184,22 @@ fun format_js_num(n: f64): str {
     ret format_f64(n)
 }
 
+fun array_join(v: Val, sep: str, path: list[Val]): str {
+    for parent in path { if ptr(parent) == ptr(v) { ret "" } }
+    if path.len >= 128 { ret "" }
+    push(path, v)
+    let parts = list[str] {}
+    for item in v.arr {
+        match item.kind {
+            ValKind.Null | ValKind.Undef => push(parts, "")
+            ValKind.Array => push(parts, array_join(item, ",", path))
+            _ => push(parts, to_str(item))
+        }
+    }
+    pop(path)
+    ret strings.join(view(parts), sep)
+}
+
 pub fun to_str(v: Val): str {
     match v.kind {
         ValKind.Undef => ret "undefined"
@@ -193,11 +210,7 @@ pub fun to_str(v: Val): str {
         }
         ValKind.Num => ret format_js_num(v.num)
         ValKind.Str => ret v.text
-        ValKind.Array => {
-            let parts: list[str] = list[str] {}
-            for item in v.arr { push(parts, to_str(item)) }
-            ret strings.join(view(parts), ",")
-        }
+        ValKind.Array => ret array_join(v, ",", list[Val] {})
         ValKind.Object => ret "[object Object]"
         ValKind.Fn | ValKind.NativeFn => ret "[Function]"
         ValKind.Elem => {
@@ -640,6 +653,7 @@ pub fun new_runtime(root: html.Node, base_url: str): JsRuntime {
     ret JsRuntime {
         root: root,
         document: document,
+        hole: v_undef(),
         ready_state: "loading",
         base_url: base_url,
         global: g,
@@ -704,6 +718,16 @@ fun remove_listener(rt: JsRuntime, listener: Listener): void {
         if l.event != "" { push(active, l) }
     }
     rt.listeners = active
+}
+
+fun slice_bound(args: list[Val], index: i64, n: i64, fallback: i64): i64 {
+    if index >= args.len || args[index].kind == ValKind.Undef { ret fallback }
+    let x = to_num(args[index])
+    if math.is_nan(x) || x <= -f64(n) { ret 0 }
+    if x >= f64(n) { ret n }
+    let i = i64(x)
+    if i < 0 { ret n + i }
+    ret i
 }
 
 fun call_native(rt: JsRuntime, name: str, this_val: Val, args: list[Val]): EvalRes {
@@ -873,43 +897,34 @@ fun call_native(rt: JsRuntime, name: str, this_val: Val, args: list[Val]): EvalR
     }
     if name == "Str.slice" {
         let s = this_val.text
-        let st = i64(to_num(arg_or(args, 0)))
-        let en = s.len
-        if args.len >= 2 { en = i64(to_num(args[1])) }
-        if st < 0 { st = s.len + st }
-        if en < 0 { en = s.len + en }
-        if st < 0 { st = 0 }
-        if en > s.len { en = s.len }
+        let st = slice_bound(args, 0, s.len, 0)
+        let en = slice_bound(args, 1, s.len, s.len)
         if en < st { ret EvalRes { flow: FlowKind.Normal, val: v_str("") } }
         ret EvalRes { flow: FlowKind.Normal, val: v_str(s[st..en]) }
     }
     # Array methods
     if name == "Arr.push" {
+        if args.len > rt.max_steps - this_val.arr.len { ret js_throw(rt, "RangeError: array length exceeds limit") }
         for a in args { push(this_val.arr, a) }
         ret EvalRes { flow: FlowKind.Normal, val: v_num(f64(this_val.arr.len)) }
     }
     if name == "Arr.pop" {
         match pop(this_val.arr) {
-            some(v) => ret EvalRes { flow: FlowKind.Normal, val: v }
+            some(v) => {
+                if ptr(v) == ptr(rt.hole) { v = v_undef() }
+                ret EvalRes { flow: FlowKind.Normal, val: v }
+            }
             none => ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
         }
     }
     if name == "Arr.join" {
         let sep = ","
-        if args.len >= 1 { sep = to_str(args[0]) }
-        let parts: list[str] = list[str] {}
-        for item in this_val.arr { push(parts, to_str(item)) }
-        ret EvalRes { flow: FlowKind.Normal, val: v_str(strings.join(view(parts), sep)) }
+        if args.len >= 1 && args[0].kind != ValKind.Undef { sep = to_str(args[0]) }
+        ret EvalRes { flow: FlowKind.Normal, val: v_str(array_join(this_val, sep, list[Val] {})) }
     }
     if name == "Arr.slice" {
-        let st = 0
-        if args.len >= 1 { st = i64(to_num(args[0])) }
-        let en = this_val.arr.len
-        if args.len >= 2 { en = i64(to_num(args[1])) }
-        if st < 0 { st = this_val.arr.len + st }
-        if en < 0 { en = this_val.arr.len + en }
-        if st < 0 { st = 0 }
-        if en > this_val.arr.len { en = this_val.arr.len }
+        let st = slice_bound(args, 0, this_val.arr.len, 0)
+        let en = slice_bound(args, 1, this_val.arr.len, this_val.arr.len)
         let out: list[Val] = list[Val] {}
         if st < en {
             for i in st..en { push(out, this_val.arr[i]) }
@@ -919,47 +934,66 @@ fun call_native(rt: JsRuntime, name: str, this_val: Val, args: list[Val]): EvalR
     if name == "Arr.includes" {
         let needle = arg_or(args, 0)
         for item in this_val.arr {
-            if strict_eq(item, needle) { ret EvalRes { flow: FlowKind.Normal, val: v_bool(true) } }
+            if strict_eq(item, needle) || (item.kind == ValKind.Num && needle.kind == ValKind.Num && math.is_nan(item.num) && math.is_nan(needle.num)) { ret EvalRes { flow: FlowKind.Normal, val: v_bool(true) } }
         }
         ret EvalRes { flow: FlowKind.Normal, val: v_bool(false) }
     }
     if name == "Arr.indexOf" {
         let needle = arg_or(args, 0)
         for i in 0..this_val.arr.len {
-            if strict_eq(this_val.arr[i], needle) { ret EvalRes { flow: FlowKind.Normal, val: v_num(f64(i)) } }
+            if ptr(this_val.arr[i]) != ptr(rt.hole) && strict_eq(this_val.arr[i], needle) { ret EvalRes { flow: FlowKind.Normal, val: v_num(f64(i)) } }
         }
         ret EvalRes { flow: FlowKind.Normal, val: v_num(-1.0) }
     }
-    if name == "Arr.forEach" {
+    if strings.starts_with(name, "Arr.") {
         let cb = arg_or(args, 0)
-        for i in 0..this_val.arr.len {
-            let r = call_val(rt, cb, v_undef(), list[Val] { this_val.arr[i], v_num(f64(i)) })
-            match r.flow { FlowKind.Throw => ret r, _ => {} }
-        }
-        ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
-    }
-    if name == "Arr.map" {
-        let cb = arg_or(args, 0)
-        let out: list[Val] = list[Val] {}
-        for i in 0..this_val.arr.len {
-            let r = call_val(rt, cb, v_undef(), list[Val] { this_val.arr[i], v_num(f64(i)) })
-            match r.flow { FlowKind.Throw => ret r, _ => push(out, r.val) }
-        }
-        ret EvalRes { flow: FlowKind.Normal, val: v_arr(out) }
-    }
-    if name == "Arr.filter" {
-        let cb = arg_or(args, 0)
-        let out: list[Val] = list[Val] {}
-        for i in 0..this_val.arr.len {
-            let r = call_val(rt, cb, v_undef(), list[Val] { this_val.arr[i], v_num(f64(i)) })
-            match r.flow {
-                FlowKind.Throw => ret r
-                _ => {
-                    if is_truthy(r.val) { push(out, this_val.arr[i]) }
-                }
+        if js_typeof(cb) != "function" { ret js_throw(rt, "TypeError: expected callback") }
+        let out = list[Val] {}
+        let receiver = arg_or(args, 1)
+        let acc = receiver
+        let seeded = args.len > 1
+        let size = this_val.arr.len
+        let find = name == "Arr.find" || name == "Arr.findIndex"
+        # Snapshot the length, then read each item once. The callback may
+        # shrink or extend the array or replace the current item.
+        for i in 0..size {
+            let item = rt.hole
+            if i < this_val.arr.len { item = this_val.arr[i] }
+            if ptr(item) == ptr(rt.hole) {
+                if name == "Arr.map" { push(out, item) }
+                if !find { continue }
+                item = v_undef()
             }
+            if name == "Arr.reduce" {
+                if !seeded {
+                    acc = item
+                    seeded = true
+                    continue
+                }
+                let r = call_val(rt, cb, v_undef(), list[Val] { acc, item, v_num(f64(i)), this_val })
+                if r.flow == FlowKind.Throw { ret r }
+                acc = r.val
+                continue
+            }
+            let r = call_val(rt, cb, receiver, list[Val] { item, v_num(f64(i)), this_val })
+            if r.flow == FlowKind.Throw { ret r }
+            if name == "Arr.map" { push(out, r.val) }
+            else if is_truthy(r.val) {
+                if name == "Arr.filter" { push(out, item) }
+                if name == "Arr.some" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(true) } }
+                if name == "Arr.find" { ret EvalRes { flow: FlowKind.Normal, val: item } }
+                if name == "Arr.findIndex" { ret EvalRes { flow: FlowKind.Normal, val: v_num(f64(i)) } }
+            } else if name == "Arr.every" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(false) } }
         }
-        ret EvalRes { flow: FlowKind.Normal, val: v_arr(out) }
+        let result = v_undef()
+        if name == "Arr.reduce" {
+            if !seeded { ret js_throw(rt, "TypeError: reduce of empty array with no initial value") }
+            result = acc
+        }
+        if name == "Arr.some" || name == "Arr.every" { result = v_bool(name == "Arr.every") }
+        if name == "Arr.findIndex" { result = v_num(-1.0) }
+        if name == "Arr.map" || name == "Arr.filter" { result = v_arr(out) }
+        ret EvalRes { flow: FlowKind.Normal, val: result }
     }
     # Document methods
     if name == "Doc.getElementById" {
@@ -1211,18 +1245,12 @@ fun get_prop(rt: JsRuntime, target: Val, key: str): Val {
         }
         ValKind.Array => {
             if key == "length" { ret v_num(f64(target.arr.len)) }
-            if key == "push" { ret v_native("Arr.push") }
-            if key == "pop" { ret v_native("Arr.pop") }
-            if key == "join" { ret v_native("Arr.join") }
-            if key == "slice" { ret v_native("Arr.slice") }
-            if key == "includes" { ret v_native("Arr.includes") }
-            if key == "indexOf" { ret v_native("Arr.indexOf") }
-            if key == "forEach" { ret v_native("Arr.forEach") }
-            if key == "map" { ret v_native("Arr.map") }
-            if key == "filter" { ret v_native("Arr.filter") }
+            if key == "push" || key == "pop" || key == "join" || key == "slice" || key == "includes" || key == "indexOf" ||
+                key == "forEach" || key == "map" || key == "filter" || key == "some" || key == "every" ||
+                key == "find" || key == "findIndex" || key == "reduce" { ret v_native("Arr." + key) }
             match parse_i64(key) {
                 some(idx) => {
-                    if idx >= 0 && idx < target.arr.len { ret target.arr[idx] }
+                    if idx >= 0 && idx < target.arr.len && key == str(idx) && ptr(target.arr[idx]) != ptr(rt.hole) { ret target.arr[idx] }
                 }
                 none => {}
             }
@@ -1301,21 +1329,33 @@ fun get_prop(rt: JsRuntime, target: Val, key: str): Val {
     }
 }
 
-fun set_prop(rt: JsRuntime, target: Val, key: str, val: Val): void {
+fun set_prop(rt: JsRuntime, target: Val, key: str, val: Val): EvalRes {
     match target.kind {
         ValKind.Object => {
             target.obj[key] = val
         }
         ValKind.Array => {
-            match parse_i64(key) {
-                some(idx) => {
-                    if idx >= 0 {
-                        for target.arr.len <= idx { push(target.arr, v_undef()) }
-                        target.arr[idx] = val
-                    }
+            let n = 0
+            if key == "length" {
+                let size = to_num(val)
+                if !(size >= 0.0 && size <= f64(rt.max_steps)) || math.trunc(size) != size {
+                    ret js_throw(rt, "RangeError: invalid array length")
                 }
-                none => {}
+                n = i64(size)
+                if n < target.arr.len { target.arr.len = n }
+            } else {
+                let idx = parse_i64(key) ?? -1
+                if idx < 0 || str(idx) != key { ret EvalRes { flow: FlowKind.Normal, val: val } }
+                if idx >= rt.max_steps { ret js_throw(rt, "RangeError: array index exceeds limit") }
+                n = idx + 1
             }
+            # Dense backing store. Charge for gaps before extending the list.
+            if n > target.arr.len {
+                if n - target.arr.len > rt.max_steps - rt.steps { ret js_throw(rt, "RangeError: array growth exceeds budget") }
+                rt.steps += n - target.arr.len
+                for target.arr.len < n { push(target.arr, rt.hole) }
+            }
+            if key != "length" { target.arr[n - 1] = val }
         }
         ValKind.DocumentObj => {
             if key == "title" {
@@ -1364,6 +1404,7 @@ fun set_prop(rt: JsRuntime, target: Val, key: str, val: Val): void {
         }
         _ => {}
     }
+    ret EvalRes { flow: FlowKind.Normal, val: val }
 }
 
 # ---- Evaluator ----
@@ -1504,7 +1545,11 @@ fun eval_stmt(rt: JsRuntime, st: Stmt, env: Env): EvalRes {
             }
             match iter_val.kind {
                 ValKind.Array => {
-                    for item in iter_val.arr {
+                    let index = 0
+                    for index < iter_val.arr.len {
+                        let item = iter_val.arr[index]
+                        if ptr(item) == ptr(rt.hole) { item = v_undef() }
+                        index += 1
                         if !step_check(rt) { ret js_throw(rt, "Script step limit exceeded") }
                         let iter_env = make_env(some(env))
                         iter_env.vars[st.name] = item
@@ -1703,63 +1748,44 @@ fun eval_expr(rt: JsRuntime, e: Expr, env: Env): EvalRes {
             if e.op == ">=" { ret EvalRes { flow: FlowKind.Normal, val: v_bool(to_num(lv) >= to_num(rv)) } }
             ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
         }
-        ExprKind.Update => {
+        ExprKind.Update | ExprKind.Assign => {
+            # Resolve the reference and read any old value before the RHS runs.
             let target = e.a ?? mk_expr(ExprKind.Undef)
-            let delta = 1.0
-            if e.op == "--" { delta = -1.0 }
-            match target.kind {
-                ExprKind.Ident => {
-                    let old = env_get(env, target.text) ?? v_num(0.0)
-                    let old_n = to_num(old)
-                    let next_v = v_num(old_n + delta)
-                    if !env_set(env, target.text, next_v) { rt.global.vars[target.text] = next_v }
-                    if e.flag { ret EvalRes { flow: FlowKind.Normal, val: next_v } }
-                    ret EvalRes { flow: FlowKind.Normal, val: v_num(old_n) }
+            let key = target.text
+            let obj = rt.hole
+            let old = rt.hole
+            if target.kind == ExprKind.Ident {
+                if e.op != "=" { old = env_get(env, key) ?? v_undef() }
+            } else if target.kind == ExprKind.Member || target.kind == ExprKind.Index {
+                let base = eval_expr(rt, target.a ?? mk_expr(ExprKind.Undef), env)
+                if base.flow == FlowKind.Throw { ret base }
+                obj = base.val
+                if target.kind == ExprKind.Index {
+                    let index = eval_expr(rt, target.b ?? mk_expr(ExprKind.Undef), env)
+                    if index.flow == FlowKind.Throw { ret index }
+                    key = to_str(index.val)
                 }
-                ExprKind.Member => {
-                    let obj_r = eval_expr(rt, target.a ?? mk_expr(ExprKind.Undef), env)
-                    match obj_r.flow { FlowKind.Throw => ret obj_r, _ => {} }
-                    let old_n = to_num(get_prop(rt, obj_r.val, target.text))
-                    let next_v = v_num(old_n + delta)
-                    set_prop(rt, obj_r.val, target.text, next_v)
-                    if e.flag { ret EvalRes { flow: FlowKind.Normal, val: next_v } }
-                    ret EvalRes { flow: FlowKind.Normal, val: v_num(old_n) }
-                }
-                _ => ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+                if e.op != "=" { old = get_prop(rt, obj, key) }
+            } else { ret js_throw(rt, "Invalid assignment target") }
+            let value = old
+            if e.kind == ExprKind.Update {
+                let delta = 1.0
+                if e.op == "--" { delta = -1.0 }
+                old = v_num(to_num(old))
+                value = v_num(old.num + delta)
+            } else {
+                let rhs = eval_expr(rt, e.b ?? mk_expr(ExprKind.Undef), env)
+                if rhs.flow == FlowKind.Throw { ret rhs }
+                value = apply_compound(e.op, old, rhs.val)
             }
-        }
-        ExprKind.Assign => {
-            let target = e.a ?? mk_expr(ExprKind.Undef)
-            let rr = eval_expr(rt, e.b ?? mk_expr(ExprKind.Undef), env)
-            match rr.flow { FlowKind.Throw => ret rr, _ => {} }
-            match target.kind {
-                ExprKind.Ident => {
-                    let old = env_get(env, target.text) ?? v_undef()
-                    let nv = apply_compound(e.op, old, rr.val)
-                    if !env_set(env, target.text, nv) { rt.global.vars[target.text] = nv }
-                    ret EvalRes { flow: FlowKind.Normal, val: nv }
-                }
-                ExprKind.Member => {
-                    let obj_r = eval_expr(rt, target.a ?? mk_expr(ExprKind.Undef), env)
-                    match obj_r.flow { FlowKind.Throw => ret obj_r, _ => {} }
-                    let old = get_prop(rt, obj_r.val, target.text)
-                    let nv = apply_compound(e.op, old, rr.val)
-                    set_prop(rt, obj_r.val, target.text, nv)
-                    ret EvalRes { flow: FlowKind.Normal, val: nv }
-                }
-                ExprKind.Index => {
-                    let obj_r = eval_expr(rt, target.a ?? mk_expr(ExprKind.Undef), env)
-                    match obj_r.flow { FlowKind.Throw => ret obj_r, _ => {} }
-                    let idx_r = eval_expr(rt, target.b ?? mk_expr(ExprKind.Undef), env)
-                    match idx_r.flow { FlowKind.Throw => ret idx_r, _ => {} }
-                    let k = to_str(idx_r.val)
-                    let old = get_prop(rt, obj_r.val, k)
-                    let nv = apply_compound(e.op, old, rr.val)
-                    set_prop(rt, obj_r.val, k, nv)
-                    ret EvalRes { flow: FlowKind.Normal, val: nv }
-                }
-                _ => ret js_throw(rt, "Invalid assignment target")
+            if target.kind == ExprKind.Ident {
+                if !env_set(env, key, value) { rt.global.vars[key] = value }
+            } else {
+                let write = set_prop(rt, obj, key, value)
+                if write.flow == FlowKind.Throw { ret write }
             }
+            if e.kind == ExprKind.Update && !e.flag { value = old }
+            ret EvalRes { flow: FlowKind.Normal, val: value }
         }
         ExprKind.Member => {
             let obj_r = eval_expr(rt, e.a ?? mk_expr(ExprKind.Undef), env)

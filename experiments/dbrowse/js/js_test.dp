@@ -151,3 +151,43 @@ test "document readiness and delegated click on a nested target" {
     assert(rt.logs[1] == "DOMContentLoaded true interactive")
     assert(rt.logs[2] == "inc label true complete")
 }
+
+test "assignments evaluate base and index once before RHS and postfix returns old number" {
+    let rt = new_runtime(html.parse("<body></body>"), "")
+    let code = "let s = ''; let a = [4]; function base(){ s += 'b'; return a; }"
+    code += "function key(){ s += 'k'; return 0; } function rhs(){ s += 'r'; a[0] = 99; return 3; }"
+    code += "base()[key()] += rhs(); let old = a[0]++; ++a[0]; [s,old,a[0]].join(':')"
+    assert(to_str(eval(rt, code)) == "bkr:7:9")
+    assert(rt.errors.len == 0)
+}
+
+test "array callbacks use original length, current item and stable result" {
+    let rt = new_runtime(html.parse("<body></body>"), "")
+    let code = "let a = [1,2,3]; a.filter((x,i,xs) => { xs[i] = 99; xs.pop(); return true; }).join('-')"
+    assert(to_str(eval(rt, code)) == "1-2")
+    assert(to_str(eval(rt, "let m = [1,2,3]; m.map(x => { m.length = 0; return x; }).join('-')")) == "1--")
+    assert(to_str(eval(rt, "let b = [1,2]; b.forEach(x => b.push(x+2)); b.join()")) == "1,2,3,4")
+    assert(to_str(eval(rt, "let c = [1,2]; for(let x of c){c.pop();} c.length")) == "1")
+    assert(rt.errors.len == 0)
+}
+
+test "array reductions and searches short circuit and distinguish holes" {
+    let rt = new_runtime(html.parse("<body></body>"), "")
+    let code = "let a = []; a[2] = 4; a[3] = 5; a[4] = undefined; let hits = 0;"
+    code += "let b = a.some(x => { hits++; return x === 4; });"
+    code += "let sum = a.slice(0,4).reduce((s,x) => s+x);"
+    code += "[hits,b,sum,a.every(x => x === 4),a.find(x => x > 4),a.findIndex(x => x === undefined),a.indexOf(undefined)].join('/')"
+    assert(to_str(eval(rt, code)) == "1/true/9/false/5/0/4")
+    assert(to_str(eval(rt, "[2,3].reduce((s,x,i,src) => s+x+src.length+i, 10)")) == "20")
+    assert(to_str(eval(rt, "let n = 0; try { [].reduce(x => x); } catch(e){ n++; } try { [].map(1); } catch(e){ n++; } n")) == "2")
+    assert(rt.errors.len == 0)
+}
+
+test "array limits reject giant gaps and invalid length before allocation" {
+    let rt = new_runtime(html.parse("<body></body>"), "")
+    let code = "let a = [1,2]; let caught = 0; try { a[1000000000] = 1; } catch(e){ caught++; }"
+    code += "try { a.length = -1; } catch(e){ caught++; } try { a.length = 1.5; } catch(e){ caught++; }"
+    code += "a.push(a,null,undefined); [caught, a.join('-'), 'abc'.slice(), 'abc'.slice(-1/0,1/0)].join(':')"
+    assert(to_str(eval(rt, code)) == "3:1-2---:abc:abc")
+    assert(rt.errors.len == 0)
+}
