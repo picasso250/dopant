@@ -21,6 +21,24 @@ test "layout wraps text and records clickable links" {
     assert(doc.total_height > 80)
 }
 
+test "merge words within a line without crossing link, style or wrap boundaries" {
+    let src = "<p>Left <a href='/a'>two   words</a> <b>bold</b> <a href='/b'>long long long long long long long</a></p>"
+    let doc = build_layout(html.parse(src), 260, fixed_measure)
+    assert(doc.links.len == 4)
+    let a = doc.links[0]
+    assert(a.w == 9 * 8 && hit_test_link(doc, a.x + 3 * 8, a.y + 1) == "/a")
+    assert(hit_test_link(doc, a.x - 1, a.y + 1) == "")
+    assert(hit_test_link(doc, a.x + a.w, a.y + 1) == "")
+    assert(hit_test_link(doc, a.x, a.y + a.h) == "")
+    assert(doc.links[1].y < doc.links[2].y && doc.links[2].y < doc.links[3].y)
+    assert(doc.links[2].w == 24 * 8 && doc.links[3].href == "/b")
+    let joined = false
+    for it in doc.items {
+        if it.text == "two words" && it.href == "/a" { joined = true }
+    }
+    assert(joined)
+}
+
 test "layout handles pre code blocks and lists" {
     let doc_node = html.parse("<pre>line 1\n  line 2</pre><ol><li>First</li><li>Second</li></ol>")
     let doc = build_layout(doc_node, 640, fixed_measure)

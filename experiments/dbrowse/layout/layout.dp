@@ -907,6 +907,17 @@ fun flush_inline_line(ist: InlineState, box: Box, inner_w: i64, shrink_wrap: boo
     ist.need_space = false
 }
 
+# One drawing and hit-test rectangle per source run per line. Keep the
+# original word/CJK measurements so that wrapping and alignment stay stable.
+fun place_fragment(ist: InlineState, run: InlineRun, start: i64, buf: list[u8]): void {
+    if buf.len == 0 { ret }
+    push(ist.cur_line, PlacedRun {
+        x: start, y: 0, w: ist.cx - start, h: style_line_height(run.style), style: run.style,
+        color: run.color, bg: run.bg, text: str(view(buf)), href: run.href, click_node: run.click_node,
+    })
+    truncate(buf, 0)
+}
+
 fun layout_inline_leaf(box: Box, avail_w: i64, shrink_wrap: bool, measure: fun(str, i64): i64): void {
     let target_w = avail_w
     if box.fixed_w > 0 && box.fixed_w < target_w { target_w = box.fixed_w }
@@ -918,6 +929,7 @@ fun layout_inline_leaf(box: Box, avail_w: i64, shrink_wrap: bool, measure: fun(s
     truncate(box.placed, 0)
     let ist = InlineState { cur_line: list[PlacedRun] {}, cx: 0, cy: 0, max_w: 0, need_space: false }
     let prev_href = ""
+    let buf = list[u8] {}
 
     for run in box.runs {
         if run.is_br {
@@ -925,13 +937,14 @@ fun layout_inline_leaf(box: Box, avail_w: i64, shrink_wrap: bool, measure: fun(s
             prev_href = ""
             continue
         }
-        let lh = style_line_height(run.style)
+        let start_x = ist.cx
+        let space = -1
         let text = run.text
         let i = 0
         for i < text.len {
             if is_ws(text[i]) {
                 for i < text.len && is_ws(text[i]) { i += 1 }
-                if ist.cur_line.len > 0 { ist.need_space = true }
+                if ist.cur_line.len > 0 || buf.len > 0 { ist.need_space = true }
                 continue
             }
             let tok = ""
@@ -949,25 +962,29 @@ fun layout_inline_leaf(box: Box, avail_w: i64, shrink_wrap: bool, measure: fun(s
                 tok = text[start..i]
             }
             let sw = 0
-            if ist.need_space && ist.cur_line.len > 0 { sw = measure(" ", run.style) }
+            if ist.need_space {
+                if space < 0 { space = measure(" ", run.style) }
+                sw = space
+            }
             let tw = measure(tok, run.style)
-            if ist.cur_line.len > 0 && ist.cx + sw + tw > inner_w {
+            if (ist.cur_line.len > 0 || buf.len > 0) && ist.cx + sw + tw > inner_w {
+                place_fragment(ist, run, start_x, buf)
                 flush_inline_line(ist, box, inner_w, shrink_wrap)
+                start_x = 0
                 sw = 0
             }
             if sw > 0 {
-                if run.href.len > 0 && run.href == prev_href {
-                    push(ist.cur_line, PlacedRun { x: ist.cx, y: 0, w: sw, h: lh, style: run.style, color: run.color, bg: run.bg, text: " ", href: run.href, click_node: run.click_node })
-                } else if run.bg >= 0 {
-                    push(ist.cur_line, PlacedRun { x: ist.cx, y: 0, w: sw, h: lh, style: run.style, color: run.color, bg: run.bg, text: " ", href: "", click_node: run.click_node })
-                }
                 ist.cx += sw
+                if buf.len > 0 || (run.href.len > 0 && run.href == prev_href) {
+                    push(buf, ' ')
+                } else { start_x = ist.cx }
             }
-            push(ist.cur_line, PlacedRun { x: ist.cx, y: 0, w: tw, h: lh, style: run.style, color: run.color, bg: run.bg, text: tok, href: run.href, click_node: run.click_node })
+            extend(buf, tok)
             ist.cx += tw
             ist.need_space = false
             prev_href = run.href
         }
+        place_fragment(ist, run, start_x, buf)
     }
     flush_inline_line(ist, box, inner_w, shrink_wrap)
 
@@ -1357,7 +1374,7 @@ pub fun build_layout(root: html.Node, viewport_w: i64, measure: fun(str, i64): i
 
 pub fun hit_test_link(doc: LayoutDoc, x: i64, doc_y: i64): str {
     for r in doc.links {
-        if x >= r.x && x <= r.x + r.w && doc_y >= r.y && doc_y <= r.y + r.h {
+        if x >= r.x && x < r.x + r.w && doc_y >= r.y && doc_y < r.y + r.h {
             ret r.href
         }
     }
@@ -1368,7 +1385,7 @@ pub fun hit_test_click(doc: LayoutDoc, x: i64, doc_y: i64): option[html.Node] {
     let i = doc.clicks.len - 1
     for i >= 0 {
         let r = doc.clicks[i]
-        if x >= r.x && x <= r.x + r.w && doc_y >= r.y && doc_y <= r.y + r.h {
+        if x >= r.x && x < r.x + r.w && doc_y >= r.y && doc_y < r.y + r.h {
             ret some(r.node)
         }
         i -= 1
