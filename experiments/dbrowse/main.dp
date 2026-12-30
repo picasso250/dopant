@@ -447,33 +447,29 @@ fun main(): void {
             let my = signed_high16(msg.lparam)
             if my >= win32.CHROME_H && my < win32.CHROME_H + win32.viewport_height(win) {
                 let doc_y = my - win32.CHROME_H + app.scroll_y
-                let handled_by_js = false
+                let href = layout.hit_test_link(app.doc, mx, doc_y)
+                let cancelled = false
                 match layout.hit_test_click(app.doc, mx, doc_y) {
                     some(nd) => {
-                        if js.dispatch_click(app.js_rt, nd) {
-                            handled_by_js = true
-                            if app.js_rt.dirty {
-                                app.js_rt.dirty = false
-                                relayout(app)
-                                if app.js_rt.title_changed {
-                                    app.js_rt.title_changed = false
-                                    let t = app.doc.title
-                                    if t.len == 0 { t = app.current_url }
-                                    win32.set_title(app.win, t + " — dbrowse")
-                                }
-                                repaint(app)
+                        cancelled = js.dispatch_click(app.js_rt, nd)
+                        if app.js_rt.dirty {
+                            app.js_rt.dirty = false
+                            relayout(app)
+                            if app.js_rt.title_changed {
+                                app.js_rt.title_changed = false
+                                let t = app.doc.title
+                                if t.len == 0 { t = app.current_url }
+                                win32.set_title(app.win, t + " — dbrowse")
                             }
+                            repaint(app)
                         }
                     }
                     none => {}
                 }
-                if !handled_by_js {
-                    let href = layout.hit_test_link(app.doc, mx, doc_y)
-                    if href.len > 0 {
-                        let resolved = netfetch.resolve_url(app.current_url, href)
-                        if resolved.len > 0 {
-                            navigate(app, resolved, true)
-                        }
+                if !cancelled && href.len > 0 {
+                    let resolved = netfetch.resolve_url(app.current_url, href)
+                    if resolved.len > 0 {
+                        navigate(app, resolved, true)
                     }
                 }
             }

@@ -79,3 +79,10 @@ The friction that does exist is **not** in compiler stability — it is in **sma
 3. **[Done] Add `--subsystem console|gui` option to Windows PE32+ emitter** (`dopant build --subsystem gui`, verified in `tests/pe_aslr/run.py` and `build/dbrowse.exe`).
 4. **[Open] Document the scalar mailbox + `GWLP_USERDATA` + `ref[T]` pattern** in `docs/UNSAFE_FFI.md` so future GUI/callback code doesn't reinvent it.
 5. **[Open] Add `assert_eq` or LHS/RHS diagnostics** in `dopant test`.
+
+## Click dispatch and DOM mutation
+
+The cycle check in `appendChild` hit E0313 on `dom_find_parent(child, parent) != none`.
+A Node contains mutable children so general structural equality is unavailable.
+A literal `none` on the right now only reads the option tag, without allocating
+a temporary option. Comparing two option values still requires comparable payloads.

@@ -55,8 +55,8 @@ test "DOM queries, mutation, style, classList, and click events" {
     match inc_val.elem {
         some(btn_node) => {
             assert(has_click_handler(rt, btn_node))
-            assert(dispatch_click(rt, btn_node))
-            assert(dispatch_click(rt, btn_node))
+            assert(!dispatch_click(rt, btn_node))
+            assert(!dispatch_click(rt, btn_node))
         }
         none => assert(false)
     }
@@ -70,7 +70,7 @@ test "DOM queries, mutation, style, classList, and click events" {
     let rst_val = eval(rt, "document.getElementById('reset')")
     match rst_val.elem {
         some(rst_node) => {
-            assert(dispatch_click(rt, rst_node))
+            assert(!dispatch_click(rt, rst_node))
         }
         none => assert(false)
     }
@@ -83,4 +83,36 @@ test "step limit protects browser from infinite loops" {
     rt.max_steps = 500
     eval(rt, "while (true) {}")
     assert(rt.errors.len == 1)
+}
+
+test "click cancellation, stable target and listener changes during bubbling" {
+    let rt = new_runtime(html.parse("<body><div id='p'><a id='a'>go</a></div></body>"), "")
+    let link = eval(rt, "let a = document.querySelector('#a'); let p = document.querySelector('#p'); a")
+    eval(rt, "let bad = () => console.log('bad'); let cb = e => { a.removeEventListener('click', bad); e.preventDefault(); a.remove(); }; a.addEventListener('click', cb); a.addEventListener('click', cb); a.addEventListener('click', bad); p.onclick = e => console.log(e.target.id, e.currentTarget.id, e.defaultPrevented);")
+    match link.elem {
+        some(nd) => assert(dispatch_click(rt, nd))
+        none => assert(false)
+    }
+    assert(rt.errors.len == 0)
+    assert(rt.logs.len == 1 && rt.logs[0] == "a p true")
+}
+
+test "stopping propagation preserves default and sibling handlers" {
+    let rt = new_runtime(html.parse("<body><div onclick='return false'><a id='a' onclick='event.stopPropagation()'>go</a></div></body>"), "")
+    let link = eval(rt, "let a = document.querySelector('#a'); a.addEventListener('click', e => console.log(e.type)); a")
+    match link.elem {
+        some(nd) => {
+            assert(!dispatch_click(rt, nd))
+            eval(rt, "a.onclick = e => e.stopPropagation(); a.onclick = () => false;")
+            assert(dispatch_click(rt, nd))
+        }
+        none => assert(false)
+    }
+    assert(rt.errors.len == 0 && rt.logs.len == 2)
+}
+
+test "appendChild moves attached nodes and refuses ancestor cycles" {
+    let rt = new_runtime(html.parse("<body><div id='p'><b id='b'></b></div></body>"), "")
+    let v = eval(rt, "let p = document.querySelector('#p'); let b = document.querySelector('#b'); let msg = ''; try { b.appendChild(p); } catch (e) { msg = e; } document.body.appendChild(b); msg + ':' + p.textContent + ':' + document.querySelectorAll('#b').length")
+    assert(rt.errors.len == 0 && to_str(v) == "HierarchyRequestError::1")
 }

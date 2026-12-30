@@ -206,7 +206,7 @@ def run_interactive_fixture(exe: str):
             f.write(
                 "<!doctype html><html><head><title>Page One</title></head><body>"
                 "<h1>First Page</h1>"
-                '<p>Click <a href="page2.html">Go To Second Page</a> right here.</p>'
+                '<p>Click <a href="page2.html" onclick="document.title = &quot;Seen&quot;">Go To Second Page</a> right here.</p>'
                 "<pre>fun main() {\n    println(\"hello\")\n}</pre>"
                 f"{filler}</body></html>"
             )

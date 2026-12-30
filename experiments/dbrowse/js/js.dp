@@ -690,7 +690,27 @@ fun call_val(rt: JsRuntime, fn_val: Val, this_val: Val, args: list[Val]): EvalRe
     }
 }
 
+# Existing dispatch snapshots share the removed record, but future events
+# should not retain the handler, its closure or a detached subtree.
+fun remove_listener(rt: JsRuntime, listener: Listener): void {
+    listener.event = ""
+    let active = list[Listener] {}
+    for l in rt.listeners {
+        if l.event != "" { push(active, l) }
+    }
+    rt.listeners = active
+}
+
 fun call_native(rt: JsRuntime, name: str, this_val: Val, args: list[Val]): EvalRes {
+    if name == "Event.preventDefault" || name == "Event.stopPropagation" {
+        if name == "Event.preventDefault" {
+            this_val.flag = true
+            this_val.obj["defaultPrevented"] = v_bool(true)
+        } else {
+            this_val.obj["cancelBubble"] = v_bool(true)
+        }
+        ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+    }
     # Global helpers
     if name == "console.log" {
         let parts: list[str] = list[str] {}
@@ -1000,6 +1020,13 @@ fun call_native(rt: JsRuntime, name: str, this_val: Val, args: list[Val]): EvalR
                 let ch_val = arg_or(args, 0)
                 match ch_val.elem {
                     some(child) => {
+                        if same_node(parent, child) || dom_find_parent(child, parent) != none {
+                            ret js_throw(rt, "HierarchyRequestError")
+                        }
+                        match dom_find_parent(rt.root, child) {
+                            some(old) => { dom_remove_child(old, child) }
+                            none => {}
+                        }
                         push(parent.children, child)
                         rt.dirty = true
                         ret EvalRes { flow: FlowKind.Normal, val: ch_val }
@@ -1066,12 +1093,20 @@ fun call_native(rt: JsRuntime, name: str, this_val: Val, args: list[Val]): EvalR
         }
         ret EvalRes { flow: FlowKind.Normal, val: v_arr(out) }
     }
-    if name == "Elem.addEventListener" {
+    if name == "Elem.addEventListener" || name == "Elem.removeEventListener" {
         match this_val.elem {
             some(nd) => {
                 let ev = strings.lower_ascii(to_str(arg_or(args, 0)))
                 let cb = arg_or(args, 1)
-                push(rt.listeners, Listener { node: nd, event: ev, handler: cb })
+                for l in rt.listeners {
+                    if l.event == ev && same_node(l.node, nd) && strict_eq(l.handler, cb) {
+                        if name == "Elem.removeEventListener" { remove_listener(rt, l) }
+                        ret EvalRes { flow: FlowKind.Normal, val: v_undef() }
+                    }
+                }
+                if name == "Elem.addEventListener" && ev == "click" && js_typeof(cb) == "function" {
+                    push(rt.listeners, Listener { node: nd, event: ev, handler: cb })
+                }
             }
             none => {}
         }
@@ -1210,6 +1245,7 @@ fun get_prop(rt: JsRuntime, target: Val, key: str): Val {
                     if key == "remove" { ret v_native("Elem.remove") }
                     if key == "querySelector" { ret v_native("Elem.querySelector") }
                     if key == "querySelectorAll" { ret v_native("Elem.querySelectorAll") }
+                    if key == "removeEventListener" { ret v_native("Elem.removeEventListener") }
                     if key == "addEventListener" { ret v_native("Elem.addEventListener") }
                 }
                 none => {}
@@ -1273,7 +1309,13 @@ fun set_prop(rt: JsRuntime, target: Val, key: str, val: Val): void {
                         html.set_inner_html(nd, to_str(val))
                         rt.dirty = true
                     } else if key == "onclick" {
-                        push(rt.listeners, Listener { node: nd, event: "click", handler: val })
+                        nd.attrs["onclick"] = ""
+                        for l in rt.listeners {
+                            if l.event == "onclick" && same_node(l.node, nd) { remove_listener(rt, l) }
+                        }
+                        if js_typeof(val) == "function" {
+                            push(rt.listeners, Listener { node: nd, event: "onclick", handler: val })
+                        }
                     }
                 }
                 none => {}
@@ -1776,59 +1818,75 @@ pub fun run_page_scripts(rt: JsRuntime): i64 {
 pub fun has_click_handler(rt: JsRuntime, node: html.Node): bool {
     if html.attr(node, "onclick").len > 0 { ret true }
     for l in rt.listeners {
-        if l.event == "click" && same_node(l.node, node) { ret true }
+        if l.event != "" && same_node(l.node, node) { ret true }
     }
     ret false
 }
 
-pub fun dispatch_click(rt: JsRuntime, target: html.Node): bool {
-    let handled = false
-    let cur: option[html.Node] = some(target)
-    let guard = 0
-    for guard < 64 {
-        guard += 1
-        match cur {
-            none => break
-            some(nd) => {
-                # 1. Inline onclick="..."
-                let inline_js = html.attr(nd, "onclick")
-                if inline_js.len > 0 {
-                    handled = true
-                    rt.steps = 0
-                    let p = parse_program(inline_js)
-                    let stmts = parse_stmts(p)
-                    if p.err_msg.len == 0 {
-                        let ev_env = make_env(some(rt.global))
-                        ev_env.vars["this"] = v_elem(nd)
-                        let r = eval_block_stmts(rt, stmts, ev_env)
-                        match r.flow {
-                            FlowKind.Throw => push(rt.errors, "Error: " + to_str(r.val))
-                            _ => {}
-                        }
-                    } else {
-                        push(rt.errors, "SyntaxError: " + p.err_msg)
-                    }
-                }
-                # 2. addEventListener("click", fn)
-                let ev_props: map[str, Val] = map[str, Val] {}
-                ev_props["type"] = v_str("click")
-                ev_props["target"] = v_elem(target)
-                ev_props["currentTarget"] = v_elem(nd)
-                let ev_obj = v_obj(ev_props)
-                for l in rt.listeners {
-                    if l.event == "click" && same_node(l.node, nd) {
-                        handled = true
-                        rt.steps = 0
-                        let r = call_val(rt, l.handler, v_elem(nd), list[Val] { ev_obj })
-                        match r.flow {
-                            FlowKind.Throw => push(rt.errors, "Error: " + to_str(r.val))
-                            _ => {}
-                        }
-                    }
-                }
-                cur = dom_find_parent(rt.root, nd)
+# Freeze the bubble path before any handler can detach or move its target.
+fun click_path(nd: html.Node, target: html.Node, path: list[html.Node]): bool {
+    if same_node(nd, target) { ret true }
+    for child in nd.children {
+        if click_path(child, target, path) {
+            push(path, nd)
+            ret true
+        }
+    }
+    ret false
+}
+
+fun click_result(rt: JsRuntime, ev: Val, r: EvalRes, property: bool): void {
+    match r.flow {
+        FlowKind.Throw => push(rt.errors, "Error: " + to_str(r.val))
+        _ => {
+            if property && strict_eq(r.val, v_bool(false)) {
+                call_native(rt, "Event.preventDefault", ev, list[Val] {})
             }
         }
     }
-    ret handled
+}
+
+# True only when the default action (following a link) was cancelled.
+pub fun dispatch_click(rt: JsRuntime, target: html.Node): bool {
+    let path = list[html.Node] { target }
+    click_path(rt.root, target, path)
+    let ev = v_obj(map[str, Val] {})
+    ev.obj["type"] = v_str("click")
+    ev.obj["target"] = v_elem(target)
+    ev.obj["defaultPrevented"] = v_bool(false)
+    ev.obj["cancelBubble"] = v_bool(false)
+    ev.obj["preventDefault"] = v_native("Event.preventDefault")
+    ev.obj["stopPropagation"] = v_native("Event.stopPropagation")
+    rt.steps = 0
+    for nd in path {
+        ev.obj["currentTarget"] = v_elem(nd)
+        let listeners = rt.listeners
+        let count = listeners.len
+        let inline_js = html.attr(nd, "onclick")
+        if inline_js.len > 0 {
+            let p = parse_program(inline_js)
+            let stmts = parse_stmts(p)
+            if p.err_msg.len == 0 {
+                let env = make_env(some(rt.global))
+                env.vars["this"] = v_elem(nd)
+                env.vars["event"] = ev
+                let r = eval_block_stmts(rt, stmts, env)
+                match r.flow {
+                    FlowKind.Return | FlowKind.Throw => click_result(rt, ev, r, true)
+                    _ => {}
+                }
+            } else {
+                push(rt.errors, "SyntaxError: " + p.err_msg)
+            }
+        }
+        for i in 0..count {
+            let l = listeners[i]
+            if l.event != "" && same_node(l.node, nd) {
+                click_result(rt, ev, call_val(rt, l.handler, v_elem(nd), list[Val] { ev }), l.event == "onclick")
+            }
+        }
+        if is_truthy(ev.obj["cancelBubble"] ?? v_undef()) || rt.steps > rt.max_steps { break }
+    }
+    ev.obj["currentTarget"] = v_null()
+    ret ev.flag
 }
