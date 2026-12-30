@@ -1718,12 +1718,13 @@ type AsmItem {
 }
 type AsmProgram {
     items: AsmItem[]
+    registers: map[str, AsmOperand]
     parse_state: ExeImage
     cur_file: str
     cur_line: i64
 }
 fun asm_program_new(): AsmProgram {
-    ret AsmProgram { items: list[AsmItem] {}, parse_state: asm_image_new(0), cur_file: "", cur_line: 0 }
+    ret AsmProgram { items: list[AsmItem] {}, registers: map[str, AsmOperand] {}, parse_state: asm_image_new(0), cur_file: "", cur_line: 0 }
 }
 fun asm_program_set_source(program: AsmProgram, file: str, line: i64): i64 {
     program.cur_file = file
@@ -1820,7 +1821,15 @@ fun asm_program_instruction(program: AsmProgram, name: str, a: AsmOperand, b: As
     ret 0
 }
 fun asm_program_operand(program: AsmProgram, text: str): AsmOperand {
-    ret asm_parse_operand(program.parse_state, text, 1)
+    # GPR names have a fixed width. Memory operands acquire a width during
+    # encoding and symbols depend on scope, so neither can be interned here.
+    if text.len > 4 { ret asm_parse_operand(program.parse_state, text, 1) }
+    ret program.registers[text] ?? asm_program_short_operand(program, text)
+}
+fun asm_program_short_operand(program: AsmProgram, text: str): AsmOperand {
+    let operand = asm_parse_operand(program.parse_state, text, 1)
+    if operand.kind == 1 { program.registers[text] = operand }
+    ret operand
 }
 fun asm_program_immediate(value: i64): AsmOperand {
     let operand = asm_operand_empty()
