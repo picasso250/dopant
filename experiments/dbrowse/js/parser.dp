@@ -47,6 +47,8 @@ fun lex(src: str): list[Token] {
     let i = 0
     let line = 1
     let n = src.len
+    # Each pending template substitution counts its own object/block braces.
+    let braces = list[i64] {}
     for i < n {
         let b = src[i]
         if b == ' ' || b == '\t' || b == '\r' {
@@ -74,12 +76,27 @@ fun lex(src: str): list[Token] {
             if i + 1 < n { i += 2 } else { i = n }
             continue
         }
-        # String literal '...' or "..." or basic `...`
-        if b == '\'' || b == '"' || b == '`' {
+        let resume = false
+        if braces.len > 0 {
+            let top = braces.len - 1
+            if b == '{' { braces[top] += 1 }
+            if b == '}' {
+                if braces[top] == 0 {
+                    pop(braces)
+                    resume = true
+                } else { braces[top] -= 1 }
+            }
+        }
+        if resume || b == '\'' || b == '"' || b == '`' {
             let q = b
+            if resume || q == '`' {
+                push(out, Token { kind: TokKind.Punct, text: src[i..i + 1], num: 0.0, line: line })
+                q = '`'
+            }
             i += 1
             let buf: list[u8] = list[u8] {}
             for i < n && src[i] != q {
+                if q == '`' && src[i] == '$' && i + 1 < n && src[i + 1] == '{' { break }
                 if src[i] == '\\' && i + 1 < n {
                     i += 1
                     let esc = src[i]
@@ -95,8 +112,16 @@ fun lex(src: str): list[Token] {
                     i += 1
                 }
             }
-            if i < n { i += 1 }
             push(out, Token { kind: TokKind.Str, text: str(view(buf)), num: 0.0, line: line })
+            if q == '`' && i < n {
+                let start = i
+                if src[i] == '$' {
+                    push(braces, 0)
+                    i += 1
+                }
+                push(out, Token { kind: TokKind.Punct, text: src[start..i + 1], num: 0.0, line: line })
+            }
+            if i < n { i += 1 }
             continue
         }
         # Number literal
@@ -166,6 +191,7 @@ fun lex(src: str): list[Token] {
 # ---- AST ----
 
 enum ExprKind {
+    Template
     Num
     Str
     Bool
@@ -720,6 +746,17 @@ fun parse_postfix(p: Parser): Expr {
 }
 
 fun parse_primary(p: Parser): Expr {
+    if p_eat(p, "`") {
+        let e = mk_expr(ExprKind.Template)
+        push(e.items, parse_primary(p))
+        for p.err_msg.len == 0 && p_eat(p, "${") {
+            push(e.items, parse_expr(p))
+            p_expect(p, "}")
+            if p.err_msg.len == 0 { push(e.items, parse_primary(p)) }
+        }
+        p_expect(p, "`")
+        ret e
+    }
     let t = p_peek(p, 0)
     match t.kind {
         TokKind.Num => {

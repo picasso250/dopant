@@ -116,3 +116,19 @@ test "appendChild moves attached nodes and refuses ancestor cycles" {
     let v = eval(rt, "let p = document.querySelector('#p'); let b = document.querySelector('#b'); let msg = ''; try { b.appendChild(p); } catch (e) { msg = e; } document.body.appendChild(b); msg + ':' + p.textContent + ':' + document.querySelectorAll('#b').length")
     assert(rt.errors.len == 0 && to_str(v) == "HierarchyRequestError::1")
 }
+
+test "templates preserve evaluation order, escapes, nested braces and multiline text" {
+    let rt = new_runtime(html.parse("<body></body>"), "")
+    let s = eval(rt, "let i = 0; `first ${++i}, ${({k: `nested ${++i}`}).k}\n${'}'} \\` \\${i} ${i}`")
+    assert(rt.errors.len == 0)
+    assert(to_str(s) == "first 1, nested 2\n} ` ${i} 2")
+    assert(to_str(eval(rt, "`${1}${2}${null}${false}`")) == "12nullfalse")
+    eval(rt, "`missing ${1 + 2")
+    assert(rt.errors.len == 1)
+}
+
+test "template substitutions stop on a thrown exception" {
+    let rt = new_runtime(html.parse("<body></body>"), "")
+    eval(rt, "let i = 0; function fail() { throw 'no'; } try { `a${fail()}b${i++}`; } catch (e) { console.log(e, i); }")
+    assert(rt.errors.len == 0 && rt.logs.len == 1 && rt.logs[0] == "no 0")
+}

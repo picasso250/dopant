@@ -1556,6 +1556,15 @@ fun eval_expr(rt: JsRuntime, e: Expr, env: Env): EvalRes {
     if !step_check(rt) { ret js_throw(rt, "Script step limit exceeded") }
     match e.kind {
         ExprKind.Num => ret EvalRes { flow: FlowKind.Normal, val: v_num(e.num) }
+        ExprKind.Template => {
+            let buf = list[u8] {}
+            for part in e.items {
+                let r = eval_expr(rt, part, env)
+                match r.flow { FlowKind.Throw => ret r, _ => {} }
+                extend(buf, to_str(r.val))
+            }
+            ret EvalRes { flow: FlowKind.Normal, val: v_str(str(view(buf))) }
+        }
         ExprKind.Str => ret EvalRes { flow: FlowKind.Normal, val: v_str(e.text) }
         ExprKind.Bool => ret EvalRes { flow: FlowKind.Normal, val: v_bool(e.flag) }
         ExprKind.Null => ret EvalRes { flow: FlowKind.Normal, val: v_null() }

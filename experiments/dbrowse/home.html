@@ -80,13 +80,13 @@ F5                      : Reload</pre>
     document.getElementById("btn-inc").addEventListener("click", () => {
       count++;
       statusEl.textContent = "Button clicked " + count + " time" + (count === 1 ? "" : "s") + " (live DOM relayout).";
-      document.title = "dbrowse (" + count + ")";
+      document.title = `dbrowse (${count})`;
     });
 
     document.getElementById("btn-add").addEventListener("click", () => {
       notes++;
       let li = document.createElement("li");
-      li.textContent = "Dynamic DOM note #" + notes + " created by L1 JS";
+      li.textContent = `Dynamic DOM note #${notes} created by L1 JS`;
       listEl.appendChild(li);
     });
 
