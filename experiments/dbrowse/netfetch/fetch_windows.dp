@@ -152,4 +152,3 @@ fun fetch_http(raw_url: str): !BytesResponse {
 
     ret BytesResponse { status: status, final_url: final_url, content_type: content_type, body: body }
 }
-

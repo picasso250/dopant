@@ -1,16 +1,18 @@
 ---
 name: dopant
-description: Write, build, test, and optimize native x86-64 programs in Dopant (.dp) with optional companion x86-64 assembly (.asm) and runtime CPUID dispatch (avx2, sha, aes, pclmul). Use when setting up Dopant, writing Dopant code, or accelerating hot paths with inline/companion assembly without LLVM, GCC, NASM, or libc.
+description: Write, build, test, and optimize native programs in Dopant (.dp) with optional companion x86-64 assembly (.asm) and runtime CPUID dispatch (avx2, sha, aes, pclmul). Use when setting up Dopant, writing Dopant code, or accelerating hot paths with inline/companion assembly without LLVM, GCC, NASM, or libc.
 ---
 
 # Dopant Agent Skill
 
 Read this file once, then start implementing. Prefer compiler feedback (`dopant check`) over speculation.
 
-- **Targets:** x86-64 **Linux** (static zero-libc ELF64) and **Windows** (PE32+). No macOS/ARM64 backend yet.
+- **Targets:** x86-64 **Linux** (static zero-libc ELF64) and **Windows** (PE32+). Experimental Apple Silicon and Linux ARM64 builds require `/usr/bin/cc` and libc.
 - **API discovery:** Run `dopant doc builtin`, `dopant doc std`, and `dopant doc std/<pkg>`. Do not scan the entire standard library before writing code.
 
 ## 1. Install (if `dopant` is not on PATH)
+
+On Apple Silicon or Linux ARM64, use a source checkout with Python 3.10+ and the host C toolchain. Run `python3 verify.py --cold` and use `./build/dopant`. Targets are `macos-arm64` and `linux-arm64`. Use portable Dopant for these hosts.
 
 Linux x86-64:
 
@@ -117,5 +119,5 @@ find_byte:
 
 ### Packages & OS Boundaries
 
-- Extensionless `import "path/name"` resolves `path/name.dp` or `path/name/` (both = error). Export with `pub`. `*_windows.dp` / `*_linux.dp` auto-select by `--target`.
+- Extensionless `import "path/name"` resolves `path/name.dp` or `path/name/` (both = error). Export with `pub`. `*_windows.dp`, `*_linux.dp` and `*_macos.dp` select the OS. `*_posix.dp` selects Linux and macOS.
 - CLI arguments come from `std/os` (`os.args()[1..]` excludes executable; no global `argv`). Prefer `std/process` for subprocesses and `std/fs` for files.

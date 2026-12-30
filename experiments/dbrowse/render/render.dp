@@ -61,4 +61,3 @@ pub fun dump(raw_target: str, width: i64, clicks: list[str], svg_path: str): voi
         shown += 1
     }
 }
-

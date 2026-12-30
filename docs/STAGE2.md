@@ -24,7 +24,7 @@ python tests/metrics/test_source_bootstrap.py
 python tests/metrics/test_bootstrap.py
 ```
 
-The isolated test copies only current sources and scripts, clears PATH,
+On x86-64 the isolated test copies only current sources and scripts, clears PATH,
 and proves cold native self-hosting without Git, Stage 0, Stage 1 or a bridge.
 The normal regression suite exercises the real native compiler, not the
 Python seed. No downloaded binaries, compiler or Python packages are needed
@@ -34,9 +34,38 @@ Cold Python execution is slower than the original native bridge (roughly
 37 seconds in the initial Windows experiment). A warm build uses the last local compiler and two native compilations,
 even after editing source. Cold verification and releases bypass it. The native
 binary produced in the first experiment was identical to the old chain for
-Windows and for the Linux cross-target. Cold native Linux CI is still needed.
+Windows and for the Linux cross-target. CI now checks both x86-64 hosts and two ARM64 hosts.
 
 Build metrics retain the stage2_gen1/gen2/gen3 labels for tooling. No
 frozen stages exist in the new path. The report distinguishes a cold seed
 from a native bootstrap. A warm fixed point is not independent source-only
 verification; use --cold for that proof.
+
+## ARM64
+
+Run `python3 verify.py --cold` on Apple Silicon or Linux AArch64. The seed
+writes assembly for the host. Each generation uses `/usr/bin/cc` to assemble
+it and link the POSIX adapter with libc. The native compiler embeds the adapter.
+Byte comparisons are local to one host and toolchain.
+
+`build` defaults to the host. Any host can emit ARM64 assembly, for example
+
+```sh
+./build/dopant build --target macos-arm64 --asm-only --asm build/demo.s tests/m6_1/features.dp
+# On the matching ARM64 host with the same source revision
+/usr/bin/cc -O2 build/demo.s runtime/arm64.c -o build/demo
+./build/demo
+```
+
+Use `linux-arm64` for Linux AArch64. The original `linux` and `windows`
+targets always produce x86-64 binaries. The OS file suffixes `_linux.dp`,
+`_macos.dp` and `_windows.dp` match the OS regardless of architecture.
+`_posix.dp` matches Linux and macOS.
+
+`src/arm64.dp` lowers the structured instruction stream shared with the
+x86-64 backend. A separate Dopant stack keeps GC roots visible while calls
+into libc use the aligned native stack. `runtime/arm64.c` adapts the Linux
+operations used by the runtime and standard library to POSIX. Arbitrary Linux
+syscalls, DLLs and x86 SIMD assembly are outside this subset. CPU-dispatched
+functions use their Dopant fallback. The desktop dbrowse window uses Win32.
+The portable runner and its tests work on both ARM64 platforms.

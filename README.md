@@ -1,14 +1,14 @@
 # Dopant
 
-> **Give your coding agent one 1 MB executable (no LLVM, MSVC, GCC, NASM, or libc) to ship tiny native tools and accelerate hot paths with real x86-64 assembly.** *(Formerly Qi.)*
+> **Build tiny native tools with a self-hosting compiler. On x86-64, a single executable also assembles and links them without external tools.** *(Formerly Qi.)*
 
 ### What you get
 
-- **Tiny zero-dependency native binaries, with zero toolchain setup:** Download a single **1.0 MB** executable—no Visual Studio, LLVM, GCC, NASM, or Docker. Build **12.5 KB static zero-libc Linux ELF64** or **14.5 KB Windows PE32+** tools (plus console-free `--subsystem gui` Windows desktop apps) in **~0.2 s**, including cross-compiling static Linux binaries straight from Windows.
+- **Zero-dependency x86-64 binaries:** Download a single **1.0 MB** executable—no Visual Studio, LLVM, GCC, NASM, or Docker. Build **12.5 KB static zero-libc Linux ELF64** or **14.5 KB Windows PE32+** tools (plus console-free `--subsystem gui` Windows desktop apps) in **~0.2 s**, including cross-compiling static Linux binaries straight from Windows.
 - **AI-written SIMD & x86-64 assembly without glue hell:** Have your agent write portable Dopant + unit tests first, then drop a companion `.asm` file beside the module with runtime CPUID dispatch (`requires("avx2")`, `requires("sha")`, etc.). Older CPUs fall back to Dopant automatically; the same `dopant test` suite verifies both paths while hot loops speed up **5×–127×**.
-- **Small enough to trust and audit:** The entire self-hosting compiler—lexer, parser, type checker, IR, codegen, x86-64 assembler, PE32+/ELF64 writers, formatter, linter, test runner, and doc extractor—is **21,901 lines of Dopant** (`src/`), self-compiles in **~0.55 s**, and verifies a byte-identical `Gen 2 == Gen 3` fixed point.
+- **Small enough to trust and audit:** The self-hosting compiler fits in about 22k lines of Dopant in `src/`. CI checks that three generations built from source agree byte for byte on each platform.
 
-> **Scope & status:** Experimental pre-1.0 compiler targeting **x86-64 Linux** (static zero-libc ELF64) and **x86-64 Windows** (PE32+). No macOS or ARM64 backend yet. Cryptography modules are not audited for production.
+> **Scope & status:** Pre-1.0. Windows and Linux x86-64 have built-in linkers. Experimental [Apple Silicon and Linux ARM64](#build-from-source) builds use the system C toolchain and libc. Cryptography modules are not audited for production.
 
 **Website & docs:** [dopant.pages.dev](https://dopant.pages.dev/) · [Agent Skill (`SKILL.md`)](https://dopant.pages.dev/SKILL.md) · [Standard Library](https://dopant.pages.dev/stdlib.html) · [Releases](https://github.com/picasso250/dopant/releases)
 
@@ -207,7 +207,22 @@ fun load_config(path: str): !str {
 
 ## Build from source
 
-Cold bootstrap requires **Python 3.10+** (standard library only; no C compiler or LLVM):
+Cold bootstrap uses **Python 3.10+** and its standard library. Windows and
+Linux x86-64 need no external assembler or linker. On **Apple Silicon** install
+the Command Line Tools for Xcode. On **Linux ARM64** install a native C toolchain
+(e.g. `build-essential` on Ubuntu). Both ARM64 hosts use `/usr/bin/cc`.
+
+~~~sh
+python3 verify.py --cold
+./build/dopant run tests/m6_1/features.dp
+python3 experiments/dbrowse/check_cli.py
+~~~
+
+Use `python` and `build/dopant.exe` on Windows. See [ARM64 build details](docs/STAGE2.md#arm64)
+for cross-compilation and [dbrowse](experiments/dbrowse/README.md) for a
+portable example with HTML, CSS, JavaScript and SVG output.
+
+Additional x86-64 verification commands
 
 ~~~sh
 python build.py

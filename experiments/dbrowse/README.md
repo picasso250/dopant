@@ -1,6 +1,6 @@
 # `dbrowse` — Minimal Native Win32 HTML + CSS + JS Browser in Dopant
 
-A standalone native Windows browser written from scratch in **~7.0k lines of Dopant** across 8 packages — **no LLVM, no GCC, no MSVC, no libc, no WebView2/Chromium**.
+A native Windows browser and portable page renderer written in **~7.3k lines of Dopant**. The Windows build runs with **no LLVM, no GCC, no MSVC, no libc, no WebView2/Chromium**.
 
 ## Portable runner
 
@@ -20,6 +20,18 @@ SVG draws text and shapes with estimated font metrics. It omits images,
 external stylesheets and live links. Local pages and the embedded home need no
 HTTP client. Remote requests use WinHTTP on Windows and `/usr/bin/curl` on
 POSIX. The JS subset is experimental. Use trusted pages only.
+
+## Interaction
+
+The Windows UI follows fragment links, decodes percent-encoded IDs and
+restores scroll positions with Alt+Left and Alt+Right. Same-page history
+keeps the JS environment alive. Cross-document navigation reloads the page.
+
+Scripts can use template literals, `DOMContentLoaded`, `document.readyState`,
+`matches()`, `closest()` and delegated click listeners. A click follows its
+original ancestor path even if the handler moves a node. Use `preventDefault()`
+or return `false` from `onclick` to cancel link navigation. Use
+`stopPropagation()` to stop bubbling.
 
 ## Original Windows baseline
 
@@ -45,7 +57,7 @@ Pipeline: `DOM -> O(1) Bucket-Indexed CSS -> Unified Box Tree -> Flex/Inline Lay
 | `img/` | Pure-Dopant PNG decoder (`std/compress/flate`, 8-bit Gray/RGB/Palette/GrayAlpha/RGBA + all 5 scanline filters) + Windows `gdiplus.dll` fallback for JPEG/GIF/BMP with a 6-line `.asm` COM `IUnknown::Release` |
 | `netfetch/` | URL normalization, RFC-3986 relative URL resolution, local `file://` reader, native `winhttp.dll` HTTP/HTTPS text & binary (`fetch_bytes`) fetcher (automatic proxy + gzip/deflate + redirect final URL) |
 | `layout/` | Unified Box tree builder + Flex container layout + Inline leaf wrapper + aspect-ratio `BoxKind.Image` + clickable link & DOM element hit-testing |
-| `js/` | Self-contained pure-Dopant L1 JavaScript interpreter (~2.6k LOC): closures, arrow functions, arrays/objects, `Math`, `JSON`, `fetch`, DOM query/mutation, `style`/`classList`, click event dispatch/bubbling, and step-budget protection |
+| `js/` | Self-contained pure-Dopant L1 JavaScript interpreter with closures, arrow functions, arrays/objects, `Math`, `JSON`, `fetch`, DOM query/mutation, `style`/`classList`, click event dispatch/bubbling, and step-budget protection |
 | `win32/` | UTF-16LE Win32 + ClearType GDI + `HALFTONE` `StretchDIBits` image renderer, double-buffered offscreen `mem_dc`, scalar-only `UiShared` mailbox via `GWLP_USERDATA` + `ref[UiShared]` |
 | `main.dp` | Embedded `about:home`, session CSS & image caches, `<script>` execution & event bridge, navigation/history stack, plain-text/Markdown `<pre>` fallback, keyboard shortcuts, `--dump-layout` headless mode |
 
@@ -62,7 +74,7 @@ From the repository root:
 .\build\dopant.exe test experiments\dbrowse\layout
 .\build\dopant.exe test experiments\dbrowse\js
 
-# Build standalone Windows GUI executable (~463 KB, ~0.26 s, no console window)
+# Build standalone Windows GUI executable (no console window)
 .\build\dopant.exe build --subsystem gui -o build\dbrowse.exe experiments\dbrowse\main.dp
 
 # Launch interactive browser (defaults to embedded about:home)
@@ -81,4 +93,4 @@ py -3 experiments\dbrowse\smoke.py --shots
 
 ## Language Ergonomics Log
 
-See [FRICTION.md](FRICTION.md) for the candid, first-hand report of every strength, papercut, and stdlib gap observed while building `dbrowse` (and the 3 compiler/stdlib improvements it directly drove).
+See [FRICTION.md](FRICTION.md) for the candid, first-hand report of every strength, papercut, and stdlib gap observed while building `dbrowse` (and the compiler/stdlib improvements it directly drove).

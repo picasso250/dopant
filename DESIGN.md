@@ -41,7 +41,8 @@
 - **仓库路径**：`C:\Users\MECHREV\projects\dopant`
 - **源码后缀**：`.dp`；**CLI 命令**：`dopant`
 - **起步底座**：从 `yi-lang` 迁出干净的纯 Python `stage0/` + 自举 `src/` + `runtime/`。
-  - **零外部工具链**：无 GCC、无 LLVM、无 NASM、无 MSVC、无 `ld`、无 `libc`。
+  - **x86-64 零外部工具链**：无 GCC、无 LLVM、无 NASM、无 MSVC、无 `ld`、无 `libc`。
+  - **ARM64 实验后端**与 x86-64 复用结构化指令流和运行时，在 Apple Silicon 和 Linux ARM64 上用系统 `/usr/bin/cc` 汇编、链接 `runtime/arm64.c` 与 libc。这样能复用系统 ABI，代价是编译时需要本机工具链。
   - **双端原生交叉编译**：单文件 `dopant.exe` / `dopant` 原生直出 Windows PE32+ 与 Linux 静态 ELF64。Windows PE 默认启用 ASLR（DYNAMIC_BASE/HIGH_ENTROPY_VA）和 NX，绝对符号地址生成 DIR64 基址重定位；Linux ELF 布局不变。
 - **单活跃主线 + 直接源码自举**：
   - 现行自举由 `bootstrap/seed.py` 解释执行当前编译器源码的受支持子集，生成原生 Gen1；Gen1 编译当前源码生成 Gen2，并要求字节相等。`verify.py --cold` 进一步验证 Gen2 == Gen3。日常构建可复用经哈希检查的本地原生编译器，失败或不一致时回退冷启动。现行详细契约以 `docs/STAGE2.md` 为准；旧冻结桥梁仅保留于 Git 历史。
