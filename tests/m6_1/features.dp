@@ -133,6 +133,11 @@ fun main(): void {
     }
     assert(flag == true)
     let ol: option[list[i64]] = none
+    let missing = ol == none
+    assert(missing && ol == none)
+    let present: option[list[i64]] = some(list[i64] {})
+    let exists = present != none
+    assert(exists && present != none)
     let xs = ol ?? list[i64] {}
     assert(xs.len == 0)
     let om: option[map[str, i64]] = none

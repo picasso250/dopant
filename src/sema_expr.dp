@@ -1160,6 +1160,8 @@ fun sema_check_binary(ctx: SemaCtx, expr: AstExpr, expected: str): str {
         ret "<error>"
     }
     if op == "==" || op == "!=" {
+        # A literal none tests only the tag, even for non-comparable payloads.
+        if expr_right(expr).kind == ExprKind.OptNone && lt == rt && sema_is_option(lt) == 1 { ret "bool" }
         if sema_is_comparable(ctx, lt) == 0 || sema_is_comparable(ctx, rt) == 0 {
             let d = sema_err_expr(ctx, "E0313", expr, "cannot compare non-comparable value with '" + op + "'")
             diag_detail(d, "comparable value", sema_fmt_type(lt) + " " + op + " " + sema_fmt_type(rt), "")

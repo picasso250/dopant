@@ -696,6 +696,12 @@ fun emit_binary(e: EmitterState, expr: IrExpr): i64 {
         emit_label_id(e, "L", end_id)
         ret 0
     }
+    if ir_right(expr).kind == IrExprKind.OptNone {
+        emit_expr(e, ir_left(expr))
+        emit_mov(e, "rax", "[rax]")
+        if expr.op == "==" { emit_inst(e, "xor eax, 1") }
+        ret 0
+    }
     if compact_rhs(expr) {
         let alu = compact_alu(expr.op)
         let cc = compact_setcc(expr.op)
@@ -872,7 +878,10 @@ fun emit_comparison_jump(e: EmitterState, expr: IrExpr, jump_if_true: i64, label
         }
         ret emit_jmp_id(e, "jz", "L", label)
     }
-    if compact_rhs(expr) {
+    if ir_right(expr).kind == IrExprKind.OptNone {
+        emit_expr(e, ir_left(expr))
+        emit_inst(e, "cmp qword [rax], 0")
+    } else if compact_rhs(expr) {
         emit_expr(e, ir_left(expr))
         emit_inst(e, "cmp rax, " + ir_right(expr).value)
     } else {
