@@ -185,7 +185,7 @@ fun dp_file_is_test(name: str): i64 {
     if str_ends_with(name, "_test_windows.dp") == 1 {
         ret 1
     }
-    if str_ends_with(name, "_test_linux.dp") == 1 {
+    if str_ends_with(name, "_test_linux.dp") == 1 || str_ends_with(name, "_test_macos.dp") == 1 {
         ret 1
     }
     ret 0
@@ -200,8 +200,16 @@ fun dp_file_for_target(name: str, target: str): i64 {
         }
         ret 0
     }
+    if str_ends_with(name, "_macos.dp") == 1 || str_ends_with(name, "_macos_test.dp") == 1 || str_ends_with(name, "_test_macos.dp") == 1 {
+        if target == "macos-arm64" { ret 1 }
+        ret 0
+    }
+    if str_ends_with(name, "_posix.dp") == 1 || str_ends_with(name, "_posix_test.dp") == 1 {
+        if target == "windows" { ret 0 }
+        ret 1
+    }
     if str_ends_with(name, "_linux.dp") == 1 || str_ends_with(name, "_linux_test.dp") == 1 {
-        if target == "linux" {
+        if target == "linux" || target == "linux-arm64" {
             ret 1
         }
         ret 0
@@ -701,10 +709,10 @@ fun driver_is_command(name: str): bool {
     ret name == "build" || name == "run" || name == "check" || name == "test" || name == "fmt" || name == "doc" || name == "lint" || name == "fetch"
 }
 fun driver_compile_help(): str {
-    ret "  --target windows|linux   Select output platform (default: host)\n" + driver_source_help()
+    ret "  --target windows|linux|linux-arm64|macos-arm64   Select output platform (default: host)\n" + driver_source_help()
 }
 fun driver_run_help(): str {
-    ret "  --target windows|linux   Must match the host\n" + driver_source_help()
+    ret "  --target windows|linux|linux-arm64|macos-arm64   Must match the host\n" + driver_source_help()
 }
 fun driver_source_help(): str {
     ret "  --std-root DIR           Standard library source directory\n  --pkg-cache DIR          Offline dependency cache\n  --error-format text|json  Diagnostic format (also --error-format=json)\n"
@@ -818,11 +826,11 @@ fun parse_driver_options(): DriverOptions {
         } else if arg == "--target" {
             i = i + 1
             if i >= args.len {
-                die_driver("--target requires windows or linux")
+                die_driver("--target requires windows, linux, linux-arm64 or macos-arm64")
             }
             options.target = args.data[i]
-            if options.target != "windows" && options.target != "linux" {
-                die_driver("unsupported target (expected windows or linux)")
+            if options.target != "windows" && options.target != "linux" && !arm_target(options.target) {
+                die_driver("unsupported target (expected windows, linux, linux-arm64 or macos-arm64)")
             }
         } else if arg == "--std-root" {
             i = i + 1
@@ -899,7 +907,7 @@ fun parse_driver_options(): DriverOptions {
         }
     }
     if options.mode == "build" && options.output_path.len == 0 {
-        if options.target == "linux" {
+        if options.target != "windows" {
             options.output_path = "a.out"
         } else {
             options.output_path = "a.exe"
@@ -1583,14 +1591,14 @@ fun build_test_program(ir: IrProgram, status_path: str): TestBuildResult {
 fun unique_tmp_base(target: str, purpose: str): str {
     let pid = __os_pid()
     let prefix = ".dopant_" + purpose + "_"
-    if target == "linux" {
+    if target != "windows" {
         prefix = "./" + prefix
     }
     let seq = 0
     for seq < 10000 {
         let base = prefix + str(pid) + "_" + str(seq)
         let exe_p = base + ".exe"
-        if target == "linux" {
+        if target != "windows" {
             exe_p = base
         }
         let st_p = base + ".ok"
@@ -1731,6 +1739,19 @@ fun asm_check_sources(ast: AstProgram, bag: DiagBag): i64 {
 fun compile_ir_to_exe(ir: IrProgram, target: str, subsystem: str, asm_path: str, output_path: str, asm_only: i64, legacy_asm: i64, std_root: str): i64 {
     let prof = __os_getenv("DOPANT_PROFILE") == "1"
     let t0 = __os_unix_ms()
+    if arm_target(target) {
+        if legacy_asm == 1 { die_driver("--legacy-asm requires x86-64") }
+        if asm_only == 0 && target != __os_platform() { die_driver("ARM64 linking requires a matching host. Use --asm-only --asm output.s for cross-compilation") }
+        if ir.externs.len > 0 { die_driver("ARM64 does not support x86 assembly or DLL imports") }
+        for fn in ir.funcs { fn.asm_choices.len = 0 }
+        let arm = make_emitter("", "linux", 1, std_root)
+        emit_program(arm, ir)
+        if arm.net_used == 1 { die_driver("ARM64 TCP runtime is unavailable") }
+        let code = arm_assembly(arm.asm_program, target == "macos-arm64")
+        if asm_path.len > 0 && __fs_write_file(asm_path, code) != code.len { die_driver("cannot write " + asm_path) }
+        if asm_only == 0 { arm_link(code, output_path, target) }
+        ret 0
+    }
     let structured = 1
     if asm_path.len > 0 || legacy_asm == 1 {
         structured = 0
@@ -2050,7 +2071,7 @@ fun main(): void {
         let runner_path = options.output_path
         let cleanup_runner = 0
         if runner_path.len == 0 {
-            if options.target == "linux" {
+            if options.target != "windows" {
                 runner_path = tmp_base
             } else {
                 runner_path = tmp_base + ".exe"
@@ -2280,4 +2301,28 @@ fun dp_fetch_run(options: DriverOptions): void {
         i = i + 1
     }
     print("dopant fetch: OK (" + str(done.len) + " repositories)\n")
+}
+
+fun arm_target(target: str): bool {
+    ret target == "macos-arm64" || target == "linux-arm64"
+}
+fun arm_link(code: list[u8], output: str, target: str): void {
+    let dir = unique_tmp_base(target, "arm")
+    if __os_mkdir(dir) != 0 { die_driver("cannot create " + dir) }
+    let listing = dir + "/program.s"
+    let shim = dir + "/arm64.c"
+    let runtime = embed("../runtime/arm64.c")
+    let status = -1
+    if __fs_write_file(listing, code) == code.len && __fs_write_file(shim, runtime) == runtime.len {
+        let flags = list[str] { "-O2", listing, shim, "-o", output }
+        if target == "linux-arm64" { push(flags, "-s") }
+        else { push(flags, "-Wl,-x") }
+        let link_rc = match process.run("/usr/bin/cc", flags) {
+            ok(rc) => rc
+            err(e) => -1
+        }
+        status = link_rc
+    }
+    if dopant_fetch.remove_tree(dir) != 0 { eprintln("cannot clean " + dir) }
+    if status != 0 { die_driver("ARM64 assembly/link failed (requires /usr/bin/cc)") }
 }

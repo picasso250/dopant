@@ -1,0 +1,331 @@
+# AArch64 lowering for the structured instruction stream shared with the
+# PE/ELF encoders. x0..x11 correspond to asm_reg, including x4 (Dopant
+# stack) and x5 (frame). x12..x17 are scratch. Keep sp aligned for libc.
+type Arm {
+    buf: list[u8]
+    mac: bool
+    scope: str
+}
+fun arm_line(c: Arm, s: str): void {
+    extend(c.buf, s)
+    push(c.buf, u8(10))
+}
+fun arm_reg(r: i64, bits: i64): str {
+    if bits == 64 { ret "x" + str(r) }
+    ret "w" + str(r)
+}
+fun arm_imm(c: Arm, dst: str, n: i64): void {
+    if n >= -65536 && n <= 65535 {
+        arm_line(c, "mov " + dst + ", #" + str(n))
+        ret
+    }
+    arm_line(c, "movz " + dst + ", #" + str(n & 65535))
+    let shift = 16
+    for shift < 64 {
+        if shift == 32 && dst[0] == 'w' { break }
+        let part = (n >> shift) & 65535
+        if part != 0 { arm_line(c, "movk " + dst + ", #" + str(part) + ", lsl #" + str(shift)) }
+        shift += 16
+    }
+}
+fun arm_address(c: Arm, a: AsmOperand): str {
+    let base = "x" + str(a.base)
+    if a.symbol.len > 0 {
+        let sym = "D" + a.symbol
+        if c.mac {
+            arm_line(c, "adrp x14, " + sym + "@PAGE\nadd x14, x14, " + sym + "@PAGEOFF")
+        } else {
+            arm_line(c, "adrp x14, " + sym + "\nadd x14, x14, :lo12:" + sym)
+        }
+        base = "x14"
+    }
+    if a.index >= 0 {
+        let shift = 0
+        for (1 << shift) < a.scale { shift += 1 }
+        arm_line(c, "add x14, " + base + ", x" + str(a.index) + ", lsl #" + str(shift))
+        base = "x14"
+    }
+    if a.disp != 0 {
+        arm_imm(c, "x15", a.disp)
+        arm_line(c, "add x14, " + base + ", x15")
+        base = "x14"
+    }
+    ret base
+}
+fun arm_mem(c: Arm, op: str, reg: i64, a: AsmOperand, bits: i64): void {
+    let addr = ""
+    if a.base >= 0 && a.index < 0 && a.symbol.len == 0 && a.disp >= -256 && a.disp <= 255 {
+        addr = "x" + str(a.base) + ", #" + str(a.disp)
+        if a.disp < 0 || a.disp % (bits / 8) != 0 {
+            if op == "ldr" { op = "ldur" } else { op = "stur" }
+        }
+    } else {
+        addr = arm_address(c, a)
+    }
+    if bits == 8 { op += "b" }
+    if bits == 16 { op += "h" }
+    arm_line(c, op + " " + arm_reg(reg, bits) + ", [" + addr + "]")
+}
+fun arm_read(c: Arm, a: AsmOperand, bits: i64, tmp: i64): str {
+    let dst = arm_reg(tmp, bits)
+    if a.kind == 1 {
+        if bits == 8 || bits == 16 {
+            arm_line(c, "ubfx " + dst + ", w" + str(a.reg) + ", #0, #" + str(bits))
+        } else {
+            ret arm_reg(a.reg, bits)
+        }
+    } else if a.kind == 2 {
+        arm_imm(c, dst, a.imm)
+    } else if a.kind == 3 {
+        arm_mem(c, "ldr", tmp, a, bits)
+    } else {
+        codegen_error("arm64: unsupported operand " + a.symbol)
+    }
+    ret dst
+}
+fun arm_cc(name: str): str {
+    if name == "e" || name == "z" { ret "eq" }
+    if name == "ne" || name == "nz" { ret "ne" }
+    if name == "a" { ret "hi" }
+    if name == "ae" { ret "hs" }
+    if name == "b" { ret "lo" }
+    if name == "be" { ret "ls" }
+    if name == "g" { ret "gt" }
+    if name == "l" { ret "lt" }
+    if name == "ge" || name == "le" { ret name }
+    if name == "o" || name == "p" { ret "vs" }
+    if name == "np" { ret "vc" }
+    if name == "ns" { ret "pl" }
+    codegen_error("arm64: unknown condition " + name)
+    ret ""
+}
+fun arm_float(c: Arm, op: str, a: AsmOperand, b: AsmOperand): void {
+    if op == "movq" || op == "movd" {
+        let bits = 64
+        let fp = "d"
+        if op == "movd" { bits = 32
+            fp = "s" }
+        if a.kind == 5 {
+            arm_line(c, "fmov " + fp + str(a.reg) + ", " + arm_reg(b.reg, bits))
+        } else {
+            arm_line(c, "fmov " + arm_reg(a.reg, bits) + ", " + fp + str(b.reg))
+        }
+        ret
+    }
+    let fp = "d"
+    if str_ends_with(op, "ss") == 1 { fp = "s" }
+    let left = fp + str(a.reg)
+    let right = fp + str(b.reg)
+    let stem = asm_slice(op, 0, op.len - 2)
+    if stem == "add" || stem == "sub" || stem == "mul" || stem == "div" {
+        arm_line(c, "f" + stem + " " + left + ", " + left + ", " + right)
+    } else if stem == "ucomi" {
+        arm_line(c, "fcmp " + left + ", " + right)
+    } else if stem == "cvtsi2" {
+        arm_line(c, "scvtf " + left + ", x" + str(b.reg))
+    } else if op == "cvttsd2si" || op == "cvttss2si" {
+        if op == "cvttss2si" { fp = "s" }
+        arm_line(c, "fcvtzs x" + str(a.reg) + ", " + fp + str(b.reg))
+    } else if op == "cvtss2sd" {
+        arm_line(c, "fcvt d0, s0")
+    } else if op == "cvtsd2ss" {
+        arm_line(c, "fcvt s0, d0")
+    } else {
+        codegen_error("arm64: unsupported vector instruction " + op)
+    }
+}
+fun arm_inst(c: Arm, ins: AsmItem, next: str): void {
+    let op = ins.name
+    let a = ins.a
+    let b = ins.b
+    let bits = a.width
+    if bits == 0 { bits = b.width }
+    if bits == 0 { bits = 64 }
+    let dst = arm_reg(a.reg, bits)
+    if op == "push" {
+        arm_line(c, "str " + dst + ", [x4, #-8]!")
+        ret
+    }
+    if op == "pop" {
+        arm_line(c, "ldr " + dst + ", [x4], #8")
+        ret
+    }
+    if op == "ret" {
+        arm_line(c, "ldr x30, [x4], #8\nret")
+        ret
+    }
+    if op == "call" {
+        arm_line(c, "adr x16, 1f\nstr x16, [x4, #-8]!")
+        if a.kind == 1 { arm_line(c, "br " + dst) } else { arm_line(c, "b D" + a.symbol) }
+        arm_line(c, "1:")
+        ret
+    }
+    if op == "syscall" {
+        arm_line(c, "bl Dsys")
+        ret
+    }
+    if op == "nop" || op == "ldmxcsr" || op == "cqo" { ret }
+    if op == "jmp" {
+        arm_line(c, "b D" + a.symbol)
+        ret
+    }
+    if op[0] == 'j' {
+        arm_line(c, "b." + arm_cc(asm_slice(op, 1, op.len)) + " D" + a.symbol)
+        ret
+    }
+    if text_starts_with(op, "set") == 1 {
+        let cc = arm_cc(asm_slice(op, 3, op.len))
+        # FCMP unordered sets C, unlike an unsigned integer comparison.
+        if op == "seta" { cc = "gt" }
+        if op == "setae" { cc = "ge" }
+        arm_line(c, "cset " + dst + ", " + cc)
+        ret
+    }
+    if a.kind == 5 || b.kind == 5 {
+        arm_float(c, op, a, b)
+        ret
+    }
+    if op == "lea" {
+        arm_line(c, "mov " + dst + ", " + arm_address(c, b))
+        ret
+    }
+    if op == "mov" || op == "movzx" || op == "movsxd" {
+        if a.kind == 3 {
+            let reg = b.reg
+            if b.kind == 2 {
+                reg = 12
+                arm_imm(c, arm_reg(reg, bits), b.imm)
+            }
+            arm_mem(c, "str", reg, a, bits)
+        } else if op == "movsxd" {
+            arm_line(c, "sxtw " + dst + ", " + arm_read(c, b, 32, 12))
+        } else if op == "movzx" {
+            if b.kind == 3 { arm_mem(c, "ldr", a.reg, b, b.width) }
+            else { arm_line(c, "ubfx " + dst + ", " + arm_reg(b.reg, bits) + ", #0, #" + str(b.width)) }
+        } else if bits < 32 {
+            let source = arm_read(c, b, bits, 12)
+            arm_line(c, "bfi " + dst + ", " + source + ", #0, #" + str(bits))
+        } else if b.kind == 3 {
+            arm_mem(c, "ldr", a.reg, b, bits)
+        } else if b.kind == 2 {
+            arm_imm(c, dst, b.imm)
+        } else {
+            arm_line(c, "mov " + dst + ", " + arm_read(c, b, bits, 12))
+        }
+        ret
+    }
+    if op == "div" || op == "idiv" {
+        let divop = "udiv"
+        if op == "idiv" { divop = "sdiv" }
+        let divisor = arm_read(c, a, 64, 12)
+        arm_line(c, divop + " x13, x0, " + divisor + "\nmsub x2, x13, " + divisor + ", x0\nmov x0, x13")
+        ret
+    }
+    let lhs = arm_read(c, a, bits, 12)
+    if a.kind == 3 { dst = lhs }
+    let rhs = "#1"
+    if b.kind != 0 {
+        if b.kind == 2 && b.imm >= 0 && b.imm < 4096 && (op == "add" || op == "sub" || op == "cmp") {
+            rhs = "#" + str(b.imm)
+        } else {
+            rhs = arm_read(c, b, bits, 13)
+        }
+    }
+    if op == "cmp" {
+        arm_line(c, "cmp " + lhs + ", " + rhs)
+        ret
+    }
+    if op == "test" {
+        arm_line(c, "tst " + lhs + ", " + rhs)
+        ret
+    }
+    if op == "neg" || op == "not" {
+        if op == "not" { op = "mvn" }
+        arm_line(c, op + " " + dst + ", " + lhs)
+    } else {
+        if op == "add" || op == "inc" { op = "adds" }
+        else if op == "sub" || op == "dec" { op = "subs" }
+        else if op == "xor" { op = "eor" }
+        else if op == "or" { op = "orr" }
+        else if op == "and" { op = "ands" }
+        else if op == "shl" { op = "lsl" }
+        else if op == "shr" { op = "lsr" }
+        else if op == "sar" { op = "asr" }
+        else if op == "imul" {
+            op = "mul"
+            if next == "jo" { arm_line(c, "smulh x16, " + lhs + ", " + rhs) }
+        } else {
+            codegen_error("arm64: unsupported instruction " + op)
+        }
+        arm_line(c, op + " " + dst + ", " + lhs + ", " + rhs)
+        if op == "mul" && next == "jo" {
+            arm_line(c, "cmp x16, " + dst + ", asr #63")
+        }
+    }
+    if a.kind == 3 { arm_mem(c, "str", 12, a, bits) }
+}
+
+fun arm_directive(c: Arm, line: str, align_data: bool): void {
+    if line == "global _start" || line == "default rel" { ret }
+    if line == "section .data" || line == "section .text" {
+        c.scope = ""
+        arm_line(c, asm_slice(line, 8, line.len))
+        ret
+    }
+    if line[line.len - 1] == ':' {
+        if align_data { arm_line(c, ".p2align 3") }
+        if line[0] == '.' { line = c.scope + line }
+        else { c.scope = asm_slice(line, 0, line.len - 1) }
+        arm_line(c, "D" + line)
+        ret
+    }
+    if c.scope == "_host_os_bytes" {
+        if c.mac { arm_line(c, ".asciz \"macos-arm64\"") }
+        else { arm_line(c, ".asciz \"linux-arm64\"") }
+        ret
+    }
+    if line.len < 4 { codegen_error("arm64: invalid directive " + line) }
+    let data = asm_slice(line, 3, line.len)
+    if text_starts_with(line, "db ") == 1 {
+        arm_line(c, ".byte " + data)
+    } else if text_starts_with(line, "dq ") == 1 {
+        if c.scope == "_host_os_obj" && data == "5" { data = "11" }
+        if data[0] == '_' || data[0] == '$' { data = "D" + data }
+        arm_line(c, ".quad " + data)
+    } else if text_starts_with(line, "dd ") == 1 {
+        arm_line(c, ".long " + data)
+    } else {
+        codegen_error("arm64: unsupported directive " + line)
+    }
+}
+fun arm_assembly(program: AsmProgram, mac: bool): list[u8] {
+    let c = Arm { buf: list[u8] {}, mac: mac, scope: "" }
+    let prefix = ""
+    if mac { prefix = "_" }
+    arm_line(c, ".text\n.globl " + prefix + "dp_enter\n" + prefix + "dp_enter:\nmov x4, x0\nb D_start")
+    # A syscall must preserve the virtual registers across the C ABI.
+    arm_line(c, "Dsys:\nstp x0, x1, [sp, #-112]!\nstp x2, x3, [sp, #16]\nstp x4, x5, [sp, #32]\nstp x6, x7, [sp, #48]\nstp x8, x9, [sp, #64]\nstp x10, x11, [sp, #80]\nstr x30, [sp, #96]\nmov x0, sp\nbl " + prefix + "dp_sys")
+    arm_line(c, "ldr x30, [sp, #96]\nldp x10, x11, [sp, #80]\nldp x8, x9, [sp, #64]\nldp x6, x7, [sp, #48]\nldp x4, x5, [sp, #32]\nldp x2, x3, [sp, #16]\nldp xzr, x1, [sp], #112\nret")
+    let in_text = false
+    let items = program.items
+    for i in 0..items.len {
+        let item = items[i]
+        let next = ""
+        if i + 1 < items.len {
+            next = items[i + 1].name
+            if next == "" { next = items[i + 1].raw }
+        }
+        if item.kind == 0 {
+            if item.raw == "section .text" { in_text = true }
+            if item.raw == "section .data" { in_text = false }
+            arm_directive(c, item.raw, text_starts_with(next, "dq ") == 1)
+            if in_text && text_starts_with(item.raw, "db ") == 1 { arm_line(c, ".p2align 2, 0") }
+        } else if item.name == "jo" && i > 0 && items[i - 1].name == "imul" {
+            arm_line(c, "b.ne D" + item.a.symbol)
+        } else {
+            arm_inst(c, item, next)
+        }
+    }
+    if !mac { arm_line(c, ".section .note.GNU-stack,\"\",%progbits") }
+    ret c.buf
+}

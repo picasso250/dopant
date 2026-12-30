@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
@@ -14,7 +15,9 @@ import time
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / "build"
 HOST_TARGET = "linux" if sys.platform.startswith("linux") else "windows"
-EXE_EXT = "" if HOST_TARGET == "linux" else ".exe"
+if platform.machine().lower() in ("arm64", "aarch64") and sys.platform in ("darwin", "linux"):
+    HOST_TARGET = "macos-arm64" if sys.platform == "darwin" else "linux-arm64"
+EXE_EXT = ".exe" if HOST_TARGET == "windows" else ""
 
 STAGE2_SOURCE_FILES = (
     "dopant.dp",
@@ -40,6 +43,7 @@ STAGE2_SOURCE_FILES = (
     "asm.dp",
     "pe.dp",
     "elf.dp",
+    "arm64.dp",
 )
 STAGE2_SOURCES = tuple("src/" + p for p in STAGE2_SOURCE_FILES)
 
@@ -116,9 +120,16 @@ def bootstrap(clean: bool = False, cold: bool = False) -> Path:
         gen1.unlink(missing_ok=True)
         before = time.perf_counter()
         print("=== Python -> live Dopant Gen 1 ===", flush=True)
+        asm = gen1.with_suffix(".s")
+        arm = HOST_TARGET.endswith("-arm64")
+        emit = ["--asm-only", "--asm", str(asm)] if arm else ["-o", str(gen1)]
         subprocess.run([sys.executable, str(ROOT / "bootstrap/seed.py"),
                         "--target", HOST_TARGET, "--std-root", "std",
-                        "-o", str(gen1), *STAGE2_SOURCES], cwd=ROOT, check=True, timeout=300)
+                        *emit, *STAGE2_SOURCES], cwd=ROOT, check=True, timeout=300)
+        if arm:
+            strip = "-s" if HOST_TARGET == "linux-arm64" else "-Wl,-x"
+            subprocess.run(["/usr/bin/cc", "-O2", str(asm), "runtime/arm64.c", "-o", str(gen1), strip],
+                           cwd=ROOT, check=True, timeout=120)
         t1 = time.perf_counter() - before
         print("=== Live Gen 1 -> native Gen 2 ===", flush=True)
         t2 = compile_self(gen1, gen2, STAGE2_SOURCES)

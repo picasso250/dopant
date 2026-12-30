@@ -295,7 +295,7 @@ fun validate_prefix(prefix: str): !void {
 fun temp_path(dir: str, prefix: str): !str {
     let raw = rand.random_bytes(16)?
     let suffix = prefix + hex.encode(view(raw))
-    if __os_platform() == "linux" {
+    if __os_platform() != "windows" {
         if dir[dir.len - 1] == '/' { ret dir + suffix }
         ret dir + "/" + suffix
     }

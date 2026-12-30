@@ -63,3 +63,27 @@ jobs:
         with:
           name: dopant-bootstrap-linux
           path: build/metrics/bootstrap.json
+
+  verify-arm64:
+    strategy:
+      fail-fast: false
+      matrix:
+        host: [ubuntu-24.04-arm, macos-15]
+    runs-on: ${{ matrix.host }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Bootstrap on native ARM64 and compare three generations
+        run: |
+          uname -m | grep -E '^(arm64|aarch64)$'
+          python verify.py --cold
+          file build/dopant
+      - name: Exercise native compilation, execution, package loading and tests
+        run: |
+          ./build/dopant run tests/m6_1/features.dp
+          ./build/dopant run tests/floats/features.dp
+          ./build/dopant test experiments/dbrowse/html
+          ./build/dopant test experiments/dbrowse/css
