@@ -5,6 +5,9 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -68,6 +71,20 @@ static long entries(int fd, char *out, long cap) {
     return used;
 }
 
+static int configure_socket(int fd, long flags) {
+    if (fd < 0) return -1;
+    if ((flags & 524288) && fcntl(fd, F_SETFD, FD_CLOEXEC)) goto fail;
+    if ((flags & 2048) && fcntl(fd, F_SETFL, O_NONBLOCK)) goto fail;
+#ifdef __APPLE__
+    int on = 1;
+    if (setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &on, sizeof on)) goto fail;
+#endif
+    return fd;
+fail:
+    close(fd);
+    return -1;
+}
+
 long dp_sys(long *r) {
     long nr = r[0], a = r[7], b = r[6], c = r[2], rc;
     void *p = (void *)a, *q = (void *)b;
@@ -94,6 +111,7 @@ long dp_sys(long *r) {
 #endif
         break;
     }
+    case 7: rc = poll(p, b, c); break;
     case 8: rc = lseek(a, b, c); break;
     case 9: rc = (long)mmap(NULL, b, c, MAP_PRIVATE | MAP_ANON, -1, 0); break;
     case 10: rc = mprotect(p, b, c); break;
@@ -112,11 +130,40 @@ long dp_sys(long *r) {
     case 33: rc = dup2(a, b); break;
     case 35: rc = nanosleep(p, q); break;
     case 39: return getpid();
+    case 41: rc = configure_socket(socket(a, b & 15, c), b); break;
+    case 42: case 49: {
+        if (c != sizeof(struct sockaddr_in)) return -EINVAL;
+        struct sockaddr_in addr;
+        memcpy(&addr, q, sizeof addr);
+#ifdef __APPLE__
+        addr.sin_len = sizeof addr;
+        addr.sin_family = AF_INET;
+#endif
+        rc = nr == 42 ? connect(a, (void *)&addr, sizeof addr) : bind(a, (void *)&addr, sizeof addr);
+        break;
+    }
+    case 44:
+#ifdef __APPLE__
+        rc = send(a, q, c, 0);
+#else
+        rc = send(a, q, c, MSG_NOSIGNAL);
+#endif
+        break;
+    case 45: rc = recv(a, q, c, r[10] & 32 ? MSG_TRUNC : 0); break;
+    case 50: rc = listen(a, b); break;
+    case 51: rc = getsockname(a, q, (void *)c); break;
+    case 288: rc = configure_socket(accept(a, NULL, NULL), r[10]); break;
     case 57: rc = fork(); break;
     case 59: rc = execve(p, q, (void *)c); break;
     case 61: rc = waitpid(a, q, c); break;
     case 62: rc = kill(a, b); break;
-    case 72: rc = fcntl(a, F_SETFL, open_flags(c)); break;
+    case 72:
+        if (b == 3) {
+            rc = fcntl(a, F_GETFL);
+            if (rc != -1) return rc & O_NONBLOCK ? 2048 : 0;
+        } else if (b == 4) rc = fcntl(a, F_SETFL, open_flags(c));
+        else return -EINVAL;
+        break;
     case 74: rc = fsync(a); break;
     case 77: rc = ftruncate(a, b); break;
     case 79: return getcwd(p, b) ? (long)strlen(p) + 1 : -errno;
@@ -139,5 +186,16 @@ long dp_sys(long *r) {
 #endif
     default: return -ENOSYS;
     }
-    return rc == -1 ? -errno : rc;
+    if (rc != -1) return rc;
+    // The portable libraries interpret the Linux error numbers.
+    switch (errno) {
+    case EAGAIN: return -11;
+    case ECONNREFUSED: return -111;
+    case ECONNRESET: return -104;
+    case EADDRINUSE: return -98;
+    case ETIMEDOUT: return -110;
+    case ENOTEMPTY: return -39;
+    case ELOOP: return -40;
+    default: return -errno;
+    }
 }

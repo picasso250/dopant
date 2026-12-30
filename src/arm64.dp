@@ -119,6 +119,8 @@ fun arm_float(c: Arm, op: str, a: AsmOperand, b: AsmOperand): void {
     let stem = asm_slice(op, 0, op.len - 2)
     if stem == "add" || stem == "sub" || stem == "mul" || stem == "div" {
         arm_line(c, "f" + stem + " " + left + ", " + left + ", " + right)
+    } else if stem == "sqrt" {
+        arm_line(c, "fsqrt " + left + ", " + right)
     } else if stem == "ucomi" {
         arm_line(c, "fcmp " + left + ", " + right)
     } else if stem == "cvtsi2" {

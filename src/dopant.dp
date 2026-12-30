@@ -1742,11 +1742,12 @@ fun compile_ir_to_exe(ir: IrProgram, target: str, subsystem: str, asm_path: str,
     if arm_target(target) {
         if legacy_asm == 1 { die_driver("--legacy-asm requires x86-64") }
         if asm_only == 0 && target != __os_platform() { die_driver("ARM64 linking requires a matching host. Use --asm-only --asm output.s for cross-compilation") }
-        if ir.externs.len > 0 { die_driver("ARM64 does not support x86 assembly or DLL imports") }
+        for decl in ir.externs {
+            if text_starts_with(decl.library, "asm:") == 0 { die_driver("ARM64 cannot link DLL imports") }
+        }
         for fn in ir.funcs { fn.asm_choices.len = 0 }
         let arm = make_emitter("", "linux", 1, std_root)
         emit_program(arm, ir)
-        if arm.net_used == 1 { die_driver("ARM64 TCP runtime is unavailable") }
         let code = arm_assembly(arm.asm_program, target == "macos-arm64")
         if asm_path.len > 0 && __fs_write_file(asm_path, code) != code.len { die_driver("cannot write " + asm_path) }
         if asm_only == 0 { arm_link(code, output_path, target) }

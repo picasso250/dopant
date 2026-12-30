@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: [ubuntu-24.04-arm, macos-15]
+        host: [ubuntu-24.04-arm, macos-26]
     runs-on: ${{ matrix.host }}
     timeout-minutes: 15
     steps:
@@ -85,5 +85,8 @@ jobs:
         run: |
           ./build/dopant run tests/m6_1/features.dp
           ./build/dopant run tests/floats/features.dp
+          ./build/dopant run tests/core_closure/features.dp
+          ./build/dopant run tests/m8/net_api_smoke.dp
+          ./build/dopant run tests/netpoll/would_block.dp
           ./build/dopant test experiments/dbrowse/html
           ./build/dopant test experiments/dbrowse/css
