@@ -5,6 +5,7 @@ type Arm {
     buf: list[u8]
     mac: bool
     scope: str
+    called: map[str, bool]
 }
 fun arm_line(c: Arm, s: str): void {
     extend(c.buf, s)
@@ -162,9 +163,11 @@ fun arm_inst(c: Arm, ins: AsmItem, next: str): void {
         ret
     }
     if op == "call" {
-        arm_line(c, "adr x16, 1f\nstr x16, [x4, #-8]!")
-        if a.kind == 1 { arm_line(c, "br " + dst) } else { arm_line(c, "b D" + a.symbol) }
-        arm_line(c, "1:")
+        if a.kind == 1 {
+            arm_line(c, "adr x16, 1f\nstr x16, [x4, #-8]!\nbr " + dst + "\n1:")
+        } else {
+            arm_line(c, "bl C" + a.symbol)
+        }
         ret
     }
     if op == "syscall" {
@@ -272,7 +275,7 @@ fun arm_inst(c: Arm, ins: AsmItem, next: str): void {
     if a.kind == 3 { arm_mem(c, "str", 12, a, bits) }
 }
 
-fun arm_directive(c: Arm, line: str, align_data: bool): void {
+fun arm_directive(c: Arm, line: str, align_data: bool, falls_through: bool): void {
     if line == "global _start" || line == "default rel" { ret }
     if line == "section .data" || line == "section .text" {
         c.scope = ""
@@ -283,6 +286,12 @@ fun arm_directive(c: Arm, line: str, align_data: bool): void {
         if align_data { arm_line(c, ".p2align 3") }
         if line[0] == '.' { line = c.scope + line }
         else { c.scope = asm_slice(line, 0, line.len - 1) }
+        # Direct calls use BL. Save the link once at the callee entry.
+        # Tail jumps, function pointers and fallthrough already own a slot.
+        if c.called[line] ?? false {
+            if falls_through { arm_line(c, "b D" + asm_slice(line, 0, line.len - 1)) }
+            arm_line(c, "C" + line + "\nstr x30, [x4, #-8]!")
+        }
         arm_line(c, "D" + line)
         ret
     }
@@ -306,7 +315,7 @@ fun arm_directive(c: Arm, line: str, align_data: bool): void {
     }
 }
 fun arm_assembly(program: AsmProgram, mac: bool): list[u8] {
-    let c = Arm { buf: list[u8] {}, mac: mac, scope: "" }
+    let c = Arm { buf: list[u8] {}, mac: mac, scope: "", called: map[str, bool] {} }
     let prefix = ""
     if mac { prefix = "_" }
     arm_line(c, ".text\n.globl " + prefix + "dp_enter\n" + prefix + "dp_enter:\nmov x4, x0\nb D_start")
@@ -315,6 +324,9 @@ fun arm_assembly(program: AsmProgram, mac: bool): list[u8] {
     arm_line(c, "ldr x30, [sp, #96]\nldp x10, x11, [sp, #80]\nldp x8, x9, [sp, #64]\nldp x6, x7, [sp, #48]\nldp x4, x5, [sp, #32]\nldp x2, x3, [sp, #16]\nldp xzr, x1, [sp], #112\nret")
     let in_text = false
     let items = program.items
+    for item in items {
+        if item.name == "call" && item.a.kind == 4 { c.called[item.a.symbol + ":"] = true }
+    }
     for i in 0..items.len {
         let item = items[i]
         let next = ""
@@ -325,7 +337,7 @@ fun arm_assembly(program: AsmProgram, mac: bool): list[u8] {
         if item.kind == 0 {
             if item.raw == "section .text" { in_text = true }
             if item.raw == "section .data" { in_text = false }
-            arm_directive(c, item.raw, text_starts_with(next, "dq ") == 1)
+            arm_directive(c, item.raw, text_starts_with(next, "dq ") == 1, i > 0 && items[i - 1].name != "ret")
             if in_text && text_starts_with(item.raw, "db ") == 1 { arm_line(c, ".p2align 2, 0") }
         } else if item.name == "jo" && i > 0 && items[i - 1].name == "imul" {
             arm_line(c, "b.ne D" + item.a.symbol)
