@@ -1,0 +1,30 @@
+# Only remote loads require curl. Pass the URL as one argument, disable
+# user configuration and globbing, and constrain every redirect to HTTP(S).
+import "std/process"
+import "std/strings"
+
+fun fetch_http(raw_url: str): !BytesResponse {
+    if !strings.starts_with(raw_url, "http://") && !strings.starts_with(raw_url, "https://") {
+        err FetchError.BadUrl(raw_url)
+    }
+    let args = list[str] {
+        "-q", "-gsSL", "--proto", "=http,https", "--proto-redir", "=http,https",
+        "--max-redirs", "8", "--max-time", "15", "--max-filesize", str(MAX_BODY_BYTES),
+        "-w", "\n%{http_code}\n%{content_type}\n%{url_effective}", "--", raw_url,
+    }
+    let res = match process.capture("/usr/bin/curl", args, MAX_BODY_BYTES + 16384, 17000) {
+        ok(r) => r
+        err(e) => err FetchError.Transport(str(e))
+    }
+    if res.exit_code != 0 { err FetchError.Transport("curl exit " + str(res.exit_code)) }
+    let raw = str(view(res.stdout))
+    let fields = list[str] {}
+    for i in 0..3 {
+        let split = strings.rfind(raw, "\n") ?? err FetchError.Transport("missing curl metadata")
+        push(fields, raw[split + 1..])
+        raw = raw[0..split]
+    }
+    if raw.len > MAX_BODY_BYTES { err FetchError.Transport("response too large") }
+    let status = parse_i64(fields[2]) ?? err FetchError.Transport("invalid HTTP status")
+    ret BytesResponse { status: status, final_url: fields[0], content_type: fields[1], body: bytes(raw) }
+}

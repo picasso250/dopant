@@ -10,6 +10,7 @@ pub fun normalize_input(raw: str): str {
     if strings.starts_with(s, "http://") || strings.starts_with(s, "https://") || strings.starts_with(s, "file://") {
         ret s
     }
+    if strings.starts_with(s, "/") { ret "file://" + s }
     # Windows drive path e.g. C:\foo\bar.html or C:/foo/bar.html
     if s.len >= 3 && s[1] == ':' && (s[2] == '\\' || s[2] == '/') {
         ret "file:///" + strings.replace_all(s, "\\", "/")

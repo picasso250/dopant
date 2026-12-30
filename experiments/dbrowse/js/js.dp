@@ -787,6 +787,9 @@ fun call_native(rt: JsRuntime, name: str, this_val: Val, args: list[Val]): EvalR
         let raw_url = to_str(arg_or(args, 0))
         let resolved = netfetch.resolve_url(rt.base_url, raw_url)
         if resolved.len == 0 { resolved = raw_url }
+        if strings.starts_with(resolved, "file:") && !strings.starts_with(rt.base_url, "file:") {
+            ret js_throw(rt, "fetch: local files require a local page")
+        }
         let resp: map[str, Val] = map[str, Val] {}
         match netfetch.fetch(resolved) {
             ok(r) => {

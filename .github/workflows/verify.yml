@@ -90,3 +90,5 @@ jobs:
           ./build/dopant run tests/netpoll/would_block.dp
           ./build/dopant test experiments/dbrowse/html
           ./build/dopant test experiments/dbrowse/css
+          ./build/dopant test experiments/dbrowse/layout
+          ./build/dopant test experiments/dbrowse/js
