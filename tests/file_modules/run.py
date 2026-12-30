@@ -112,6 +112,9 @@ def main():
         put(pkg/"testing.dp", 'fun common(): i64 { ret 1 }\n')
         put(pkg/"README.md", 'not Qi\n')
         put(pkg/"platform_windows.dp", 'fun platform(): i64 { ret 42 }\n')
+        put(pkg/"platform_macos.dp", 'fun platform(): i64 { ret 43 }\n')
+        put(pkg/"shared_posix.dp", 'fun shared(): i64 { ret 1 }\n')
+        put(pkg/"shared_windows.dp", 'fun shared(): i64 { ret 2 }\n')
         put(pkg/"platform_linux.dp", 'fun platform(): i64 { ret 42 }\n')
         put(pkg/"common_test.dp", 'test "common" { assert(common() == 1) }\n')
         test_files = []
@@ -119,6 +122,12 @@ def main():
             for suffix in (f"{target}_test", f"test_{target}"):
                 name = f"case_{suffix}"
                 test_files.append(put(pkg/(name+".dp"), f'test "{name}" {{ assert(platform() == 42) }}\n'))
+        for target in ("macos-arm64", "linux-arm64"):
+            listing = r / (target + ".s")
+            run("build", "--target", target, "--asm-only", "--asm", listing, pkg)
+            arm = listing.read_text(encoding="utf8")
+            assert "dp_enter:" in arm and ("@PAGE" in arm) == target.startswith("macos")
+            assert ("mov x0, #43" in arm) == target.startswith("macos")
         result = run("test", pkg, contains="3 passed, 0 failed")
         for target in ("windows", "linux"):
             for suffix in (f"{target}_test", f"test_{target}"):

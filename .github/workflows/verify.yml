@@ -89,6 +89,15 @@ jobs:
         run: |
           ./build/dopant run tests/m6_1/features.dp
           ./build/dopant run tests/floats/features.dp
+          for value in '0.0/0.0' '1.0/0.0' '9223372036854775808.0' 'f32(-1)/f32(0)'; do
+            echo "fun main(): void { println(str(i64($value))) }" > build/trap.dp
+            if ./build/dopant run build/trap.dp > build/trap.log; then exit 1; fi
+            grep -F 'float outside i64 range' build/trap.log
+          done
+          ./build/dopant test std/math
+          ./build/dopant test std/fs
+          ./build/dopant test std/gc
+          python tests/metrics/test_asm_only.py
           ./build/dopant run tests/core_closure/features.dp
           ./build/dopant run tests/m8/net_api_smoke.dp
           ./build/dopant run tests/netpoll/would_block.dp

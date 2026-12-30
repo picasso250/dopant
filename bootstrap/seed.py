@@ -486,7 +486,7 @@ def main():
     if (ROOT/"dopant.json").exists() or (ROOT/"src"/"dopant.json").exists():
         raise SystemExit("bootstrap does not support dependency manifests")
     paths=[p for p in (ROOT/"src").glob("*.dp")
-           if not (p.stem.endswith("_test") or p.stem.endswith("_test_windows") or p.stem.endswith("_test_linux"))]
+           if not (p.stem.endswith(("_test", "_test_windows", "_test_linux", "_test_macos", "_test_posix")))]
     # Fixed source order is only for the Python namespace; native compiler
     # uses the exact argv source list supplied by the caller.
     generated="".join(Translate(path).translate() for path in paths)

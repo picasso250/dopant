@@ -103,8 +103,10 @@ fun arm_float(c: Arm, op: str, a: AsmOperand, b: AsmOperand): void {
     if op == "movq" || op == "movd" {
         let bits = 64
         let fp = "d"
-        if op == "movd" { bits = 32
-            fp = "s" }
+        if op == "movd" {
+            bits = 32
+            fp = "s"
+        }
         if a.kind == 5 {
             arm_line(c, "fmov " + fp + str(a.reg) + ", " + arm_reg(b.reg, bits))
         } else {
@@ -127,7 +129,10 @@ fun arm_float(c: Arm, op: str, a: AsmOperand, b: AsmOperand): void {
         arm_line(c, "scvtf " + left + ", x" + str(b.reg))
     } else if op == "cvttsd2si" || op == "cvttss2si" {
         if op == "cvttss2si" { fp = "s" }
-        arm_line(c, "fcvtzs x" + str(a.reg) + ", " + fp + str(b.reg))
+        # The common range check expects CVTT's invalid sentinel, whereas
+        # FCVTZS saturates positive overflow and produces zero for NaN.
+        arm_line(c, "msr fpsr, xzr\nfcvtzs x" + str(a.reg) + ", " + fp + str(b.reg))
+        arm_line(c, "mrs x16, fpsr\ntbz x16, #0, 1f\nmov x" + str(a.reg) + ", #0x8000000000000000\n1:")
     } else if op == "cvtss2sd" {
         arm_line(c, "fcvt d0, s0")
     } else if op == "cvtsd2ss" {
@@ -205,8 +210,8 @@ fun arm_inst(c: Arm, ins: AsmItem, next: str): void {
             if b.kind == 3 { arm_mem(c, "ldr", a.reg, b, b.width) }
             else { arm_line(c, "ubfx " + dst + ", " + arm_reg(b.reg, bits) + ", #0, #" + str(b.width)) }
         } else if bits < 32 {
-            let source = arm_read(c, b, bits, 12)
-            arm_line(c, "bfi " + dst + ", " + source + ", #0, #" + str(bits))
+            arm_read(c, b, bits, 12)
+            arm_line(c, "bfi x" + str(a.reg) + ", x12, #0, #" + str(bits))
         } else if b.kind == 3 {
             arm_mem(c, "ldr", a.reg, b, bits)
         } else if b.kind == 2 {

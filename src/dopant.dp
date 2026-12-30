@@ -185,7 +185,7 @@ fun dp_file_is_test(name: str): i64 {
     if str_ends_with(name, "_test_windows.dp") == 1 {
         ret 1
     }
-    if str_ends_with(name, "_test_linux.dp") == 1 || str_ends_with(name, "_test_macos.dp") == 1 {
+    if str_ends_with(name, "_test_linux.dp") == 1 || str_ends_with(name, "_test_macos.dp") == 1 || str_ends_with(name, "_test_posix.dp") == 1 {
         ret 1
     }
     ret 0
