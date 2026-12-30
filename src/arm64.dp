@@ -29,39 +29,48 @@ fun arm_imm(c: Arm, dst: str, n: i64): void {
         shift += 16
     }
 }
-fun arm_address(c: Arm, a: AsmOperand): str {
+fun arm_address(c: Arm, a: AsmOperand, dst: str): str {
     let base = "x" + str(a.base)
     if a.symbol.len > 0 {
         let sym = "D" + a.symbol
+        let out = dst
+        if a.index >= 0 { out = "x14" }
         if c.mac {
-            arm_line(c, "adrp x14, " + sym + "@PAGE\nadd x14, x14, " + sym + "@PAGEOFF")
+            arm_line(c, "adrp x14, " + sym + "@PAGE\nadd " + out + ", x14, " + sym + "@PAGEOFF")
         } else {
-            arm_line(c, "adrp x14, " + sym + "\nadd x14, x14, :lo12:" + sym)
+            arm_line(c, "adrp x14, " + sym + "\nadd " + out + ", x14, :lo12:" + sym)
         }
-        base = "x14"
+        base = out
     }
     if a.index >= 0 {
         let shift = 0
         for (1 << shift) < a.scale { shift += 1 }
-        arm_line(c, "add x14, " + base + ", x" + str(a.index) + ", lsl #" + str(shift))
-        base = "x14"
+        arm_line(c, "add " + dst + ", " + base + ", x" + str(a.index) + ", lsl #" + str(shift))
+        base = dst
     }
-    if a.disp != 0 {
-        arm_imm(c, "x15", a.disp)
-        arm_line(c, "add x14, " + base + ", x15")
-        base = "x14"
+    let d = a.disp
+    if d == 0 { ret base }
+    if d > 0 && d < 4096 {
+        arm_line(c, "add " + dst + ", " + base + ", #" + str(d))
+    } else if d < 0 && d > -4096 {
+        arm_line(c, "sub " + dst + ", " + base + ", #" + str(-d))
+    } else {
+        arm_imm(c, "x15", d)
+        arm_line(c, "add " + dst + ", " + base + ", x15")
     }
-    ret base
+    ret dst
 }
 fun arm_mem(c: Arm, op: str, reg: i64, a: AsmOperand, bits: i64): void {
     let addr = ""
-    if a.base >= 0 && a.index < 0 && a.symbol.len == 0 && a.disp >= -256 && a.disp <= 255 {
+    # LDR/STR scale an unsigned 12-bit offset. LDUR/STUR count signed bytes.
+    let scaled = a.disp >= 0 && a.disp < 4096 * (bits / 8) && a.disp % (bits / 8) == 0
+    if a.base >= 0 && a.index < 0 && a.symbol.len == 0 && (scaled || (a.disp >= -256 && a.disp <= 255)) {
         addr = "x" + str(a.base) + ", #" + str(a.disp)
-        if a.disp < 0 || a.disp % (bits / 8) != 0 {
+        if !scaled {
             if op == "ldr" { op = "ldur" } else { op = "stur" }
         }
     } else {
-        addr = arm_address(c, a)
+        addr = arm_address(c, a, "x14")
     }
     if bits == 8 { op += "b" }
     if bits == 16 { op += "h" }
@@ -196,7 +205,8 @@ fun arm_inst(c: Arm, ins: AsmItem, next: str): void {
         ret
     }
     if op == "lea" {
-        arm_line(c, "mov " + dst + ", " + arm_address(c, b))
+        let addr = arm_address(c, b, dst)
+        if addr != dst { arm_line(c, "mov " + dst + ", " + addr) }
         ret
     }
     if op == "mov" || op == "movzx" || op == "movsxd" {
