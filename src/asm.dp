@@ -1148,7 +1148,7 @@ fun asm_emit_vex3(image: ExeImage, reg: i64, vvvv: i64, index: i64, base: i64, m
     ret 0
 }
 fun is_avx2_3op_name(name: str): i64 {
-    if name == "vpcmpeqb" || name == "vpand" || name == "vpor" || name == "vpxor" || name == "vxorps" || name == "vaddps" || name == "vmulps" || name == "vhaddps" || name == "vfmadd231ps" {
+    if name == "vpcmpeqb" || name == "vpand" || name == "vpor" || name == "vpxor" || name == "vxorps" || name == "vaddps" || name == "vmulps" || name == "vmaxps" || name == "vhaddps" || name == "vfmadd231ps" || name == "vpsignb" || name == "vpmaddubsw" || name == "vpmaddwd" {
         ret 1
     }
     ret 0
@@ -1187,8 +1187,8 @@ fun asm_emit_avx2_2op(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand):
         asm_emit_rm(image, reg, rm)
         ret 0
     }
-    if name == "vpbroadcastb" || name == "vbroadcastss" || name == "vpmovsxbd" {
-        if (a.kind != 5 && a.kind != 6) || (b.kind != 5 && b.kind != 3) {
+    if name == "vpbroadcastb" || name == "vbroadcastss" || name == "vpmovsxbd" || name == "vpabsb" {
+        if (a.kind != 5 && a.kind != 6) || (b.kind != 5 && b.kind != 6 && b.kind != 3) {
             asm_fail(image, "invalid " + name + " operands")
         }
         let l = 1
@@ -1196,8 +1196,9 @@ fun asm_emit_avx2_2op(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand):
         let opcode = 120
         if name == "vbroadcastss" { opcode = 24 }
         if name == "vpmovsxbd" { opcode = 33 }
+        if name == "vpabsb" { opcode = 28 }
         let rm = b
-        if rm.kind == 5 { rm.kind = 1 }
+        if rm.kind == 5 || rm.kind == 6 { rm.kind = 1 }
         let base = rm.reg
         let index = 0 - 1
         if rm.kind == 3 {
@@ -1209,12 +1210,14 @@ fun asm_emit_avx2_2op(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand):
         asm_emit_rm(image, a.reg, rm)
         ret 0
     }
-    if name == "vcvtdq2ps" {
+    if name == "vcvtdq2ps" || name == "vcvtps2dq" {
         if (a.kind != 5 && a.kind != 6) || (b.kind != a.kind && b.kind != 3) {
-            asm_fail(image, "invalid vcvtdq2ps operands")
+            asm_fail(image, "invalid " + name + " operands")
         }
         let l = 1
         if a.kind == 5 { l = 0 }
+        let pp = 0
+        if name == "vcvtps2dq" { pp = 1 }
         let rm = b
         if rm.kind == 5 || rm.kind == 6 { rm.kind = 1 }
         let base = rm.reg
@@ -1223,7 +1226,7 @@ fun asm_emit_avx2_2op(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand):
             base = rm.base
             index = rm.index
         }
-        asm_emit_vex3(image, a.reg, 0, index, base, 1, 0, l, 0)
+        asm_emit_vex3(image, a.reg, 0, index, base, 1, 0, l, pp)
         asm_byte(image, 91)
         asm_emit_rm(image, a.reg, rm)
         ret 0
@@ -1286,6 +1289,9 @@ fun asm_emit_avx2_3op(image: ExeImage, name: str, dst: AsmOperand, src1: AsmOper
     } else if name == "vmulps" {
         pp = 0
         opcode = 89
+    } else if name == "vmaxps" {
+        pp = 0
+        opcode = 95
     } else if name == "vhaddps" {
         pp = 3
         opcode = 124
@@ -1293,6 +1299,18 @@ fun asm_emit_avx2_3op(image: ExeImage, name: str, dst: AsmOperand, src1: AsmOper
         map = 2
         pp = 1
         opcode = 184
+    } else if name == "vpsignb" {
+        map = 2
+        pp = 1
+        opcode = 8
+    } else if name == "vpmaddubsw" {
+        map = 2
+        pp = 1
+        opcode = 4
+    } else if name == "vpmaddwd" {
+        map = 1
+        pp = 1
+        opcode = 245
     } else {
         asm_fail(image, "unsupported AVX2 3-operand instruction: " + name)
     }
@@ -1396,7 +1414,7 @@ fun asm_emit_instruction(image: ExeImage, name: str, a: AsmOperand, b: AsmOperan
         asm_byte(image, 119)
         ret 0
     }
-    if name == "vmovdqu" || name == "vmovups" || name == "vpbroadcastb" || name == "vbroadcastss" || name == "vpmovsxbd" || name == "vcvtdq2ps" || name == "vpmovmskb" {
+    if name == "vmovdqu" || name == "vmovups" || name == "vpbroadcastb" || name == "vbroadcastss" || name == "vpmovsxbd" || name == "vpabsb" || name == "vcvtdq2ps" || name == "vcvtps2dq" || name == "vpmovmskb" {
         ret asm_emit_avx2_2op(image, name, a, b)
     }
     if name == "bsf" || name == "tzcnt" {
