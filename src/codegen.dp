@@ -675,6 +675,7 @@ fun emit_asm_feature_dispatch(e: EmitterState, fn: IrFunction): i64 {
             if choice.feature == "aes" { bit = 4 }
             if choice.feature == "pclmul" { bit = 8 }
             if choice.feature == "aesgcm" { bit = 16 }
+            if choice.feature == "fma" { bit = 32 }
             emit_mov(e, "rax", "[_dp_cpu_features]")
             emit_inst(e, "and rax, " + str(bit))
             emit_inst(e, "cmp rax, 0")

@@ -8,7 +8,7 @@ fun read_caps(): i64
 
 fun main(): void {
     let detected = read_caps()
-    assert(detected >= 0 && detected <= 31, "CPU mask detected at startup")
+    assert(detected >= 0 && detected <= 63, "CPU mask detected at startup")
     force_caps(0)
     assert(math.pick(19, 23) == 42, "Qi fallback")
     force_caps(2)
@@ -38,6 +38,11 @@ fun main(): void {
     force_caps(16)
     assert(math.pick_aesgcm() == 1, "AES+PCLMUL+SSSE3 gate enabled")
     force_caps(31)
-    assert(math.pick_aesgcm() == 1, "all capability bits")
+    assert(math.pick_aesgcm() == 1, "all non-fma capability bits")
+    assert(math.pick_fma() == 13, "FMA guard inactive without bit 5")
+    force_caps(32)
+    assert(math.pick_fma() == 1, "FMA+AVX2 gate enabled")
+    force_caps(63)
+    assert(math.pick_fma() == 1, "all capability bits")
     println("ASM_DISPATCH_OK")
 }

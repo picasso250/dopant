@@ -4,6 +4,7 @@
 ; bit 2: AES-NI (CPUID leaf 1 ECX bit 25).
 ; bit 3: PCLMULQDQ (CPUID leaf 1 ECX bit 1).
 ; bit 4: AES + PCLMULQDQ + SSSE3 for bulk AES-GCM.
+; bit 5: FMA + AVX2 + OSXSAVE + XCR0 XMM/YMM (CPUID leaf 1 ECX bit 12 + AVX2).
 ; Works with Qi's Windows-style internal ABI on both Windows and Linux.
 _dp_detect_cpu_features:
     push rbx
@@ -63,6 +64,11 @@ _dp_detect_cpu_features:
     cmp eax, 6
     jne .done
     or r11d, 2
+    mov ecx, r10d
+    and ecx, 4096
+    cmp ecx, 0
+    je .done
+    or r11d, 32
 .done:
     mov [_dp_cpu_features], r11
     pop rbx

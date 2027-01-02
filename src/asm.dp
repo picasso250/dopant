@@ -195,16 +195,28 @@ fun asm_reg(name: str): i64 {
     if name == "r11" || name == "r11w" || name == "r11d" || name == "r11b" {
         ret 11
     }
+    if name == "r12" || name == "r12w" || name == "r12d" || name == "r12b" {
+        ret 12
+    }
+    if name == "r13" || name == "r13w" || name == "r13d" || name == "r13b" {
+        ret 13
+    }
+    if name == "r14" || name == "r14w" || name == "r14d" || name == "r14b" {
+        ret 14
+    }
+    if name == "r15" || name == "r15w" || name == "r15d" || name == "r15b" {
+        ret 15
+    }
     ret 0 - 1
 }
 fun asm_reg_width(name: str): i64 {
-    if name == "ax" || name == "cx" || name == "dx" || name == "bx" || name == "sp" || name == "bp" || name == "si" || name == "di" || name == "r8w" || name == "r9w" || name == "r10w" || name == "r11w" {
+    if name == "ax" || name == "cx" || name == "dx" || name == "bx" || name == "sp" || name == "bp" || name == "si" || name == "di" || name == "r8w" || name == "r9w" || name == "r10w" || name == "r11w" || name == "r12w" || name == "r13w" || name == "r14w" || name == "r15w" {
         ret 16
     }
-    if name == "al" || name == "bl" || name == "cl" || name == "dl" || name == "r8b" || name == "r9b" || name == "r10b" || name == "r11b" {
+    if name == "al" || name == "bl" || name == "cl" || name == "dl" || name == "r8b" || name == "r9b" || name == "r10b" || name == "r11b" || name == "r12b" || name == "r13b" || name == "r14b" || name == "r15b" {
         ret 8
     }
-    if name == "eax" || name == "ebx" || name == "ecx" || name == "edx" || name == "esp" || name == "ebp" || name == "esi" || name == "edi" || name == "r8d" || name == "r9d" || name == "r10d" || name == "r11d" {
+    if name == "eax" || name == "ebx" || name == "ecx" || name == "edx" || name == "esp" || name == "ebp" || name == "esi" || name == "edi" || name == "r8d" || name == "r9d" || name == "r10d" || name == "r11d" || name == "r12d" || name == "r13d" || name == "r14d" || name == "r15d" {
         ret 32
     }
     if asm_reg(name) >= 0 {
@@ -1135,21 +1147,33 @@ fun asm_emit_vex3(image: ExeImage, reg: i64, vvvv: i64, index: i64, base: i64, m
     asm_byte(image, (w << 7) | ((15 - (vvvv & 15)) << 3) | (l << 2) | pp)
     ret 0
 }
+fun is_avx2_3op_name(name: str): i64 {
+    if name == "vpcmpeqb" || name == "vpand" || name == "vpor" || name == "vpxor" || name == "vxorps" || name == "vaddps" || name == "vmulps" || name == "vhaddps" || name == "vfmadd231ps" {
+        ret 1
+    }
+    ret 0
+}
 fun asm_emit_avx2_2op(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand): i64 {
-    if name == "vmovdqu" {
+    if name == "vmovdqu" || name == "vmovups" {
         let reg = a.reg
         let rm = b
         let l = 1
+        let pp = 2
         let opcode = 111
+        if name == "vmovups" {
+            pp = 0
+            opcode = 16
+        }
         if a.kind == 3 && (b.kind == 5 || b.kind == 6) {
             reg = b.reg
             rm = a
             opcode = 127
+            if name == "vmovups" { opcode = 17 }
             if b.kind == 5 { l = 0 }
         } else if (a.kind == 5 || a.kind == 6) && (b.kind == a.kind || b.kind == 3) {
             if a.kind == 5 { l = 0 }
         } else {
-            asm_fail(image, "invalid vmovdqu operands")
+            asm_fail(image, "invalid " + name + " operands")
         }
         if rm.kind == 5 || rm.kind == 6 { rm.kind = 1 }
         let base = rm.reg
@@ -1158,17 +1182,20 @@ fun asm_emit_avx2_2op(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand):
             base = rm.base
             index = rm.index
         }
-        asm_emit_vex3(image, reg, 0, index, base, 1, 0, l, 2)
+        asm_emit_vex3(image, reg, 0, index, base, 1, 0, l, pp)
         asm_byte(image, opcode)
         asm_emit_rm(image, reg, rm)
         ret 0
     }
-    if name == "vpbroadcastb" {
+    if name == "vpbroadcastb" || name == "vbroadcastss" || name == "vpmovsxbd" {
         if (a.kind != 5 && a.kind != 6) || (b.kind != 5 && b.kind != 3) {
-            asm_fail(image, "invalid vpbroadcastb operands")
+            asm_fail(image, "invalid " + name + " operands")
         }
         let l = 1
         if a.kind == 5 { l = 0 }
+        let opcode = 120
+        if name == "vbroadcastss" { opcode = 24 }
+        if name == "vpmovsxbd" { opcode = 33 }
         let rm = b
         if rm.kind == 5 { rm.kind = 1 }
         let base = rm.reg
@@ -1178,7 +1205,26 @@ fun asm_emit_avx2_2op(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand):
             index = rm.index
         }
         asm_emit_vex3(image, a.reg, 0, index, base, 2, 0, l, 1)
-        asm_byte(image, 120)
+        asm_byte(image, opcode)
+        asm_emit_rm(image, a.reg, rm)
+        ret 0
+    }
+    if name == "vcvtdq2ps" {
+        if (a.kind != 5 && a.kind != 6) || (b.kind != a.kind && b.kind != 3) {
+            asm_fail(image, "invalid vcvtdq2ps operands")
+        }
+        let l = 1
+        if a.kind == 5 { l = 0 }
+        let rm = b
+        if rm.kind == 5 || rm.kind == 6 { rm.kind = 1 }
+        let base = rm.reg
+        let index = 0 - 1
+        if rm.kind == 3 {
+            base = rm.base
+            index = rm.index
+        }
+        asm_emit_vex3(image, a.reg, 0, index, base, 1, 0, l, 0)
+        asm_byte(image, 91)
         asm_emit_rm(image, a.reg, rm)
         ret 0
     }
@@ -1197,11 +1243,31 @@ fun asm_emit_avx2_2op(image: ExeImage, name: str, a: AsmOperand, b: AsmOperand):
     ret 0
 }
 fun asm_emit_avx2_3op(image: ExeImage, name: str, dst: AsmOperand, src1: AsmOperand, src2: AsmOperand): i64 {
+    if name == "vextractf128" {
+        if (dst.kind != 5 && dst.kind != 3) || src1.kind != 6 || src2.kind != 2 || src2.imm < 0 || src2.imm > 255 {
+            asm_fail(image, "invalid vextractf128 operands")
+        }
+        let rm = dst
+        if rm.kind == 5 { rm.kind = 1 }
+        let base = rm.reg
+        let index = 0 - 1
+        if rm.kind == 3 {
+            base = rm.base
+            index = rm.index
+        }
+        asm_emit_vex3(image, src1.reg, 0, index, base, 3, 0, 1, 1)
+        asm_byte(image, 25)
+        asm_emit_rm(image, src1.reg, rm)
+        asm_byte(image, src2.imm)
+        ret 0
+    }
     if (dst.kind != 5 && dst.kind != 6) || src1.kind != dst.kind || (src2.kind != dst.kind && src2.kind != 3) {
         asm_fail(image, "invalid AVX2 3-operand instruction: " + name)
     }
     let l = 1
     if dst.kind == 5 { l = 0 }
+    let map = 1
+    let pp = 1
     let opcode = 0
     if name == "vpcmpeqb" {
         opcode = 116
@@ -1211,6 +1277,22 @@ fun asm_emit_avx2_3op(image: ExeImage, name: str, dst: AsmOperand, src1: AsmOper
         opcode = 235
     } else if name == "vpxor" {
         opcode = 239
+    } else if name == "vxorps" {
+        pp = 0
+        opcode = 87
+    } else if name == "vaddps" {
+        pp = 0
+        opcode = 88
+    } else if name == "vmulps" {
+        pp = 0
+        opcode = 89
+    } else if name == "vhaddps" {
+        pp = 3
+        opcode = 124
+    } else if name == "vfmadd231ps" {
+        map = 2
+        pp = 1
+        opcode = 184
     } else {
         asm_fail(image, "unsupported AVX2 3-operand instruction: " + name)
     }
@@ -1222,7 +1304,7 @@ fun asm_emit_avx2_3op(image: ExeImage, name: str, dst: AsmOperand, src1: AsmOper
         base = rm.base
         index = rm.index
     }
-    asm_emit_vex3(image, dst.reg, src1.reg, index, base, 1, 0, l, 1)
+    asm_emit_vex3(image, dst.reg, src1.reg, index, base, map, 0, l, pp)
     asm_byte(image, opcode)
     asm_emit_rm(image, dst.reg, rm)
     ret 0
@@ -1314,7 +1396,7 @@ fun asm_emit_instruction(image: ExeImage, name: str, a: AsmOperand, b: AsmOperan
         asm_byte(image, 119)
         ret 0
     }
-    if name == "vmovdqu" || name == "vpbroadcastb" || name == "vpmovmskb" {
+    if name == "vmovdqu" || name == "vmovups" || name == "vpbroadcastb" || name == "vbroadcastss" || name == "vpmovsxbd" || name == "vcvtdq2ps" || name == "vpmovmskb" {
         ret asm_emit_avx2_2op(image, name, a, b)
     }
     if name == "bsf" || name == "tzcnt" {
@@ -1626,7 +1708,7 @@ fun asm_parse_inst_line(image: ExeImage, line: str): i64 {
         name = asm_slice(line, 0, space)
         args = asm_trim(asm_slice(line, space + 1, line.len))
     }
-    if name == "pshufd" || name == "palignr" || name == "pblendw" || name == "pclmulqdq" || name == "vpcmpeqb" || name == "vpand" || name == "vpor" || name == "vpxor" {
+    if name == "pshufd" || name == "palignr" || name == "pblendw" || name == "pclmulqdq" || name == "vextractf128" || is_avx2_3op_name(name) == 1 {
         let first = asm_find(args, 44)
         if first < 0 { asm_fail(image, "expected three SIMD operands: " + name) }
         let rest = asm_slice(args, first + 1, args.len)
@@ -1635,7 +1717,7 @@ fun asm_parse_inst_line(image: ExeImage, line: str): i64 {
         let dst = asm_parse_operand(image, asm_slice(args, 0, first), 1)
         let src = asm_parse_operand(image, asm_slice(rest, 0, second), 1)
         let third = asm_parse_operand(image, asm_slice(rest, second + 1, rest.len), 1)
-        if name == "vpcmpeqb" || name == "vpand" || name == "vpor" || name == "vpxor" {
+        if name == "vextractf128" || is_avx2_3op_name(name) == 1 {
             ret asm_emit_avx2_3op(image, name, dst, src, third)
         }
         ret asm_emit_simd_imm(image, name, dst, src, third)
@@ -1794,7 +1876,7 @@ fun asm_program_line(program: AsmProgram, raw: str): i64 {
         name = asm_slice(line, 0, space)
         args = asm_trim(asm_slice(line, space + 1, line.len))
     }
-    if name == "pshufd" || name == "palignr" || name == "pblendw" || name == "pclmulqdq" || name == "vpcmpeqb" || name == "vpand" || name == "vpor" || name == "vpxor" {
+    if name == "pshufd" || name == "palignr" || name == "pblendw" || name == "pclmulqdq" || name == "vextractf128" || is_avx2_3op_name(name) == 1 {
         # The specialized parser handles three-operand SIMD/AVX2 instructions.
         push(program.items, item)
         ret 0

@@ -21,3 +21,6 @@ fun pick_clmul(): i64 { ret 9 }
 
 pub asm "./pick_aesgcm.asm" requires("aesgcm")
 fun pick_aesgcm(): i64 { ret 11 }
+
+pub asm "./pick_fma.asm" requires("fma")
+fun pick_fma(): i64 { ret 13 }

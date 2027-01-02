@@ -1174,8 +1174,8 @@ fun parse_asm_choices(p: Parser): AstAsmChoice[] {
             let feat = expect(p, TokenKind.STRING)
             expect(p, TokenKind.RPAREN)
             feature = feat.text
-            if feature != "sha" && feature != "avx2" && feature != "aes" && feature != "pclmul" && feature != "aesgcm" {
-                parser_err_tok(p, "E0107", kw, "unsupported CPU feature '" + feature + "' (expected sha, avx2, aes, pclmul or aesgcm)")
+            if feature != "sha" && feature != "avx2" && feature != "aes" && feature != "pclmul" && feature != "aesgcm" && feature != "fma" {
+                parser_err_tok(p, "E0107", kw, "unsupported CPU feature '" + feature + "' (expected sha, avx2, aes, pclmul, aesgcm or fma)")
             }
         }
         if path.text.len == 0 {
