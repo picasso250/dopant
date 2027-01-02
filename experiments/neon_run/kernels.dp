@@ -16,6 +16,9 @@ asm "./mem_raw.asm"
 fun mem_store_u32(addr: i64, val: i64): void
 
 asm "./mem_raw.asm"
+fun mem_store_u8(addr: i64, val: i64): void
+
+asm "./mem_raw.asm"
 fun read_cpu_caps(): i64
 
 asm "./mem_raw.asm"
@@ -102,6 +105,86 @@ fun matvec_f32_fma(out_ptr: i64, x_ptr: i64, w_ptr: i64, rows: i64, cols: i64): 
 asm "./kernels_fma.asm" requires("fma")
 fun matvec_q8_fma(out_ptr: i64, x_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
     matvec_q8_pure(out_ptr, x_ptr, w_ptr, rows, cols)
+}
+
+fun matvec_q8_q8_pure(out_ptr: i64, xq_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
+    let n_blocks = cols / 32
+    let row_bytes = n_blocks * 36
+    let r = 0
+    for r < rows {
+        let wp = w_ptr + r * row_bytes
+        let xp = xq_ptr
+        let acc: f32 = f32(0.0)
+        let b = 0
+        for b < n_blocks {
+            let ws = f32_from_bits(mem_load_u32(wp))
+            let xs = f32_from_bits(mem_load_u32(xp))
+            let isum = 0
+            let k = 0
+            for k < 32 {
+                isum = isum + mem_load_i8(wp + 4 + k) * mem_load_i8(xp + 4 + k)
+                k = k + 1
+            }
+            acc = acc + f32(isum) * (ws * xs)
+            wp = wp + 36
+            xp = xp + 36
+            b = b + 1
+        }
+        mem_store_u32(out_ptr + r * 4, f32_bits(acc))
+        r = r + 1
+    }
+}
+
+asm "./kernels_fma.asm" requires("fma")
+fun matvec_q8_q8_fma(out_ptr: i64, xq_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
+    matvec_q8_q8_pure(out_ptr, xq_ptr, w_ptr, rows, cols)
+}
+
+# Quantize f32 vector x[0..cols] into Q8_0 blocks [f32 scale][32 x i8 in -127..127].
+fun quantize_x_q8_pure(xq_ptr: i64, x_ptr: i64, cols: i64): void {
+    let n_blocks = cols / 32
+    let b = 0
+    for b < n_blocks {
+        let xp = x_ptr + b * 128
+        let amax = 0.0
+        let k = 0
+        for k < 32 {
+            let v = f64(f32_from_bits(mem_load_u32(xp + k * 4)))
+            if v < 0.0 { v = -v }
+            if v > amax { amax = v }
+            k = k + 1
+        }
+        let scale = amax / 127.0
+        let inv_scale = 0.0
+        if scale > 0.0 { inv_scale = 1.0 / scale }
+        let bp = xq_ptr + b * 36
+        mem_store_u32(bp, f32_bits(f32(scale)))
+        k = 0
+        for k < 32 {
+            let v = f64(f32_from_bits(mem_load_u32(xp + k * 4))) * inv_scale
+            let qi = 0
+            if v >= 0.0 {
+                qi = i64(v + 0.5)
+            } else {
+                qi = i64(v - 0.5)
+            }
+            if qi > 127 { qi = 127 }
+            if qi < -127 { qi = -127 }
+            let word_off = bp + 4 + k
+            mem_store_u8(word_off, qi & 255)
+            k = k + 1
+        }
+        b = b + 1
+    }
+}
+
+asm "./kernels_fma.asm" requires("fma")
+fun quantize_x_q8_fma(xq_ptr: i64, x_ptr: i64, cols: i64): void {
+    quantize_x_q8_pure(xq_ptr, x_ptr, cols)
+}
+
+fun quantize_x_q8(xq: list[u8], x: list[u32], cols: i64): void {
+    quantize_x_q8_fma(ptr(xq.data), ptr(x.data), cols)
 }
 
 asm "./kernels_fma.asm" requires("fma")

@@ -52,7 +52,9 @@ fun worker_entry(job_addr: i64): i64 {
         let w_ptr = mem_load_i64(job_addr + 40)
         let rows = mem_load_i64(job_addr + 48)
         let cols = mem_load_i64(job_addr + 56)
-        if cmd == 2 {
+        if cmd == 3 {
+            matvec_q8_q8_fma(out_ptr, x_ptr, w_ptr, rows, cols)
+        } else if cmd == 2 {
             matvec_q8_fma(out_ptr, x_ptr, w_ptr, rows, cols)
         } else {
             matvec_f32_fma(out_ptr, x_ptr, w_ptr, rows, cols)
@@ -85,16 +87,16 @@ fun pool_init(n_threads: i64): ThreadPool {
     }
 }
 
-fun pool_matvec(pool: ThreadPool, quant: i64, out_ptr: i64, x_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
+fun pool_matvec_raw(pool: ThreadPool, cmd: i64, row_bytes: i64, out_ptr: i64, x_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
     if pool.n_threads <= 1 || rows < 64 {
-        matvec(quant, out_ptr, x_ptr, w_ptr, rows, cols)
+        if cmd == 3 {
+            matvec_q8_q8_fma(out_ptr, x_ptr, w_ptr, rows, cols)
+        } else if cmd == 2 {
+            matvec_q8_fma(out_ptr, x_ptr, w_ptr, rows, cols)
+        } else {
+            matvec_f32_fma(out_ptr, x_ptr, w_ptr, rows, cols)
+        }
         ret
-    }
-    let row_bytes = cols * 4
-    let cmd = 1
-    if quant == 1 {
-        row_bytes = (cols / 32) * 36
-        cmd = 2
     }
     let nt = pool.n_threads
     let n_workers = nt - 1
@@ -127,7 +129,13 @@ fun pool_matvec(pool: ThreadPool, quant: i64, out_ptr: i64, x_ptr: i64, w_ptr: i
 
     let r0_cnt = chunk
     if r0_cnt > rows { r0_cnt = rows }
-    matvec(quant, out_ptr, x_ptr, w_ptr, r0_cnt, cols)
+    if cmd == 3 {
+        matvec_q8_q8_fma(out_ptr, x_ptr, w_ptr, r0_cnt, cols)
+    } else if cmd == 2 {
+        matvec_q8_fma(out_ptr, x_ptr, w_ptr, r0_cnt, cols)
+    } else {
+        matvec_f32_fma(out_ptr, x_ptr, w_ptr, r0_cnt, cols)
+    }
 
     w = 0
     for w < dispatched {
@@ -136,6 +144,18 @@ fun pool_matvec(pool: ThreadPool, quant: i64, out_ptr: i64, x_ptr: i64, w_ptr: i
         }
         w = w + 1
     }
+}
+
+fun pool_matvec(pool: ThreadPool, quant: i64, out_ptr: i64, x_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
+    if quant == 1 {
+        pool_matvec_raw(pool, 2, (cols / 32) * 36, out_ptr, x_ptr, w_ptr, rows, cols)
+    } else {
+        pool_matvec_raw(pool, 1, cols * 4, out_ptr, x_ptr, w_ptr, rows, cols)
+    }
+}
+
+fun pool_matvec_q8q8(pool: ThreadPool, out_ptr: i64, xq_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
+    pool_matvec_raw(pool, 3, (cols / 32) * 36, out_ptr, xq_ptr, w_ptr, rows, cols)
 }
 
 fun pool_close(pool: ThreadPool): void {

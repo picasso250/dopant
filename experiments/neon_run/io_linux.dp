@@ -19,6 +19,10 @@ fun pool_matvec(pool: ThreadPool, quant: i64, out_ptr: i64, x_ptr: i64, w_ptr: i
     matvec(quant, out_ptr, x_ptr, w_ptr, rows, cols)
 }
 
+fun pool_matvec_q8q8(pool: ThreadPool, out_ptr: i64, xq_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
+    matvec_q8_q8_fma(out_ptr, xq_ptr, w_ptr, rows, cols)
+}
+
 fun pool_close(pool: ThreadPool): void {
 }
 

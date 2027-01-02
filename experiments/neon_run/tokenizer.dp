@@ -45,11 +45,16 @@ fun load_tokenizer(base: i64, offset: i64): TokLoadResult {
         let s = copy_raw_str(base + pos, plen)
         pos = pos + plen
         push(pieces, s)
-        # Byte-fallback tokens (<0x00>..<0xFF>) live at IDs 16..271.
-        # Real character/subword tokens live at IDs >= 272 and must win in piece_to_id
-        # so BPE merge pairs match HuggingFace tokenizer.json exactly.
-        if !piece_to_id.has(s) || i >= 272 {
-            piece_to_id[s] = i
+        # Byte-fallback tokens (<0x00>..<0xFF>) live at IDs 16..271 in MiniMind.
+        # In GPT-2 ByteLevel BPE (Qwen3, vocab >= 100k), every raw byte has a unique ID.
+        if vocab_size < 100000 {
+            if !piece_to_id.has(s) || i >= 272 {
+                piece_to_id[s] = i
+            }
+        } else {
+            if !piece_to_id.has(s) {
+                piece_to_id[s] = i
+            }
         }
         if plen == 1 {
             let b = i64(s[0])
@@ -147,25 +152,35 @@ fun is_cjk(cp: i64): bool {
 fun bpe_encode_chunk(tok: Tokenizer, chunk: str, out: list[i64]): void {
     if chunk.len == 0 { ret }
     let ids: list[i64] = list[i64]{}
-    # Split chunk into UTF-8 codepoints; fall back to raw byte tokens if unseen.
-    let pos = 0
-    for pos < chunk.len {
-        let clen = utf8_char_len(i64(chunk[pos]))
-        if pos + clen > chunk.len { clen = chunk.len - pos }
-        let ch = chunk[pos..pos + clen]
-        let found = tok.piece_to_id[ch]
-        match found {
-            some(id) => push(ids, id)
-            none => {
-                let j = 0
-                for j < clen {
-                    let bid = tok.byte_to_id[i64(chunk[pos + j])]
-                    if bid >= 0 { push(ids, bid) }
-                    j = j + 1
+    if tok.vocab_size >= 100000 {
+        # ByteLevel BPE (Qwen3): start from raw bytes and merge bottom-up.
+        let pos = 0
+        for pos < chunk.len {
+            let bid = tok.byte_to_id[i64(chunk[pos])]
+            if bid >= 0 { push(ids, bid) }
+            pos = pos + 1
+        }
+    } else {
+        # Codepoint + ByteFallback BPE (MiniMind / neon-lm).
+        let pos = 0
+        for pos < chunk.len {
+            let clen = utf8_char_len(i64(chunk[pos]))
+            if pos + clen > chunk.len { clen = chunk.len - pos }
+            let ch = chunk[pos..pos + clen]
+            let found = tok.piece_to_id[ch]
+            match found {
+                some(id) => push(ids, id)
+                none => {
+                    let j = 0
+                    for j < clen {
+                        let bid = tok.byte_to_id[i64(chunk[pos + j])]
+                        if bid >= 0 { push(ids, bid) }
+                        j = j + 1
+                    }
                 }
             }
+            pos = pos + clen
         }
-        pos = pos + clen
     }
 
     # Iteratively merge lowest-rank adjacent pair

@@ -30,6 +30,11 @@ mem_store_u32:
     mov dword [rcx], edx
     ret
 
+; void mem_store_u8(i64 addr, i64 val)
+mem_store_u8:
+    mov byte [rcx], dl
+    ret
+
 ; i64 read_cpu_caps()
 read_cpu_caps:
     mov rax, [_dp_cpu_features]

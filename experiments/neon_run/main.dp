@@ -62,6 +62,8 @@ type RunState {
     val_cache: list[u32]
     rope_cos: list[f64]
     rope_sin: list[f64]
+    xq: list[u8]
+    sig_lut: list[f64]
     max_seq: i64
     prof_matvec: i64
     prof_attn: i64
@@ -200,9 +202,25 @@ fun alloc_state(cfg: ModelConfig, max_seq: i64): RunState {
         p = p + 1
     }
 
+    let xb_dim = cfg.dim
+    if q_dim > xb_dim { xb_dim = q_dim }
+    let xq_max_cols = xb_dim
+    if cfg.ffn_dim > xq_max_cols { xq_max_cols = cfg.ffn_dim }
+    let xq_bytes = (xq_max_cols / 32) * 36
+
+    # 4096-entry sigmoid lookup table over [-10.0, 10.0] (linear interp max err < 3e-7)
+    let lut_n = 4096
+    let sig_lut = list_fill(lut_n + 2, 0.0)
+    let li = 0
+    for li <= lut_n + 1 {
+        let xv = -10.0 + (f64(li) * 20.0) / f64(lut_n)
+        sig_lut[li] = 1.0 / (1.0 + exp_f64(-xv))
+        li = li + 1
+    }
+
     ret RunState {
         x: list_fill(cfg.dim, u32(0)),
-        xb: list_fill(cfg.dim, u32(0)),
+        xb: list_fill(xb_dim, u32(0)),
         xb2: list_fill(cfg.dim, u32(0)),
         q: list_fill(q_dim, u32(0)),
         k: list_fill(kv_dim, u32(0)),
@@ -216,6 +234,8 @@ fun alloc_state(cfg: ModelConfig, max_seq: i64): RunState {
         val_cache: list_fill(cfg.n_layers * max_seq * kv_dim, u32(0)),
         rope_cos: rope_cos,
         rope_sin: rope_sin,
+        xq: list_fill(xq_bytes, u8(0)),
+        sig_lut: sig_lut,
         max_seq: max_seq,
         prof_matvec: 0,
         prof_attn: 0,
@@ -279,12 +299,20 @@ fun forward_token(cfg: ModelConfig, w: Weights, s: RunState, pool: ThreadPool, t
     for l < cfg.n_layers {
         let lw = w.layers[l]
 
-        # 1. Input RMSNorm -> Q/K/V projections
+        # 1. Input RMSNorm -> Q/K/V projections (share one quantized activation vector xq)
         rmsnorm(s.xb, s.x, lw.in_norm, 0, dim, cfg.eps)
         let tm0 = now_ns()
-        pool_matvec(pool, cfg.quant, ptr(s.q.data), ptr(s.xb.data), lw.wq, q_dim, dim)
-        pool_matvec(pool, cfg.quant, ptr(s.k.data), ptr(s.xb.data), lw.wk, kv_dim, dim)
-        pool_matvec(pool, cfg.quant, ptr(s.v.data), ptr(s.xb.data), lw.wv, kv_dim, dim)
+        if cfg.quant == 1 {
+            quantize_x_q8(s.xq, s.xb, dim)
+            let xqp = ptr(s.xq.data)
+            pool_matvec_q8q8(pool, ptr(s.q.data), xqp, lw.wq, q_dim, dim)
+            pool_matvec_q8q8(pool, ptr(s.k.data), xqp, lw.wk, kv_dim, dim)
+            pool_matvec_q8q8(pool, ptr(s.v.data), xqp, lw.wv, kv_dim, dim)
+        } else {
+            pool_matvec(pool, 0, ptr(s.q.data), ptr(s.xb.data), lw.wq, q_dim, dim)
+            pool_matvec(pool, 0, ptr(s.k.data), ptr(s.xb.data), lw.wk, kv_dim, dim)
+            pool_matvec(pool, 0, ptr(s.v.data), ptr(s.xb.data), lw.wv, kv_dim, dim)
+        }
         s.prof_matvec = s.prof_matvec + (now_ns() - tm0)
 
         # 2. Per-head Q/K RMSNorm + RoPE
@@ -330,8 +358,12 @@ fun forward_token(cfg: ModelConfig, w: Weights, s: RunState, pool: ThreadPool, t
             for t <= pos {
                 let koff = loff + t * kv_dim + k_head_off
                 let score = 0.0
-                if head_dim == 64 {
-                    score = f64(f32_from_bits(dot_f32_64_fma(q_ptr, kc_base + koff * 4)))
+                if (head_dim & 63) == 0 {
+                    let d = 0
+                    for d < head_dim {
+                        score = score + f64(f32_from_bits(dot_f32_64_fma(q_ptr + d * 4, kc_base + (koff + d) * 4)))
+                        d = d + 64
+                    }
                 } else {
                     let d = 0
                     for d < head_dim {
@@ -362,9 +394,9 @@ fun forward_token(cfg: ModelConfig, w: Weights, s: RunState, pool: ThreadPool, t
             }
 
             # Weighted sum of V -> s.xb[qoff..qoff+head_dim]
-            if head_dim == 64 {
+            if (head_dim & 63) == 0 {
                 let z = 0
-                for z < 64 {
+                for z < head_dim {
                     s.xb[qoff + z] = u32(0)
                     z = z + 1
                 }
@@ -372,7 +404,12 @@ fun forward_token(cfg: ModelConfig, w: Weights, s: RunState, pool: ThreadPool, t
                 t = 0
                 for t <= pos {
                     let voff = loff + t * kv_dim + k_head_off
-                    axpy_f32_64_fma(out_ptr, vc_base + voff * 4, f32_bits(f32(s.att[t])))
+                    let w_bits = f32_bits(f32(s.att[t]))
+                    let d = 0
+                    for d < head_dim {
+                        axpy_f32_64_fma(out_ptr + d * 4, vc_base + (voff + d) * 4, w_bits)
+                        d = d + 64
+                    }
                     t = t + 1
                 }
             } else {
@@ -395,7 +432,12 @@ fun forward_token(cfg: ModelConfig, w: Weights, s: RunState, pool: ThreadPool, t
 
         # 5. Output projection + residual
         let tm1 = now_ns()
-        pool_matvec(pool, cfg.quant, ptr(s.xb2.data), ptr(s.xb.data), lw.wo, dim, q_dim)
+        if cfg.quant == 1 {
+            quantize_x_q8(s.xq, s.xb, q_dim)
+            pool_matvec_q8q8(pool, ptr(s.xb2.data), ptr(s.xq.data), lw.wo, dim, q_dim)
+        } else {
+            pool_matvec(pool, 0, ptr(s.xb2.data), ptr(s.xb.data), lw.wo, dim, q_dim)
+        }
         s.prof_matvec = s.prof_matvec + (now_ns() - tm1)
         i = 0
         for i < dim {
@@ -403,7 +445,7 @@ fun forward_token(cfg: ModelConfig, w: Weights, s: RunState, pool: ThreadPool, t
             i = i + 1
         }
 
-        # 6. Post-attention RMSNorm + Top-1 MoE SwiGLU FFN
+        # 6. Post-attention RMSNorm + Top-1 MoE / Dense SwiGLU FFN
         rmsnorm(s.xb, s.x, lw.post_norm, 0, dim, cfg.eps)
         let best_e = 0
         if cfg.n_experts > 1 {
@@ -422,20 +464,43 @@ fun forward_token(cfg: ModelConfig, w: Weights, s: RunState, pool: ThreadPool, t
 
         let ep = lw.exp_base + best_e * lw.exp_stride
         let tm2 = now_ns()
-        pool_matvec(pool, cfg.quant, ptr(s.hb.data), ptr(s.xb.data), ep, cfg.ffn_dim, dim)
-        pool_matvec(pool, cfg.quant, ptr(s.hb2.data), ptr(s.xb.data), ep + lw.exp_up_off, cfg.ffn_dim, dim)
+        if cfg.quant == 1 {
+            quantize_x_q8(s.xq, s.xb, dim)
+            let xqp = ptr(s.xq.data)
+            pool_matvec_q8q8(pool, ptr(s.hb.data), xqp, ep, cfg.ffn_dim, dim)
+            pool_matvec_q8q8(pool, ptr(s.hb2.data), xqp, ep + lw.exp_up_off, cfg.ffn_dim, dim)
+        } else {
+            pool_matvec(pool, 0, ptr(s.hb.data), ptr(s.xb.data), ep, cfg.ffn_dim, dim)
+            pool_matvec(pool, 0, ptr(s.hb2.data), ptr(s.xb.data), ep + lw.exp_up_off, cfg.ffn_dim, dim)
+        }
         s.prof_matvec = s.prof_matvec + (now_ns() - tm2)
         let ts0 = now_ns()
+        let lut = s.sig_lut
         i = 0
         for i < cfg.ffn_dim {
-            let g = f32_get(s.hb, i)
-            let silu = g / (1.0 + exp_f64(-g))
-            f32_set(s.hb, i, silu * f32_get(s.hb2, i))
+            let g = f64(f32_from_bits(i64(s.hb[i])))
+            let sig = 0.0
+            if g >= 10.0 {
+                sig = 1.0
+            } else if g > -10.0 {
+                let fx = (g + 10.0) * 204.8
+                let idx = i64(fx)
+                let frac = fx - f64(idx)
+                let s0 = lut[idx]
+                sig = s0 + (lut[idx + 1] - s0) * frac
+            }
+            let u = f64(f32_from_bits(i64(s.hb2[i])))
+            s.hb[i] = u32(f32_bits(f32(g * sig * u)))
             i = i + 1
         }
         s.prof_silu = s.prof_silu + (now_ns() - ts0)
         let tm3 = now_ns()
-        pool_matvec(pool, cfg.quant, ptr(s.xb2.data), ptr(s.hb.data), ep + lw.exp_down_off, dim, cfg.ffn_dim)
+        if cfg.quant == 1 {
+            quantize_x_q8(s.xq, s.hb, cfg.ffn_dim)
+            pool_matvec_q8q8(pool, ptr(s.xb2.data), ptr(s.xq.data), ep + lw.exp_down_off, dim, cfg.ffn_dim)
+        } else {
+            pool_matvec(pool, 0, ptr(s.xb2.data), ptr(s.hb.data), ep + lw.exp_down_off, dim, cfg.ffn_dim)
+        }
         s.prof_matvec = s.prof_matvec + (now_ns() - tm3)
         i = 0
         for i < dim {
@@ -449,7 +514,12 @@ fun forward_token(cfg: ModelConfig, w: Weights, s: RunState, pool: ThreadPool, t
     if compute_logits {
         rmsnorm(s.x, s.x, w.final_norm, 0, dim, cfg.eps)
         let tl0 = now_ns()
-        pool_matvec(pool, cfg.quant, ptr(s.logits.data), ptr(s.x.data), w.embed, cfg.vocab_size, dim)
+        if cfg.quant == 1 {
+            quantize_x_q8(s.xq, s.x, dim)
+            pool_matvec_q8q8(pool, ptr(s.logits.data), ptr(s.xq.data), w.embed, cfg.vocab_size, dim)
+        } else {
+            pool_matvec(pool, 0, ptr(s.logits.data), ptr(s.x.data), w.embed, cfg.vocab_size, dim)
+        }
         s.prof_lmhead = s.prof_lmhead + (now_ns() - tl0)
     }
 }
@@ -654,6 +724,9 @@ fun write_str_raw(out_h: i64, s: str): void {
 
 fun detect_default_model(): str {
     let candidates = list[str]{
+        "qwen3-0.6b-q8.nbin",
+        "build/neon_run/qwen3-0.6b-q8.nbin",
+        "C:/Users/MECHREV/projects/dopant/build/neon_run/qwen3-0.6b-q8.nbin",
         "neon-e02b-q8.nbin",
         "build/neon_run/neon-e02b-q8.nbin",
         "C:/Users/MECHREV/projects/dopant/build/neon_run/neon-e02b-q8.nbin",
