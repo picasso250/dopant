@@ -755,6 +755,15 @@ fun sema_check_builtin_call(ctx: SemaCtx, expr: AstExpr, expected: str): str {
             let d = sema_builtin_error(ctx, name, "E0312", expr.args.data[0], "assert condition must be bool")
             diag_detail(d, "bool", sema_fmt_type(t0), "use a comparison like x == y")
         }
+        if sema_is_err(t0) == 0 && t0 == "bool" {
+            let cond = expr.args.data[0]
+            if cond.kind == ExprKind.Binary && (cond.op == "==" || cond.op == "!=" || cond.op == "<" || cond.op == "<=" || cond.op == ">" || cond.op == ">=") {
+                let lt = expr_left(cond).resolved_type
+                if is_float_type(lt) == 1 && lt == expr_right(cond).resolved_type {
+                    ctx.program.uses_float_text = 1
+                }
+            }
+        }
         if argc == 2 {
             let t1 = sema_check_expr_expect(ctx, expr.args.data[1], "str")
             if sema_is_err(t1) == 0 && t1 != "str" {

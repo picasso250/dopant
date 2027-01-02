@@ -437,8 +437,13 @@ fun emit_call_expr(e: EmitterState, expr: IrExpr): i64 {
         ret 0
     }
     if name == "assert" {
+        let cond = expr.args.data[0]
+        let cmp_t = assert_cmp_type(cond)
+        if cmp_t.len > 0 {
+            ret emit_assert_cmp(e, expr, cond, cmp_t)
+        }
         let pass_id = fresh_label(e)
-        emit_cond_jump(e, expr.args.data[0], 1, pass_id)
+        emit_cond_jump(e, cond, 1, pass_id)
         let pref_id = get_string_id(e, assert_prefix(e, expr))
         emit_lea_ref_id(e, "rcx", "_str_obj_", pref_id)
         emit_call_inst(e, "_rt_print")
@@ -858,6 +863,128 @@ fun emit_binary(e: EmitterState, expr: IrExpr): i64 {
     die("unknown binary op")
     ret 0
 }
+fun cmp_jump_op(cmp_op: str, jump_if_true: i64): str {
+    if cmp_op == "==" {
+        if jump_if_true == 1 { ret "jz" }
+        ret "jnz"
+    }
+    if cmp_op == "!=" {
+        if jump_if_true == 1 { ret "jnz" }
+        ret "jz"
+    }
+    if cmp_op == "<" {
+        if jump_if_true == 1 { ret "jl" }
+        ret "jge"
+    }
+    if cmp_op == ">" {
+        if jump_if_true == 1 { ret "jg" }
+        ret "jle"
+    }
+    if cmp_op == "<=" {
+        if jump_if_true == 1 { ret "jle" }
+        ret "jg"
+    }
+    if jump_if_true == 1 { ret "jge" }
+    ret "jl"
+}
+fun emit_assert_print_val(e: EmitterState, slot: i64, typ: str): i64 {
+    if typ == "str" {
+        let q_id = get_string_id(e, "\"")
+        emit_lea_ref_id(e, "rcx", "_str_obj_", q_id)
+        emit_call_inst(e, "_rt_print")
+        emit_stack_load(e, "rcx", slot)
+        emit_call_inst(e, "_rt_print")
+        emit_lea_ref_id(e, "rcx", "_str_obj_", q_id)
+        emit_call_inst(e, "_rt_print")
+        ret 0
+    }
+    if typ == "bool" {
+        let false_id = fresh_label(e)
+        let done_id = fresh_label(e)
+        emit_stack_load(e, "rax", slot)
+        emit_inst(e, "test rax, rax")
+        emit_jmp_id(e, "jz", "L", false_id)
+        emit_lea_ref_id(e, "rcx", "_str_obj_", get_string_id(e, "true"))
+        emit_jmp_id(e, "jmp", "L", done_id)
+        emit_label_id(e, "L", false_id)
+        emit_lea_ref_id(e, "rcx", "_str_obj_", get_string_id(e, "false"))
+        emit_label_id(e, "L", done_id)
+        emit_call_inst(e, "_rt_print")
+        ret 0
+    }
+    if is_float_type(typ) == 1 {
+        emit_stack_load(e, "rcx", slot)
+        emit_call_inst(e, "$float$format_" + typ)
+        emit_mov(e, "rcx", "rax")
+        emit_call_inst(e, "_rt_print")
+        ret 0
+    }
+    emit_stack_load(e, "rcx", slot)
+    emit_call_inst(e, "_itoa")
+    emit_mov(e, "rcx", "rax")
+    emit_call_inst(e, "_rt_print")
+    ret 0
+}
+fun emit_assert_cmp(e: EmitterState, expr: IrExpr, cond: IrExpr, typ: str): i64 {
+    let saved_temps = e.temp_count
+    let pass_id = fresh_label(e)
+    emit_expr(e, ir_left(cond))
+    let left_slot = temp_save_rax(e)
+    emit_expr(e, ir_right(cond))
+    let right_slot = temp_save_rax(e)
+    if is_float_type(typ) == 1 {
+        emit_stack_load(e, "rax", left_slot)
+        emit_stack_load(e, "rcx", right_slot)
+        emit_float_binary(e, typ, cond.op)
+        emit_inst(e, "test eax, eax")
+        emit_jmp_id(e, "jnz", "L", pass_id)
+    } else if typ == "str" {
+        emit_stack_load(e, "rcx", left_slot)
+        emit_stack_load(e, "rdx", right_slot)
+        if cond.op == "==" || cond.op == "!=" {
+            emit_call_inst(e, "_str_equal")
+            emit_inst(e, "cmp eax, 1")
+            emit_jmp_id(e, cmp_jump_op(cond.op, 1), "L", pass_id)
+        } else {
+            emit_call_inst(e, "_str_compare")
+            emit_inst(e, "cmp rax, 0")
+            emit_jmp_id(e, cmp_jump_op(cond.op, 1), "L", pass_id)
+        }
+    } else {
+        emit_stack_load(e, "rax", left_slot)
+        emit_stack_load(e, "rcx", right_slot)
+        emit_inst(e, "cmp rax, rcx")
+        emit_jmp_id(e, cmp_jump_op(cond.op, 1), "L", pass_id)
+    }
+    let pref_id = get_string_id(e, assert_prefix(e, expr))
+    emit_lea_ref_id(e, "rcx", "_str_obj_", pref_id)
+    emit_call_inst(e, "_rt_print")
+    if expr.args.len == 2 {
+        emit_expr(e, expr.args.data[1])
+        emit_mov(e, "rcx", "rax")
+        emit_call_inst(e, "_rt_print")
+        emit_lea_ref_id(e, "rcx", "_str_obj_", get_string_id(e, " ("))
+        emit_call_inst(e, "_rt_print")
+    }
+    emit_assert_print_val(e, left_slot, typ)
+    emit_lea_ref_id(e, "rcx", "_str_obj_", get_string_id(e, " " + cond.op + " "))
+    emit_call_inst(e, "_rt_print")
+    emit_assert_print_val(e, right_slot, typ)
+    if expr.args.len == 2 {
+        emit_lea_ref_id(e, "rcx", "_str_obj_", get_string_id(e, ")"))
+        emit_call_inst(e, "_rt_print")
+    } else {
+        emit_lea_ref_id(e, "rcx", "_str_obj_", get_string_id(e, " is false"))
+        emit_call_inst(e, "_rt_print")
+    }
+    emit_lea_ref_id(e, "rcx", "_str_obj_", get_string_id(e, "\n"))
+    emit_call_inst(e, "_rt_print")
+    emit_mov(e, "ecx", "1")
+    emit_call_inst(e, "_rt_exit")
+    emit_label_id(e, "L", pass_id)
+    e.temp_count = saved_temps
+    ret 0
+}
 fun emit_comparison_jump(e: EmitterState, expr: IrExpr, jump_if_true: i64, label: i64): i64 {
     let left_type = expr_type(e, ir_left(expr))
     if is_float_type(type_kind_name(left_type.kind)) == 1 {
@@ -901,50 +1028,7 @@ fun emit_comparison_jump(e: EmitterState, expr: IrExpr, jump_if_true: i64, label
             emit_inst(e, "cmp rax, rcx")
         }
     }
-    let op = ""
-    if expr.op == "==" {
-        if jump_if_true == 1 {
-            op = "jz"
-        } else {
-            op = "jnz"
-        }
-    }
-    else if expr.op == "!=" {
-        if jump_if_true == 1 {
-            op = "jnz"
-        } else {
-            op = "jz"
-        }
-    }
-    else if expr.op == "<" {
-        if jump_if_true == 1 {
-            op = "jl"
-        } else {
-            op = "jge"
-        }
-    }
-    else if expr.op == ">" {
-        if jump_if_true == 1 {
-            op = "jg"
-        } else {
-            op = "jle"
-        }
-    }
-    else if expr.op == "<=" {
-        if jump_if_true == 1 {
-            op = "jle"
-        } else {
-            op = "jg"
-        }
-    }
-    else {
-        if jump_if_true == 1 {
-            op = "jge"
-        } else {
-            op = "jl"
-        }
-    }
-    emit_jmp_id(e, op, "L", label)
+    emit_jmp_id(e, cmp_jump_op(expr.op, jump_if_true), "L", label)
     ret 0
 }
 fun emit_cond_jump(e: EmitterState, expr: IrExpr, jump_if_true: i64, label: i64): i64 {

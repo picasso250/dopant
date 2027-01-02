@@ -675,6 +675,24 @@ fun assert_prefix(e: EmitterState, expr: IrExpr): str {
     }
     ret "ASSERTION FAILED (" + loc + str(expr.line) + "): "
 }
+fun assert_cmp_type(cond: IrExpr): str {
+    if cond.kind != IrExprKind.Binary {
+        ret ""
+    }
+    let op = cond.op
+    if op != "==" && op != "!=" && op != "<" && op != "<=" && op != ">" && op != ">=" {
+        ret ""
+    }
+    let lt = ir_left(cond).resolved_type
+    let rt = ir_right(cond).resolved_type
+    if sema_is_int(lt) == 1 && sema_is_int(rt) == 1 {
+        ret "i64"
+    }
+    if lt == rt && (lt == "bool" || lt == "str" || is_float_type(lt) == 1) {
+        ret lt
+    }
+    ret ""
+}
 fun panic_prefix(e: EmitterState, expr: IrExpr): str {
     let loc = ""
     if expr.file.len > 0 {
@@ -715,7 +733,27 @@ fun collect_call_strings_here(e: EmitterState, node: IrExpr): i64 {
     }
     if node.name == "assert" {
         get_string_id(e, assert_prefix(e, node))
-        get_string_id(e, "condition was false")
+        if node.args.len >= 1 {
+            let cmp_t = assert_cmp_type(node.args.data[0])
+            if cmp_t.len > 0 {
+                get_string_id(e, " " + node.args.data[0].op + " ")
+                if cmp_t == "bool" {
+                    get_string_id(e, "true")
+                    get_string_id(e, "false")
+                }
+                if cmp_t == "str" {
+                    get_string_id(e, "\"")
+                }
+                if node.args.len == 2 {
+                    get_string_id(e, " (")
+                    get_string_id(e, ")")
+                } else {
+                    get_string_id(e, " is false")
+                }
+            } else if node.args.len == 1 {
+                get_string_id(e, "condition was false")
+            }
+        }
         get_string_id(e, "\n")
     }
     if node.name == "panic" {

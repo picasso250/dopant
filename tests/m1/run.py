@@ -156,6 +156,82 @@ FAILING_TEST_SRC = """test "should fail cleanly" {
 }
 """
 
+ASSERT_CMP_CASES = [
+    (
+        "int_eq",
+        'test "int" {\n    let a = 2\n    assert(a == 1)\n}\n',
+        "2 == 1 is false",
+    ),
+    (
+        "mixed_int",
+        'test "mixed" {\n    let b: u8 = u8(65)\n    assert(b == 66)\n}\n',
+        "65 == 66 is false",
+    ),
+    (
+        "signed_i32",
+        'test "i32" {\n    let x: i32 = i32(-5)\n    assert(x > 0)\n}\n',
+        "-5 > 0 is false",
+    ),
+    (
+        "unsigned_u32",
+        'test "u32" {\n    let x: u32 = u32(3000000000)\n    assert(x == 1)\n}\n',
+        "3000000000 == 1 is false",
+    ),
+    (
+        "bool_eq",
+        'test "bool" {\n    let ok = true\n    assert(ok == false)\n}\n',
+        "true == false is false",
+    ),
+    (
+        "str_eq",
+        'test "str_eq" {\n    let s = "abc"\n    assert(s == "ab")\n}\n',
+        '"abc" == "ab" is false',
+    ),
+    (
+        "str_lt",
+        'test "str_lt" {\n    assert("b" < "a")\n}\n',
+        '"b" < "a" is false',
+    ),
+    (
+        "float_eq",
+        'test "f64" {\n    let x: f64 = 1.25\n    assert(x == 1.5)\n}\n',
+        "1.25 == 1.5 is false",
+    ),
+    (
+        "float_nan",
+        'test "nan" {\n    let nan = f64_from_bits(0x7ff8000000000000)\n    assert(nan == nan)\n}\n',
+        "nan == nan is false",
+    ),
+    (
+        "eval_once",
+        """type Counter { n: i64 }
+fun bump(c: Counter): i64 {
+    c.n = c.n + 1
+    print("tick:" + str(c.n) + "\\n")
+    ret c.n
+}
+test "once" {
+    let c = Counter { n: 0 }
+    assert(bump(c) < bump(c))
+    assert(c.n == 2)
+    assert(bump(c) == bump(c))
+}
+""",
+        "3 == 4 is false",
+    ),
+    (
+        "fallback_struct",
+        """type Pair { a: i64, b: i64 }
+test "struct" {
+    let p = Pair { a: 1, b: 2 }
+    let q = Pair { a: 1, b: 3 }
+    assert(p == q)
+}
+""",
+        "condition was false",
+    ),
+]
+
 EARLY_EXIT_TEST_SRC = """test "sneaky exit" {
     exit(0)
 }
@@ -343,13 +419,23 @@ def main() -> int:
             return 1
         print("  PASS  dopant test caught early exit(0) false-green escape")
 
-        # 7. Failing assert exits non-zero and prints source location + message
+        # 7. Failing assert exits non-zero and prints source location + message + comparison values
         (work / "fail_test.dp").write_text(FAILING_TEST_SRC, encoding="utf-8", newline="\n")
         res = run_qi(compiler, work, "test", "fail_test.dp")
-        if res.returncode == 0 or "ASSERTION FAILED" not in res.stdout or "boom: math mismatch" not in res.stdout:
+        if res.returncode == 0 or "ASSERTION FAILED" not in res.stdout or "boom: math mismatch (4 == 5)" not in res.stdout:
             print(f"  FAIL  failing assert did not report cleanly: rc={res.returncode}\n{res.stdout}")
             return 1
-        print("  PASS  failing assert reported file:line + message and exited non-zero")
+        for case_name, case_src, expected in ASSERT_CMP_CASES:
+            case_file = work / f"assert_{case_name}.dp"
+            case_file.write_text(case_src, encoding="utf-8", newline="\n")
+            res = run_qi(compiler, work, "test", case_file.name)
+            if res.returncode == 0 or "ASSERTION FAILED" not in res.stdout or expected not in res.stdout:
+                print(f"  FAIL  assert_{case_name} missing {expected!r}: rc={res.returncode}\n{res.stdout}")
+                return 1
+            if case_name == "eval_once" and "tick:5" in res.stdout:
+                print(f"  FAIL  assert_eval_once evaluated comparison operands more than once:\n{res.stdout}")
+                return 1
+        print("  PASS  failing assert reported file:line, message, and compared values (single evaluation)")
 
         # 8. Cross-target `dopant test` rejected without --emit-only, succeeds with --emit-only
         res = run_qi(compiler, work, "test", "--target", cross_target, "app.dp")

@@ -78,7 +78,7 @@ The friction that does exist is **not** in compiler stability — it is in **sma
 2. **[Done] Add parser hint for multi-field enum tuple variants** (`Name(A, B)` -> suggests struct variant syntax `Name { a: T, b: U }` and recovers cleanly).
 3. **[Done] Add `--subsystem console|gui` option to Windows PE32+ emitter** (`dopant build --subsystem gui`, verified in `tests/pe_aslr/run.py` and `build/dbrowse.exe`).
 4. **[Open] Document the scalar mailbox + `GWLP_USERDATA` + `ref[T]` pattern** in `docs/UNSAFE_FFI.md` so future GUI/callback code doesn't reinvent it.
-5. **[Open] Add `assert_eq` or LHS/RHS diagnostics** in `dopant test`.
+5. **[Done] Show compared LHS/RHS values on `assert()` comparison failures** (`==`/`!=`/`<`/`<=`/`>`/`>=` for integers, `bool`, `str`, and floats; single operand evaluation with zero allocation on passing assertions, verified in `tests/m1/run.py`).
 
 ## Click dispatch and DOM mutation
 
