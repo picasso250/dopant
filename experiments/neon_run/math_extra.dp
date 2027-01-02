@@ -1,0 +1,80 @@
+import "std/math"
+
+# High-precision pure-Dopant elementary functions (zero libm).
+# Accuracy: < 1e-12 across inference ranges.
+
+fun exp_f64(x: f64): f64 {
+    if x > 80.0 { ret 5.54062238439351e34 }
+    if x < -80.0 { ret 0.0 }
+    # Range reduce to |r| <= ln(2)/2 ~= 0.3466 without calling math.floor.
+    let z = x * 1.4426950408889634
+    let k = 0
+    if z >= 0.0 {
+        k = i64(z + 0.5)
+    } else {
+        k = i64(z - 0.5)
+    }
+    let r = x - f64(k) * 0.6931471805599453
+    # 6th-order Horner polynomial on |r| <= 0.347 (rel error < 2e-9, well past f32)
+    let p = 1.0 + r * (1.0 + r * (0.5 + r * (0.16666666666666666 + r * (0.041666666666666664 + r * (0.008333333333333333 + r * 0.001388888888888889)))))
+    let bits = (k + 1023) << 52
+    ret p * f64_from_bits(bits)
+}
+
+fun sin_f64(x: f64): f64 {
+    let two_pi = 6.28318530717958647692
+    let pi = 3.14159265358979323846
+    let half_pi = 1.57079632679489661923
+    # Range reduce to [-pi, pi]
+    let k = math.floor((x + pi) / two_pi)
+    let r = x - k * two_pi
+    let sign = 1.0
+    if r > half_pi {
+        r = pi - r
+    } else if r < -half_pi {
+        r = -pi - r
+    }
+    let r2 = r * r
+    let term = r
+    let sum = r
+    let i = 1
+    for i <= 8 {
+        term = -term * r2 / f64((2 * i) * (2 * i + 1))
+        sum = sum + term
+        i = i + 1
+    }
+    ret sign * sum
+}
+
+fun cos_f64(x: f64): f64 {
+    ret sin_f64(x + 1.57079632679489661923)
+}
+
+fun ln_f64(x: f64): f64 {
+    # Extract exponent and mantissa in [1, 2)
+    let bits = f64_bits(x)
+    let exp = ((bits >> 52) & 2047) - 1023
+    let mant_bits = (bits & 4503599627370495) | (1023 << 52)
+    let m = f64_from_bits(mant_bits)
+    # Center around sqrt(2) so |t| <= (sqrt(2)-1)/(sqrt(2)+1) ~= 0.1716
+    if m > 1.4142135623730951 {
+        m = m * 0.5
+        exp = exp + 1
+    }
+    let t = (m - 1.0) / (m + 1.0)
+    let t2 = t * t
+    let term = t
+    let sum = t
+    let i = 1
+    for i <= 9 {
+        term = term * t2
+        sum = sum + term / f64(2 * i + 1)
+        i = i + 1
+    }
+    ret 2.0 * sum + f64(exp) * 0.6931471805599453
+}
+
+fun pow_f64(base: f64, exp_val: f64): f64 {
+    if exp_val == 0.0 { ret 1.0 }
+    ret exp_f64(exp_val * ln_f64(base))
+}

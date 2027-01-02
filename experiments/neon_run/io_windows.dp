@@ -1,0 +1,299 @@
+import "std/ffi"
+
+extern "kernel32.dll" fun CreateFileA(path: i64, access: i64, share: i64, sa: i64, disp: i64, flags: i64, tmpl: i64): i64
+extern "kernel32.dll" fun GetFileSizeEx(handle: i64, out_size: i64): i64
+extern "kernel32.dll" fun CreateFileMappingA(file: i64, sa: i64, protect: i64, max_hi: i64, max_lo: i64, name: i64): i64
+extern "kernel32.dll" fun MapViewOfFile(mapping: i64, access: i64, off_hi: i64, off_lo: i64, bytes: i64): i64
+extern "kernel32.dll" fun UnmapViewOfFile(addr: i64): i64
+extern "kernel32.dll" fun CloseHandle(handle: i64): i64
+extern "kernel32.dll" fun GetStdHandle(which: i64): i64
+extern "kernel32.dll" fun WriteFile(handle: i64, buf: i64, len: i64, written: i64, overlapped: i64): i64
+extern "kernel32.dll" fun ReadFile(handle: i64, buf: i64, len: i64, read_out: i64, overlapped: i64): i64
+extern "kernel32.dll" fun ReadConsoleW(handle: i64, buf: i64, chars_to_read: i64, chars_read: i64, input_ctrl: i64): i64
+extern "kernel32.dll" fun GetConsoleMode(handle: i64, mode_out: i64): i64
+extern "kernel32.dll" fun SetConsoleCP(codepage: i64): i64
+extern "kernel32.dll" fun SetConsoleOutputCP(codepage: i64): i64
+extern "kernel32.dll" fun CreateThread(sa: i64, stack_size: i64, start_addr: i64, param: i64, flags: i64, tid: i64): i64
+extern "kernel32.dll" fun WaitForSingleObject(handle: i64, ms: i64): i64
+
+type MappedFile {
+    base: i64
+    len: i64
+    handle: i64
+    mapping: i64
+}
+
+# Cache-line separated (16 x i64 = 128 bytes) lock-free job slot for each Win32 worker thread.
+# Layout (8-byte slots):
+#   0: gen (written last by main to dispatch; x86-64 TSO release)
+#   1: done_gen (written by worker after matvec completes)
+#   2: cmd (0=exit, 1=f32, 2=q8)
+#   3: out_ptr, 4: x_ptr, 5: w_ptr, 6: rows, 7: cols
+#   8..15: padding to avoid false sharing between worker cache lines.
+type ThreadPool {
+    n_threads: i64
+    gen: i64
+    jobs: list[i64]
+    threads: list[i64]
+}
+
+fun worker_entry(job_addr: i64): i64 {
+    let last_gen = 0
+    for true {
+        let g = spin_wait_ne(job_addr, last_gen)
+        last_gen = g
+        let cmd = mem_load_i64(job_addr + 16)
+        if cmd == 0 {
+            mem_store_i64(job_addr + 8, g)
+            ret 0
+        }
+        let out_ptr = mem_load_i64(job_addr + 24)
+        let x_ptr = mem_load_i64(job_addr + 32)
+        let w_ptr = mem_load_i64(job_addr + 40)
+        let rows = mem_load_i64(job_addr + 48)
+        let cols = mem_load_i64(job_addr + 56)
+        if cmd == 2 {
+            matvec_q8_fma(out_ptr, x_ptr, w_ptr, rows, cols)
+        } else {
+            matvec_f32_fma(out_ptr, x_ptr, w_ptr, rows, cols)
+        }
+        mem_store_i64(job_addr + 8, g)
+    }
+    ret 0
+}
+
+fun pool_init(n_threads: i64): ThreadPool {
+    let n = n_threads
+    if n < 1 { n = 1 }
+    if n > 16 { n = 16 }
+    let n_workers = n - 1
+    let jobs = list_fill(n_workers * 16, 0)
+    let threads = list_fill(n_workers, 0)
+    let entry_ptr = ptr(worker_entry)
+    let w = 0
+    for w < n_workers {
+        let job_addr = ptr(jobs.data) + w * 128
+        let th = CreateThread(0, 65536, entry_ptr, job_addr, 0, 0)
+        threads[w] = th
+        w = w + 1
+    }
+    ret ThreadPool {
+        n_threads: n,
+        gen: 0,
+        jobs: jobs,
+        threads: threads,
+    }
+}
+
+fun pool_matvec(pool: ThreadPool, quant: i64, out_ptr: i64, x_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
+    if pool.n_threads <= 1 || rows < 64 {
+        matvec(quant, out_ptr, x_ptr, w_ptr, rows, cols)
+        ret
+    }
+    let row_bytes = cols * 4
+    let cmd = 1
+    if quant == 1 {
+        row_bytes = (cols / 32) * 36
+        cmd = 2
+    }
+    let nt = pool.n_threads
+    let n_workers = nt - 1
+    let chunk = ((rows / nt) / 4) * 4
+    if chunk < 4 { chunk = 4 }
+
+    pool.gen = pool.gen + 1
+    let next_gen = pool.gen
+    let base_addr = ptr(pool.jobs.data)
+
+    let dispatched = 0
+    let w = 0
+    for w < n_workers {
+        let r0 = (w + 1) * chunk
+        if r0 >= rows { break }
+        let r1 = r0 + chunk
+        if w + 1 == n_workers || r1 > rows { r1 = rows }
+        let cnt = r1 - r0
+        let ja = base_addr + w * 128
+        mem_store_i64(ja + 16, cmd)
+        mem_store_i64(ja + 24, out_ptr + r0 * 4)
+        mem_store_i64(ja + 32, x_ptr)
+        mem_store_i64(ja + 40, w_ptr + r0 * row_bytes)
+        mem_store_i64(ja + 48, cnt)
+        mem_store_i64(ja + 56, cols)
+        mem_store_i64(ja, next_gen)
+        dispatched = dispatched + 1
+        w = w + 1
+    }
+
+    let r0_cnt = chunk
+    if r0_cnt > rows { r0_cnt = rows }
+    matvec(quant, out_ptr, x_ptr, w_ptr, r0_cnt, cols)
+
+    w = 0
+    for w < dispatched {
+        let done_addr = base_addr + w * 128 + 8
+        for mem_load_i64(done_addr) != next_gen {
+        }
+        w = w + 1
+    }
+}
+
+fun pool_close(pool: ThreadPool): void {
+    let n_workers = pool.n_threads - 1
+    if n_workers <= 0 { ret }
+    pool.gen = pool.gen + 1
+    let next_gen = pool.gen
+    let base_addr = ptr(pool.jobs.data)
+    let w = 0
+    for w < n_workers {
+        let ja = base_addr + w * 128
+        mem_store_i64(ja + 16, 0)
+        mem_store_i64(ja, next_gen)
+        w = w + 1
+    }
+    w = 0
+    for w < n_workers {
+        if pool.threads[w] != 0 {
+            WaitForSingleObject(pool.threads[w], 2000)
+            CloseHandle(pool.threads[w])
+        }
+        w = w + 1
+    }
+}
+
+fun init_console(): void {
+    SetConsoleCP(65001)
+    SetConsoleOutputCP(65001)
+}
+
+fun append_utf8_cp(out: list[u8], cp: i64): void {
+    if cp < 128 {
+        push(out, u8(cp))
+    } else if cp < 2048 {
+        push(out, u8(192 | (cp >> 6)))
+        push(out, u8(128 | (cp & 63)))
+    } else if cp < 65536 {
+        push(out, u8(224 | (cp >> 12)))
+        push(out, u8(128 | ((cp >> 6) & 63)))
+        push(out, u8(128 | (cp & 63)))
+    } else {
+        push(out, u8(240 | (cp >> 18)))
+        push(out, u8(128 | ((cp >> 12) & 63)))
+        push(out, u8(128 | ((cp >> 6) & 63)))
+        push(out, u8(128 | (cp & 63)))
+    }
+}
+
+# Read one UTF-8 line from stdin. Uses ReadConsoleW on interactive Windows consoles
+# so CJK input works regardless of system codepage, and falls back to ReadFile for pipes.
+fun read_line_utf8(): option[str] {
+    let h_in = GetStdHandle(-10)
+    let mode_box = list_fill(1, 0)
+    if GetConsoleMode(h_in, ptr(mode_box.data)) != 0 {
+        let wbuf = list_fill(4096, u16(0))
+        let nread = list_fill(1, 0)
+        if ReadConsoleW(h_in, ptr(wbuf.data), 4096, ptr(nread.data), 0) == 0 {
+            ret none
+        }
+        let n = nread[0] & 4294967295
+        if n == 0 { ret none }
+        let out: list[u8] = list[u8]{}
+        let i = 0
+        for i < n {
+            let u = i64(wbuf[i])
+            if u == 13 || u == 10 {
+                i = i + 1
+                continue
+            }
+            if u >= 55296 && u <= 56319 && i + 1 < n {
+                let u2 = i64(wbuf[i + 1])
+                if u2 >= 56320 && u2 <= 57343 {
+                    let cp = 65536 + ((u - 55296) << 10) + (u2 - 56320)
+                    append_utf8_cp(out, cp)
+                    i = i + 2
+                    continue
+                }
+            }
+            append_utf8_cp(out, u)
+            i = i + 1
+        }
+        ret some(str(view(out)))
+    }
+
+    # Pipe / redirected UTF-8 stdin
+    let out: list[u8] = list[u8]{}
+    let ch = list_fill(1, u8(0))
+    let nread = list_fill(1, 0)
+    let got_any = false
+    for true {
+        if ReadFile(h_in, ptr(ch.data), 1, ptr(nread.data), 0) == 0 {
+            break
+        }
+        let n = nread[0] & 4294967295
+        if n == 0 { break }
+        got_any = true
+        let b = ch[0]
+        if b == u8(10) { break }
+        if b != u8(13) {
+            push(out, b)
+        }
+    }
+    if !got_any { ret none }
+    ret some(str(view(out)))
+}
+
+fun map_file_readonly(path: str): MappedFile {
+    let cpath = ffi.cstr(path) ?? panic("invalid path")
+    # GENERIC_READ=0x80000000, FILE_SHARE_READ|WRITE|DELETE=7, OPEN_EXISTING=3, FILE_FLAG_SEQUENTIAL_SCAN=0x08000000
+    let h = CreateFileA(cpath.data, 2147483648, 7, 0, 3, 134217728, 0)
+    if h == -1 {
+        panic("cannot open model file: " + path)
+    }
+    let size_box = list_fill(1, 0)
+    if GetFileSizeEx(h, size_box.data) == 0 {
+        CloseHandle(h)
+        panic("GetFileSizeEx failed: " + path)
+    }
+    let sz = size_box[0]
+    if sz == 0 {
+        ret MappedFile { base: 0, len: 0, handle: h, mapping: 0 }
+    }
+    let m = CreateFileMappingA(h, 0, 2, 0, 0, 0)
+    if m == 0 {
+        CloseHandle(h)
+        panic("CreateFileMappingA failed")
+    }
+    let view_ptr = MapViewOfFile(m, 4, 0, 0, 0)
+    if view_ptr == 0 {
+        CloseHandle(m)
+        CloseHandle(h)
+        panic("MapViewOfFile failed")
+    }
+    ret MappedFile { base: view_ptr, len: sz, handle: h, mapping: m }
+}
+
+fun unmap_file(mf: MappedFile): void {
+    if mf.base != 0 { UnmapViewOfFile(mf.base) }
+    if mf.mapping != 0 { CloseHandle(mf.mapping) }
+    if mf.handle != 0 && mf.handle != -1 { CloseHandle(mf.handle) }
+}
+
+fun stdout_handle(): i64 {
+    ret GetStdHandle(-11)
+}
+
+fun write_stdout_raw(handle: i64, data_ptr: i64, len: i64): void {
+    if len <= 0 { ret }
+    let written = list_fill(1, 0)
+    let off = 0
+    for off < len {
+        let chunk = len - off
+        if chunk > 1048576 { chunk = 1048576 }
+        if WriteFile(handle, data_ptr + off, chunk, written.data, 0) == 0 {
+            ret
+        }
+        let n = written[0] & 4294967295
+        if n == 0 { ret }
+        off = off + n
+    }
+}

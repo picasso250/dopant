@@ -1,0 +1,168 @@
+# Memory helpers and matvec kernels (pure Dopant fallback + AVX2/FMA companion .asm).
+
+asm "./mem_raw.asm"
+fun mem_load_u8(addr: i64): i64
+
+asm "./mem_raw.asm"
+fun mem_load_i8(addr: i64): i64
+
+asm "./mem_raw.asm"
+fun mem_load_u16(addr: i64): i64
+
+asm "./mem_raw.asm"
+fun mem_load_u32(addr: i64): i64
+
+asm "./mem_raw.asm"
+fun mem_store_u32(addr: i64, val: i64): void
+
+asm "./mem_raw.asm"
+fun read_cpu_caps(): i64
+
+asm "./mem_raw.asm"
+fun force_cpu_caps(mask: i64): void
+
+asm "./mem_raw.asm"
+fun mem_load_i64(addr: i64): i64
+
+asm "./mem_raw.asm"
+fun mem_store_i64(addr: i64, val: i64): void
+
+asm "./mem_raw.asm"
+fun spin_wait_ne(addr: i64, old_val: i64): i64
+
+fun mem_load_f32(addr: i64): f64 {
+    ret f64(f32_from_bits(mem_load_u32(addr)))
+}
+
+fun mem_store_f32(addr: i64, v: f64): void {
+    mem_store_u32(addr, f32_bits(f32(v)))
+}
+
+fun f32_get(buf: list[u32], idx: i64): f64 {
+    ret f64(f32_from_bits(i64(buf[idx])))
+}
+
+fun f32_set(buf: list[u32], idx: i64, v: f64): void {
+    buf[idx] = u32(f32_bits(f32(v)))
+}
+
+fun matvec_f32_pure(out_ptr: i64, x_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
+    let row_bytes = cols * 4
+    let r = 0
+    for r < rows {
+        let wp = w_ptr + r * row_bytes
+        let acc: f32 = f32(0.0)
+        let c = 0
+        for c < cols {
+            let xval = f32_from_bits(mem_load_u32(x_ptr + c * 4))
+            let wval = f32_from_bits(mem_load_u32(wp + c * 4))
+            acc = acc + xval * wval
+            c = c + 1
+        }
+        mem_store_u32(out_ptr + r * 4, f32_bits(acc))
+        r = r + 1
+    }
+}
+
+fun matvec_q8_pure(out_ptr: i64, x_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
+    let n_blocks = cols / 32
+    let row_bytes = n_blocks * 36
+    let r = 0
+    for r < rows {
+        let bp = w_ptr + r * row_bytes
+        let acc: f32 = f32(0.0)
+        let b = 0
+        for b < n_blocks {
+            let scale = f32_from_bits(mem_load_u32(bp))
+            let xp = x_ptr + b * 128
+            let qp = bp + 4
+            let bsum: f32 = f32(0.0)
+            let k = 0
+            for k < 32 {
+                let qv = f32(mem_load_i8(qp + k))
+                let xv = f32_from_bits(mem_load_u32(xp + k * 4))
+                bsum = bsum + qv * xv
+                k = k + 1
+            }
+            acc = acc + bsum * scale
+            bp = bp + 36
+            b = b + 1
+        }
+        mem_store_u32(out_ptr + r * 4, f32_bits(acc))
+        r = r + 1
+    }
+}
+
+# CPUID-dispatched entry points: automatically select AVX2+FMA or fall back to pure Dopant.
+asm "./kernels_fma.asm" requires("fma")
+fun matvec_f32_fma(out_ptr: i64, x_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
+    matvec_f32_pure(out_ptr, x_ptr, w_ptr, rows, cols)
+}
+
+asm "./kernels_fma.asm" requires("fma")
+fun matvec_q8_fma(out_ptr: i64, x_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
+    matvec_q8_pure(out_ptr, x_ptr, w_ptr, rows, cols)
+}
+
+asm "./kernels_fma.asm" requires("fma")
+fun dot_f32_64_fma(a_ptr: i64, b_ptr: i64): i64 {
+    let acc: f32 = f32(0.0)
+    let i = 0
+    for i < 64 {
+        let av = f32_from_bits(mem_load_u32(a_ptr + i * 4))
+        let bv = f32_from_bits(mem_load_u32(b_ptr + i * 4))
+        acc = acc + av * bv
+        i = i + 1
+    }
+    ret f32_bits(acc)
+}
+
+asm "./kernels_fma.asm" requires("fma")
+fun axpy_f32_64_fma(out_ptr: i64, v_ptr: i64, w_bits: i64): void {
+    let w = f32_from_bits(w_bits)
+    let i = 0
+    for i < 64 {
+        let ov = f32_from_bits(mem_load_u32(out_ptr + i * 4))
+        let vv = f32_from_bits(mem_load_u32(v_ptr + i * 4))
+        mem_store_u32(out_ptr + i * 4, f32_bits(ov + vv * w))
+        i = i + 1
+    }
+}
+
+fun matvec(quant: i64, out_ptr: i64, x_ptr: i64, w_ptr: i64, rows: i64, cols: i64): void {
+    if quant == 1 {
+        matvec_q8_fma(out_ptr, x_ptr, w_ptr, rows, cols)
+    } else {
+        matvec_f32_fma(out_ptr, x_ptr, w_ptr, rows, cols)
+    }
+}
+
+fun load_embed_row(quant: i64, out: list[u32], emb_ptr: i64, token_id: i64, dim: i64): void {
+    if quant == 1 {
+        let n_blocks = dim / 32
+        let row_bytes = n_blocks * 36
+        let bp = emb_ptr + token_id * row_bytes
+        let idx = 0
+        let b = 0
+        for b < n_blocks {
+            let scale = f32_from_bits(mem_load_u32(bp))
+            let qp = bp + 4
+            let k = 0
+            for k < 32 {
+                let qv = f32(mem_load_i8(qp + k))
+                out[idx] = u32(f32_bits(qv * scale))
+                idx = idx + 1
+                k = k + 1
+            }
+            bp = bp + 36
+            b = b + 1
+        }
+    } else {
+        let rp = emb_ptr + token_id * dim * 4
+        let i = 0
+        for i < dim {
+            out[i] = u32(mem_load_u32(rp + i * 4))
+            i = i + 1
+        }
+    }
+}

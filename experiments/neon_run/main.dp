@@ -1,0 +1,1068 @@
+import "std/fs"
+import "std/math"
+import "std/os"
+import "std/strings"
+import "std/time"
+
+# neon_run — Zero-dependency native MiniMind 193M Top-1 MoE inference engine in Dopant.
+# Zero Python, zero PyTorch, zero C compiler, zero libc.
+
+type ModelConfig {
+    quant: i64
+    dim: i64
+    n_layers: i64
+    n_heads: i64
+    n_kv_heads: i64
+    head_dim: i64
+    n_experts: i64
+    top_k: i64
+    ffn_dim: i64
+    vocab_size: i64
+    bos_id: i64
+    eos_id: i64
+    eps: f64
+    rope_theta: f64
+}
+
+type LayerOffsets {
+    in_norm: i64
+    post_norm: i64
+    q_norm: i64
+    k_norm: i64
+    wq: i64
+    wk: i64
+    wv: i64
+    wo: i64
+    router: i64
+    exp_base: i64
+    exp_stride: i64
+    exp_up_off: i64
+    exp_down_off: i64
+}
+
+type Weights {
+    embed: i64
+    layers: list[LayerOffsets]
+    final_norm: i64
+}
+
+type RunState {
+    x: list[u32]
+    xb: list[u32]
+    xb2: list[u32]
+    q: list[u32]
+    k: list[u32]
+    v: list[u32]
+    att: list[f64]
+    hb: list[u32]
+    hb2: list[u32]
+    router_logits: list[u32]
+    logits: list[u32]
+    key_cache: list[u32]
+    val_cache: list[u32]
+    rope_cos: list[f64]
+    rope_sin: list[f64]
+    max_seq: i64
+    prof_matvec: i64
+    prof_attn: i64
+    prof_silu: i64
+    prof_lmhead: i64
+}
+
+fun mat_bytes(quant: i64, rows: i64, cols: i64): i64 {
+    if quant == 1 {
+        ret rows * (cols / 32) * 36
+    }
+    ret rows * cols * 4
+}
+
+fun align64(pos: i64): i64 {
+    let rem = pos & 63
+    if rem == 0 { ret pos }
+    ret pos + (64 - rem)
+}
+
+fun parse_config(base: i64): ModelConfig {
+    let m0 = mem_load_u8(base)
+    let m1 = mem_load_u8(base + 1)
+    let m2 = mem_load_u8(base + 2)
+    let m3 = mem_load_u8(base + 3)
+    if m0 != 78 || m1 != 69 || m2 != 79 || m3 != 78 {
+        panic("invalid .nbin magic (expected NEON)")
+    }
+    let ver = mem_load_u32(base + 4)
+    if ver != 1 {
+        panic("unsupported .nbin version: " + str(ver))
+    }
+    ret ModelConfig {
+        quant: mem_load_u32(base + 8),
+        dim: mem_load_u32(base + 12),
+        n_layers: mem_load_u32(base + 16),
+        n_heads: mem_load_u32(base + 20),
+        n_kv_heads: mem_load_u32(base + 24),
+        head_dim: mem_load_u32(base + 28),
+        n_experts: mem_load_u32(base + 32),
+        top_k: mem_load_u32(base + 36),
+        ffn_dim: mem_load_u32(base + 40),
+        vocab_size: mem_load_u32(base + 44),
+        bos_id: mem_load_u32(base + 48),
+        eos_id: mem_load_u32(base + 52),
+        eps: mem_load_f32(base + 56),
+        rope_theta: mem_load_f32(base + 60),
+    }
+}
+
+fun map_weights(base: i64, start_off: i64, cfg: ModelConfig): Weights {
+    let pos = align64(start_off)
+    let embed = base + pos
+    pos = pos + mat_bytes(cfg.quant, cfg.vocab_size, cfg.dim)
+
+    let q_dim = cfg.n_heads * cfg.head_dim
+    let kv_dim = cfg.n_kv_heads * cfg.head_dim
+    let layers: list[LayerOffsets] = list[LayerOffsets]{}
+
+    let l = 0
+    for l < cfg.n_layers {
+        let in_norm = base + pos
+        pos = pos + cfg.dim * 4
+        let post_norm = base + pos
+        pos = pos + cfg.dim * 4
+        let q_norm = base + pos
+        pos = pos + cfg.head_dim * 4
+        let k_norm = base + pos
+        pos = pos + cfg.head_dim * 4
+
+        let wq = base + pos
+        pos = pos + mat_bytes(cfg.quant, q_dim, cfg.dim)
+        let wk = base + pos
+        pos = pos + mat_bytes(cfg.quant, kv_dim, cfg.dim)
+        let wv = base + pos
+        pos = pos + mat_bytes(cfg.quant, kv_dim, cfg.dim)
+        let wo = base + pos
+        pos = pos + mat_bytes(cfg.quant, cfg.dim, q_dim)
+
+        let router = base + pos
+        pos = pos + cfg.n_experts * cfg.dim * 4
+
+        let exp_base = base + pos
+        let gate_sz = mat_bytes(cfg.quant, cfg.ffn_dim, cfg.dim)
+        let up_sz = mat_bytes(cfg.quant, cfg.ffn_dim, cfg.dim)
+        let down_sz = mat_bytes(cfg.quant, cfg.dim, cfg.ffn_dim)
+        let exp_stride = gate_sz + up_sz + down_sz
+        pos = pos + cfg.n_experts * exp_stride
+
+        push(layers, LayerOffsets {
+            in_norm: in_norm,
+            post_norm: post_norm,
+            q_norm: q_norm,
+            k_norm: k_norm,
+            wq: wq,
+            wk: wk,
+            wv: wv,
+            wo: wo,
+            router: router,
+            exp_base: exp_base,
+            exp_stride: exp_stride,
+            exp_up_off: gate_sz,
+            exp_down_off: gate_sz + up_sz,
+        })
+        l = l + 1
+    }
+
+    let final_norm = base + pos
+    ret Weights { embed: embed, layers: layers, final_norm: final_norm }
+}
+
+fun alloc_state(cfg: ModelConfig, max_seq: i64): RunState {
+    let q_dim = cfg.n_heads * cfg.head_dim
+    let kv_dim = cfg.n_kv_heads * cfg.head_dim
+    let half = cfg.head_dim / 2
+
+    # Precompute RoPE cos/sin table for [0..max_seq, 0..half]
+    let inv_freq = list_fill(half, 0.0)
+    let j = 0
+    for j < half {
+        inv_freq[j] = 1.0 / pow_f64(cfg.rope_theta, f64(j * 2) / f64(cfg.head_dim))
+        j = j + 1
+    }
+    let rope_cos = list_fill(max_seq * half, 0.0)
+    let rope_sin = list_fill(max_seq * half, 0.0)
+    let p = 0
+    for p < max_seq {
+        let base_idx = p * half
+        let d = 0
+        for d < half {
+            let angle = f64(p) * inv_freq[d]
+            rope_cos[base_idx + d] = cos_f64(angle)
+            rope_sin[base_idx + d] = sin_f64(angle)
+            d = d + 1
+        }
+        p = p + 1
+    }
+
+    ret RunState {
+        x: list_fill(cfg.dim, u32(0)),
+        xb: list_fill(cfg.dim, u32(0)),
+        xb2: list_fill(cfg.dim, u32(0)),
+        q: list_fill(q_dim, u32(0)),
+        k: list_fill(kv_dim, u32(0)),
+        v: list_fill(kv_dim, u32(0)),
+        att: list_fill(max_seq, 0.0),
+        hb: list_fill(cfg.ffn_dim, u32(0)),
+        hb2: list_fill(cfg.ffn_dim, u32(0)),
+        router_logits: list_fill(cfg.n_experts, u32(0)),
+        logits: list_fill(cfg.vocab_size, u32(0)),
+        key_cache: list_fill(cfg.n_layers * max_seq * kv_dim, u32(0)),
+        val_cache: list_fill(cfg.n_layers * max_seq * kv_dim, u32(0)),
+        rope_cos: rope_cos,
+        rope_sin: rope_sin,
+        max_seq: max_seq,
+        prof_matvec: 0,
+        prof_attn: 0,
+        prof_silu: 0,
+        prof_lmhead: 0,
+    }
+}
+
+fun rmsnorm(out: list[u32], x: list[u32], w_ptr: i64, off: i64, n: i64, eps: f64): void {
+    let ss = 0.0
+    let i = 0
+    for i < n {
+        let v = f32_get(x, off + i)
+        ss = ss + v * v
+        i = i + 1
+    }
+    let scale = 1.0 / math.sqrt(ss / f64(n) + eps)
+    i = 0
+    for i < n {
+        let v = f32_get(x, off + i)
+        let w = mem_load_f32(w_ptr + i * 4)
+        f32_set(out, off + i, v * scale * w)
+        i = i + 1
+    }
+}
+
+# Half-split (NeoX) RoPE matching MiniMind's apply_rotary_pos_emb:
+# q'[j] = q[j]*cos[j] - q[j+half]*sin[j]
+# q'[j+half] = q[j+half]*cos[j] + q[j]*sin[j]
+fun apply_rope(vec: list[u32], n_heads: i64, head_dim: i64, rope_cos: list[f64], rope_sin: list[f64], pos: i64): void {
+    let half = head_dim / 2
+    let rbase = pos * half
+    let h = 0
+    for h < n_heads {
+        let hoff = h * head_dim
+        let j = 0
+        for j < half {
+            let x0 = f32_get(vec, hoff + j)
+            let x1 = f32_get(vec, hoff + half + j)
+            let c = rope_cos[rbase + j]
+            let s = rope_sin[rbase + j]
+            f32_set(vec, hoff + j, x0 * c - x1 * s)
+            f32_set(vec, hoff + half + j, x1 * c + x0 * s)
+            j = j + 1
+        }
+        h = h + 1
+    }
+}
+
+fun forward_token(cfg: ModelConfig, w: Weights, s: RunState, pool: ThreadPool, token: i64, pos: i64, compute_logits: bool): void {
+    let dim = cfg.dim
+    let q_dim = cfg.n_heads * cfg.head_dim
+    let kv_dim = cfg.n_kv_heads * cfg.head_dim
+    let head_dim = cfg.head_dim
+    let kv_mul = cfg.n_heads / cfg.n_kv_heads
+    let inv_sqrt_hd = 1.0 / math.sqrt(f64(head_dim))
+
+    load_embed_row(cfg.quant, s.x, w.embed, token, dim)
+
+    let l = 0
+    for l < cfg.n_layers {
+        let lw = w.layers[l]
+
+        # 1. Input RMSNorm -> Q/K/V projections
+        rmsnorm(s.xb, s.x, lw.in_norm, 0, dim, cfg.eps)
+        let tm0 = now_ns()
+        pool_matvec(pool, cfg.quant, ptr(s.q.data), ptr(s.xb.data), lw.wq, q_dim, dim)
+        pool_matvec(pool, cfg.quant, ptr(s.k.data), ptr(s.xb.data), lw.wk, kv_dim, dim)
+        pool_matvec(pool, cfg.quant, ptr(s.v.data), ptr(s.xb.data), lw.wv, kv_dim, dim)
+        s.prof_matvec = s.prof_matvec + (now_ns() - tm0)
+
+        # 2. Per-head Q/K RMSNorm + RoPE
+        let h = 0
+        for h < cfg.n_heads {
+            rmsnorm(s.q, s.q, lw.q_norm, h * head_dim, head_dim, cfg.eps)
+            h = h + 1
+        }
+        h = 0
+        for h < cfg.n_kv_heads {
+            rmsnorm(s.k, s.k, lw.k_norm, h * head_dim, head_dim, cfg.eps)
+            h = h + 1
+        }
+        apply_rope(s.q, cfg.n_heads, head_dim, s.rope_cos, s.rope_sin, pos)
+        apply_rope(s.k, cfg.n_kv_heads, head_dim, s.rope_cos, s.rope_sin, pos)
+
+        # 3. Store K/V into KV-cache
+        let loff = l * s.max_seq * kv_dim
+        let coff = loff + pos * kv_dim
+        let i = 0
+        for i < kv_dim {
+            s.key_cache[coff + i] = s.k[i]
+            s.val_cache[coff + i] = s.v[i]
+            i = i + 1
+        }
+
+        # 4. Multi-head GQA causal attention
+        let ta0 = now_ns()
+        let q_base = ptr(s.q.data)
+        let xb_base = ptr(s.xb.data)
+        let kc_base = ptr(s.key_cache.data)
+        let vc_base = ptr(s.val_cache.data)
+        h = 0
+        for h < cfg.n_heads {
+            let qoff = h * head_dim
+            let kv_h = h / kv_mul
+            let k_head_off = kv_h * head_dim
+            let q_ptr = q_base + qoff * 4
+
+            # Attention scores over t in 0..=pos
+            let max_s = -1.0e30
+            let t = 0
+            for t <= pos {
+                let koff = loff + t * kv_dim + k_head_off
+                let score = 0.0
+                if head_dim == 64 {
+                    score = f64(f32_from_bits(dot_f32_64_fma(q_ptr, kc_base + koff * 4)))
+                } else {
+                    let d = 0
+                    for d < head_dim {
+                        score = score + f32_get(s.q, qoff + d) * f32_get(s.key_cache, koff + d)
+                        d = d + 1
+                    }
+                }
+                score = score * inv_sqrt_hd
+                s.att[t] = score
+                if score > max_s { max_s = score }
+                t = t + 1
+            }
+
+            # Softmax
+            let sum_e = 0.0
+            t = 0
+            for t <= pos {
+                let e = exp_f64(s.att[t] - max_s)
+                s.att[t] = e
+                sum_e = sum_e + e
+                t = t + 1
+            }
+            let inv_sum = 1.0 / sum_e
+            t = 0
+            for t <= pos {
+                s.att[t] = s.att[t] * inv_sum
+                t = t + 1
+            }
+
+            # Weighted sum of V -> s.xb[qoff..qoff+head_dim]
+            if head_dim == 64 {
+                let z = 0
+                for z < 64 {
+                    s.xb[qoff + z] = u32(0)
+                    z = z + 1
+                }
+                let out_ptr = xb_base + qoff * 4
+                t = 0
+                for t <= pos {
+                    let voff = loff + t * kv_dim + k_head_off
+                    axpy_f32_64_fma(out_ptr, vc_base + voff * 4, f32_bits(f32(s.att[t])))
+                    t = t + 1
+                }
+            } else {
+                let d = 0
+                for d < head_dim {
+                    let acc = 0.0
+                    t = 0
+                    for t <= pos {
+                        let voff = loff + t * kv_dim + k_head_off + d
+                        acc = acc + s.att[t] * f32_get(s.val_cache, voff)
+                        t = t + 1
+                    }
+                    f32_set(s.xb, qoff + d, acc)
+                    d = d + 1
+                }
+            }
+            h = h + 1
+        }
+        s.prof_attn = s.prof_attn + (now_ns() - ta0)
+
+        # 5. Output projection + residual
+        let tm1 = now_ns()
+        pool_matvec(pool, cfg.quant, ptr(s.xb2.data), ptr(s.xb.data), lw.wo, dim, q_dim)
+        s.prof_matvec = s.prof_matvec + (now_ns() - tm1)
+        i = 0
+        for i < dim {
+            f32_set(s.x, i, f32_get(s.x, i) + f32_get(s.xb2, i))
+            i = i + 1
+        }
+
+        # 6. Post-attention RMSNorm + Top-1 MoE SwiGLU FFN
+        rmsnorm(s.xb, s.x, lw.post_norm, 0, dim, cfg.eps)
+        let best_e = 0
+        if cfg.n_experts > 1 {
+            matvec_f32_fma(ptr(s.router_logits.data), ptr(s.xb.data), lw.router, cfg.n_experts, dim)
+            let best_v = f32_get(s.router_logits, 0)
+            let e = 1
+            for e < cfg.n_experts {
+                let v = f32_get(s.router_logits, e)
+                if v > best_v {
+                    best_v = v
+                    best_e = e
+                }
+                e = e + 1
+            }
+        }
+
+        let ep = lw.exp_base + best_e * lw.exp_stride
+        let tm2 = now_ns()
+        pool_matvec(pool, cfg.quant, ptr(s.hb.data), ptr(s.xb.data), ep, cfg.ffn_dim, dim)
+        pool_matvec(pool, cfg.quant, ptr(s.hb2.data), ptr(s.xb.data), ep + lw.exp_up_off, cfg.ffn_dim, dim)
+        s.prof_matvec = s.prof_matvec + (now_ns() - tm2)
+        let ts0 = now_ns()
+        i = 0
+        for i < cfg.ffn_dim {
+            let g = f32_get(s.hb, i)
+            let silu = g / (1.0 + exp_f64(-g))
+            f32_set(s.hb, i, silu * f32_get(s.hb2, i))
+            i = i + 1
+        }
+        s.prof_silu = s.prof_silu + (now_ns() - ts0)
+        let tm3 = now_ns()
+        pool_matvec(pool, cfg.quant, ptr(s.xb2.data), ptr(s.hb.data), ep + lw.exp_down_off, dim, cfg.ffn_dim)
+        s.prof_matvec = s.prof_matvec + (now_ns() - tm3)
+        i = 0
+        for i < dim {
+            f32_set(s.x, i, f32_get(s.x, i) + f32_get(s.xb2, i))
+            i = i + 1
+        }
+
+        l = l + 1
+    }
+
+    if compute_logits {
+        rmsnorm(s.x, s.x, w.final_norm, 0, dim, cfg.eps)
+        let tl0 = now_ns()
+        pool_matvec(pool, cfg.quant, ptr(s.logits.data), ptr(s.x.data), w.embed, cfg.vocab_size, dim)
+        s.prof_lmhead = s.prof_lmhead + (now_ns() - tl0)
+    }
+}
+
+fun argmax_f32(buf: list[u32], n: i64): i64 {
+    let best_i = 0
+    let best_v = f32_get(buf, 0)
+    let i = 1
+    for i < n {
+        let v = f32_get(buf, i)
+        if v > best_v {
+            best_v = v
+            best_i = i
+        }
+        i = i + 1
+    }
+    ret best_i
+}
+
+fun parse_csv_ints(s: str): list[i64] {
+    let out: list[i64] = list[i64]{}
+    let parts = strings.split(s, ",")
+    let i = 0
+    for i < parts.len {
+        let p = strings.trim(parts[i])
+        if p.len > 0 {
+            let v = parse_i64(p) ?? panic("bad token id: " + p)
+            push(out, v)
+        }
+        i = i + 1
+    }
+    ret out
+}
+
+fun fmt2(v: f64): str {
+    let scaled = i64(v * 100.0 + 0.5)
+    if scaled < 0 { scaled = 0 }
+    let whole = scaled / 100
+    let frac = scaled % 100
+    if frac < 10 {
+        ret str(whole) + ".0" + str(frac)
+    }
+    ret str(whole) + "." + str(frac)
+}
+
+fun now_ns(): i64 {
+    ret time.monotonic_ns() ?? 0
+}
+
+type Rng {
+    state: i64
+}
+
+fun rng_next_f64(rng: Rng): f64 {
+    let x = rng.state
+    if x == 0 { x = 88172645463325252 }
+    x = x ^ (x >> 12)
+    x = x ^ (x << 25)
+    x = x ^ (x >> 27)
+    rng.state = x
+    let u = (x * 2685821657736338717) & 9007199254740991
+    ret f64(u) / 9007199254740992.0
+}
+
+fun sample_token(logits: list[u32], n: i64, temp: f64, top_p: f64, rep_penalty: f64, recent: list[i64], rng: Rng): i64 {
+    if temp <= 0.001 {
+        ret argmax_f32(logits, n)
+    }
+
+    # Build a small lookup set of recent tokens for repetition penalty
+    let seen: map[i64, i64] = map[i64, i64]{}
+    if rep_penalty > 1.001 {
+        let start = recent.len - 64
+        if start < 0 { start = 0 }
+        let r = start
+        for r < recent.len {
+            seen[recent[r]] = 1
+            r = r + 1
+        }
+    }
+
+    # Maintain Top-K (K=40) candidates in descending order for fast O(V + K^2) sampling
+    let k_max = 40
+    let cand_id = list_fill(k_max, -1)
+    let cand_val = list_fill(k_max, -1.0e30)
+    let count = 0
+    let min_val = -1.0e30
+
+    let i = 0
+    for i < n {
+        let v = f32_get(logits, i)
+        if rep_penalty > 1.001 && seen.has(i) {
+            if v > 0.0 {
+                v = v / rep_penalty
+            } else {
+                v = v * rep_penalty
+            }
+        }
+        if count < k_max || v > min_val {
+            let pos = count
+            if pos >= k_max { pos = k_max - 1 } else { count = count + 1 }
+            cand_id[pos] = i
+            cand_val[pos] = v
+            let j = pos
+            for j > 0 && cand_val[j] > cand_val[j - 1] {
+                let tv = cand_val[j - 1]
+                let ti = cand_id[j - 1]
+                cand_val[j - 1] = cand_val[j]
+                cand_id[j - 1] = cand_id[j]
+                cand_val[j] = tv
+                cand_id[j] = ti
+                j = j - 1
+            }
+            min_val = cand_val[count - 1]
+        }
+        i = i + 1
+    }
+
+    let max_v = cand_val[0]
+    let probs = list_fill(count, 0.0)
+    let sum_p = 0.0
+    i = 0
+    for i < count {
+        let p = exp_f64((cand_val[i] - max_v) / temp)
+        probs[i] = p
+        sum_p = sum_p + p
+        i = i + 1
+    }
+    if sum_p <= 0.0 { ret cand_id[0] }
+
+    # Nucleus (top-p) truncation
+    let cum = 0.0
+    let cutoff = count
+    i = 0
+    for i < count {
+        probs[i] = probs[i] / sum_p
+        cum = cum + probs[i]
+        if cum >= top_p {
+            cutoff = i + 1
+            break
+        }
+        i = i + 1
+    }
+
+    let u = rng_next_f64(rng) * cum
+    let acc = 0.0
+    i = 0
+    for i < cutoff {
+        acc = acc + probs[i]
+        if acc >= u {
+            ret cand_id[i]
+        }
+        i = i + 1
+    }
+    ret cand_id[cutoff - 1]
+}
+
+# Flush complete UTF-8 sequences from pending byte buffer to stdout without splitting multi-byte chars.
+fun flush_utf8_stream(out_h: i64, pending: list[u8], force_all: bool): void {
+    if pending.len == 0 { ret }
+    let valid_end = 0
+    let i = 0
+    for i < pending.len {
+        let b = i64(pending[i])
+        let need = 1
+        if b < 128 {
+            need = 1
+        } else if (b & 224) == 192 {
+            need = 2
+        } else if (b & 240) == 224 {
+            need = 3
+        } else if (b & 248) == 240 {
+            need = 4
+        } else {
+            # Stray continuation byte: emit directly to avoid stalling
+            need = 1
+        }
+        if i + need > pending.len {
+            break
+        }
+        i = i + need
+        valid_end = i
+    }
+    if force_all { valid_end = pending.len }
+    if valid_end > 0 {
+        write_stdout_raw(out_h, ptr(pending.data), valid_end)
+        let rem = pending.len - valid_end
+        let k = 0
+        for k < rem {
+            pending[k] = pending[valid_end + k]
+            k = k + 1
+        }
+        truncate(pending, rem)
+    }
+}
+
+fun write_str_raw(out_h: i64, s: str): void {
+    if s.len > 0 {
+        write_stdout_raw(out_h, ptr(s.data), s.len)
+    }
+}
+
+fun detect_default_model(): str {
+    let candidates = list[str]{
+        "neon-e02b-q8.nbin",
+        "build/neon_run/neon-e02b-q8.nbin",
+        "C:/Users/MECHREV/projects/dopant/build/neon_run/neon-e02b-q8.nbin",
+    }
+    let i = 0
+    for i < candidates.len {
+        if fs.exists(candidates[i]) {
+            ret candidates[i]
+        }
+        i = i + 1
+    }
+    ret ""
+}
+
+fun parse_simple_f64(s: str): option[f64] {
+    let t = strings.trim(s)
+    if t.len == 0 { ret none }
+    let i = 0
+    let neg = false
+    if t[0] == u8(45) {
+        neg = true
+        i = 1
+    }
+    if i >= t.len { ret none }
+    let val = 0.0
+    let frac = 0.1
+    let seen_dot = false
+    let digits = 0
+    for i < t.len {
+        let b = i64(t[i])
+        if b == 46 && !seen_dot {
+            seen_dot = true
+        } else if b >= 48 && b <= 57 {
+            let d = f64(b - 48)
+            if !seen_dot {
+                val = val * 10.0 + d
+            } else {
+                val = val + d * frac
+                frac = frac * 0.1
+            }
+            digits = digits + 1
+        } else {
+            ret none
+        }
+        i = i + 1
+    }
+    if digits == 0 { ret none }
+    if neg { val = -val }
+    ret some(val)
+}
+
+fun print_chat_help(out_h: i64): void {
+    write_str_raw(out_h, "命令:\n")
+    write_str_raw(out_h, "  /clear        清空对话历史与 KV Cache\n")
+    write_str_raw(out_h, "  /temp <0..2>  设置采样温度（0 = 贪婪确定性，默认 0.6）\n")
+    write_str_raw(out_h, "  /max <N>      设置单轮最大生成 token 数（默认 256）\n")
+    write_str_raw(out_h, "  /help         显示此帮助\n")
+    write_str_raw(out_h, "  /quit         退出对话\n")
+}
+
+fun run_chat_repl(cfg: ModelConfig, weights: Weights, tok: Tokenizer, state: RunState, pool: ThreadPool, out_h: i64, init_temp: f64, top_p: f64, rep_pen: f64, init_max_new: i64, backend: str, qname: str, load_ms: f64): void {
+    let temp = init_temp
+    let max_new = init_max_new
+    let rng = Rng { state: now_ns() ^ 73856093 }
+    let pos = 0
+    let turn = 0
+    let recent: list[i64] = list[i64]{}
+    let pending: list[u8] = list[u8]{}
+
+    write_str_raw(out_h, "\n============================================================\n")
+    write_str_raw(out_h, "  Neon-LM 原生对话 CLI (Dopant · 零依赖)\n")
+    write_str_raw(out_h, "  backend=" + backend + "  quant=" + qname + "  threads=" + str(pool.n_threads) + "  load=" + fmt2(load_ms) + "ms\n")
+    write_str_raw(out_h, "  ctx=" + str(state.max_seq) + "  temp=" + fmt2(temp) + "  max_new=" + str(max_new) + "  输入 /help 查看命令\n")
+    write_str_raw(out_h, "============================================================\n\n")
+
+    for true {
+        write_str_raw(out_h, "你> ")
+        let line_opt = read_line_utf8()
+        let line = ""
+        match line_opt {
+            some(s) => { line = strings.trim(s) }
+            none => {
+                write_str_raw(out_h, "\n再见！\n")
+                break
+            }
+        }
+        if line.len == 0 { continue }
+
+        if line == "/quit" || line == "/exit" || line == "exit" || line == "quit" {
+            write_str_raw(out_h, "再见！\n")
+            break
+        }
+        if line == "/help" {
+            print_chat_help(out_h)
+            continue
+        }
+        if line == "/clear" || line == "/reset" {
+            pos = 0
+            turn = 0
+            truncate(recent, 0)
+            write_str_raw(out_h, "[已清空上下文与 KV Cache]\n\n")
+            continue
+        }
+        if strings.starts_with(line, "/temp ") {
+            let arg = strings.trim(line[6..line.len])
+            let tv = parse_simple_f64(arg)
+            match tv {
+                some(v) => {
+                    if v < 0.0 { v = 0.0 }
+                    if v > 2.0 { v = 2.0 }
+                    temp = v
+                    write_str_raw(out_h, "[温度已设为 " + fmt2(temp) + "]\n\n")
+                }
+                none => write_str_raw(out_h, "[无效温度值，例如 /temp 0.6 或 /temp 0]\n\n")
+            }
+            continue
+        }
+        if strings.starts_with(line, "/max ") {
+            let arg = strings.trim(line[5..line.len])
+            let mv = parse_i64(arg)
+            match mv {
+                some(v) => {
+                    if v < 1 { v = 1 }
+                    if v > 1024 { v = 1024 }
+                    max_new = v
+                    write_str_raw(out_h, "[单轮最大生成已设为 " + str(max_new) + " tokens]\n\n")
+                }
+                none => write_str_raw(out_h, "[无效数字，例如 /max 256]\n\n")
+            }
+            continue
+        }
+
+        let turn_text = ""
+        if turn == 0 {
+            turn_text = "<|im_start|>user\n" + line + "<|im_end|>\n<|im_start|>assistant\n"
+        } else {
+            turn_text = "<|im_end|>\n<|im_start|>user\n" + line + "<|im_end|>\n<|im_start|>assistant\n"
+        }
+        let turn_ids = encode_text(tok, turn_text)
+
+        # Auto-reset context if approaching max_seq
+        if pos + turn_ids.len + 16 >= state.max_seq {
+            write_str_raw(out_h, "[上下文已满，自动清空旧历史]\n")
+            pos = 0
+            turn = 0
+            truncate(recent, 0)
+            turn_text = "<|im_start|>user\n" + line + "<|im_end|>\n<|im_start|>assistant\n"
+            turn_ids = encode_text(tok, turn_text)
+        }
+
+        let t_pre0 = now_ns()
+        let k = 0
+        for k < turn_ids.len {
+            let is_last = k + 1 == turn_ids.len
+            forward_token(cfg, weights, state, pool, turn_ids[k], pos, is_last)
+            pos = pos + 1
+            k = k + 1
+        }
+        let t_pre1 = now_ns()
+
+        write_str_raw(out_h, "Neon> ")
+        truncate(pending, 0)
+        let next_id = sample_token(state.logits, cfg.vocab_size, temp, top_p, rep_pen, recent, rng)
+        let t_dec0 = now_ns()
+        let gen_cnt = 0
+        let budget = max_new
+        if pos + budget >= state.max_seq {
+            budget = state.max_seq - pos - 1
+        }
+        for gen_cnt < budget {
+            if next_id == cfg.eos_id { break }
+            push(recent, next_id)
+            if next_id >= 0 && next_id < tok.pieces.len {
+                let piece = tok.pieces[next_id]
+                let b = 0
+                for b < piece.len {
+                    push(pending, piece[b])
+                    b = b + 1
+                }
+                flush_utf8_stream(out_h, pending, false)
+            }
+            gen_cnt = gen_cnt + 1
+            if gen_cnt >= budget { break }
+            forward_token(cfg, weights, state, pool, next_id, pos, true)
+            pos = pos + 1
+            next_id = sample_token(state.logits, cfg.vocab_size, temp, top_p, rep_pen, recent, rng)
+        }
+        flush_utf8_stream(out_h, pending, true)
+        let t_dec1 = now_ns()
+        turn = turn + 1
+
+        let pre_ms = f64(t_pre1 - t_pre0) / 1.0e6
+        let dec_s = f64(t_dec1 - t_dec0) / 1.0e9
+        let tok_s = 0.0
+        if dec_s > 0.0 && gen_cnt > 1 {
+            tok_s = f64(gen_cnt - 1) / dec_s
+        }
+        write_str_raw(out_h, "\n[" + str(gen_cnt) + " tok · " + fmt2(tok_s) + " tok/s · prefill " + fmt2(pre_ms) + "ms · ctx " + str(pos) + "/" + str(state.max_seq) + "]\n\n")
+    }
+}
+
+fun main(): void {
+    init_console()
+    let args = os.args()
+    let model_path = ""
+    let prompt = ""
+    let tokens_csv = ""
+    let max_new = 256
+    let max_new_set = false
+    let n_threads = 4
+    let ctx_len = 2048
+    let temp = 0.6
+    let temp_set = false
+    let top_p = 0.9
+    let rep_pen = 1.1
+    let force_pure = false
+    let raw_prompt = false
+    let show_ids = false
+    let chat_mode = false
+
+    let i = 1
+    for i < args.len {
+        let a = args[i]
+        if a == "--pure" {
+            force_pure = true
+        } else if a == "--chat" {
+            chat_mode = true
+        } else if a == "--raw" {
+            raw_prompt = true
+        } else if a == "--ids" {
+            show_ids = true
+        } else if a == "--max-tokens" && i + 1 < args.len {
+            i = i + 1
+            max_new = parse_i64(args[i]) ?? 256
+            max_new_set = true
+        } else if a == "--threads" && i + 1 < args.len {
+            i = i + 1
+            n_threads = parse_i64(args[i]) ?? 4
+        } else if a == "--ctx" && i + 1 < args.len {
+            i = i + 1
+            ctx_len = parse_i64(args[i]) ?? 2048
+        } else if a == "--temp" && i + 1 < args.len {
+            i = i + 1
+            temp = parse_simple_f64(args[i]) ?? 0.6
+            temp_set = true
+        } else if a == "--top-p" && i + 1 < args.len {
+            i = i + 1
+            top_p = parse_simple_f64(args[i]) ?? 0.9
+        } else if a == "--tokens" && i + 1 < args.len {
+            i = i + 1
+            tokens_csv = args[i]
+        } else if a == "-h" || a == "--help" {
+            eprintln("usage: neon_run [model.nbin] [prompt] [options]")
+            eprintln("  (no prompt)       Enter interactive multi-turn chat REPL")
+            eprintln("  --chat            Force interactive chat mode")
+            eprintln("  --max-tokens N    Max tokens per reply (default: 256 in chat, 64 one-shot)")
+            eprintln("  --temp F          Sampling temperature (default: 0.6 in chat, 0.0 one-shot)")
+            eprintln("  --top-p F         Nucleus sampling top-p (default: 0.9)")
+            eprintln("  --ctx N           Max context length for chat KV cache (default: 2048)")
+            eprintln("  --threads N       Worker threads on Windows (default: 4)")
+            eprintln("  --pure            Force portable pure-Dopant fallback (single-thread)")
+            eprintln("  --raw             Do not wrap prompt with ChatML tags")
+            eprintln("  --ids             Print input/output token IDs & profiling stats")
+            eprintln("  --tokens 1,2,...  Feed explicit token IDs directly")
+            exit(0)
+        } else if model_path.len == 0 && strings.ends_with(a, ".nbin") {
+            model_path = a
+        } else if model_path.len == 0 && fs.exists(a) {
+            model_path = a
+        } else if prompt.len == 0 {
+            prompt = a
+        }
+        i = i + 1
+    }
+
+    if model_path.len == 0 {
+        model_path = detect_default_model()
+        if model_path.len == 0 {
+            eprintln("neon_run: model .nbin file not found. Pass <model.nbin> or run export_neon.py first.")
+            exit(2)
+        }
+    }
+
+    # Enter interactive chat mode automatically when no one-shot prompt or token list is given
+    if prompt.len == 0 && tokens_csv.len == 0 {
+        chat_mode = true
+    }
+
+    if force_pure {
+        force_cpu_caps(0)
+        n_threads = 1
+    }
+    let has_fma = (read_cpu_caps() & 32) != 0
+    let backend = "pure-dopant"
+    if has_fma { backend = "avx2+fma" }
+
+    let t_load0 = now_ns()
+    let mf = map_file_readonly(model_path)
+    defer { unmap_file(mf) }
+    let pool = pool_init(n_threads)
+    defer { pool_close(pool) }
+
+    let cfg = parse_config(mf.base)
+    let tok_res = load_tokenizer(mf.base, 64)
+    let tok = tok_res.tok
+    let weights = map_weights(mf.base, tok_res.next_offset, cfg)
+    let qname = "f32"
+    if cfg.quant == 1 { qname = "q8_0" }
+
+    let out_h = stdout_handle()
+
+    if chat_mode {
+        let state = alloc_state(cfg, ctx_len)
+        let t_load1 = now_ns()
+        let load_ms = f64(t_load1 - t_load0) / 1.0e6
+        run_chat_repl(cfg, weights, tok, state, pool, out_h, temp, top_p, rep_pen, max_new, backend, qname, load_ms)
+        ret
+    }
+
+    # One-shot mode (defaults to greedy temp=0.0, max_new=64 for deterministic verification)
+    if !temp_set { temp = 0.0 }
+    if !max_new_set { max_new = 64 }
+    let rng = Rng { state: now_ns() ^ 73856093 }
+    let recent: list[i64] = list[i64]{}
+    let pending: list[u8] = list[u8]{}
+
+    let input_ids: list[i64] = list[i64]{}
+    if tokens_csv.len > 0 {
+        input_ids = parse_csv_ints(tokens_csv)
+    } else {
+        let full = prompt
+        if !raw_prompt {
+            full = "<|im_start|>user\n" + prompt + "<|im_end|>\n<|im_start|>assistant\n"
+        }
+        input_ids = encode_text(tok, full)
+    }
+
+    let max_seq = input_ids.len + max_new + 4
+    let state = alloc_state(cfg, max_seq)
+    let t_load1 = now_ns()
+
+    if show_ids {
+        let s = "input_ids(" + str(input_ids.len) + "):"
+        let k = 0
+        for k < input_ids.len {
+            s = s + " " + str(input_ids[k])
+            k = k + 1
+        }
+        eprintln(s)
+    }
+
+    # Prefill
+    let t_pre0 = now_ns()
+    let pos = 0
+    for pos < input_ids.len {
+        let is_last = pos + 1 == input_ids.len
+        forward_token(cfg, weights, state, pool, input_ids[pos], pos, is_last)
+        pos = pos + 1
+    }
+    let t_pre1 = now_ns()
+
+    # Decode
+    let gen_ids: list[i64] = list[i64]{}
+    let next_id = sample_token(state.logits, cfg.vocab_size, temp, top_p, rep_pen, recent, rng)
+    let t_dec0 = now_ns()
+    let step = 0
+    for step < max_new {
+        push(gen_ids, next_id)
+        if next_id == cfg.eos_id { break }
+        push(recent, next_id)
+        if next_id >= 0 && next_id < tok.pieces.len {
+            let piece = tok.pieces[next_id]
+            let b = 0
+            for b < piece.len {
+                push(pending, piece[b])
+                b = b + 1
+            }
+            flush_utf8_stream(out_h, pending, false)
+        }
+        step = step + 1
+        if step >= max_new { break }
+        forward_token(cfg, weights, state, pool, next_id, pos, true)
+        pos = pos + 1
+        next_id = sample_token(state.logits, cfg.vocab_size, temp, top_p, rep_pen, recent, rng)
+    }
+    flush_utf8_stream(out_h, pending, true)
+    let t_dec1 = now_ns()
+    let nl = "\n"
+    write_stdout_raw(out_h, ptr(nl.data), 1)
+
+    if show_ids {
+        let s = "gen_ids(" + str(gen_ids.len) + "):"
+        let k = 0
+        for k < gen_ids.len {
+            s = s + " " + str(gen_ids[k])
+            k = k + 1
+        }
+        eprintln(s)
+    }
+
+    let load_ms = f64(t_load1 - t_load0) / 1.0e6
+    let pre_ms = f64(t_pre1 - t_pre0) / 1.0e6
+    let dec_s = f64(t_dec1 - t_dec0) / 1.0e9
+    let tok_s = 0.0
+    if dec_s > 0.0 && gen_ids.len > 1 {
+        tok_s = f64(gen_ids.len - 1) / dec_s
+    }
+    eprintln("[neon_run] backend=" + backend + " quant=" + qname + " threads=" + str(pool.n_threads) + " load=" + fmt2(load_ms) + "ms prefill=" + fmt2(pre_ms) + "ms decode=" + str(gen_ids.len) + "tok (" + fmt2(tok_s) + " tok/s)")
+    if show_ids {
+        eprintln("[prof] matvec=" + fmt2(f64(state.prof_matvec) / 1.0e6) + "ms lmhead=" + fmt2(f64(state.prof_lmhead) / 1.0e6) + "ms attn=" + fmt2(f64(state.prof_attn) / 1.0e6) + "ms silu=" + fmt2(f64(state.prof_silu) / 1.0e6) + "ms")
+    }
+}
